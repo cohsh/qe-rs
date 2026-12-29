@@ -63,6 +63,12 @@ class ComparisonEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify.report_counts("upf", report)
         runs[0]["real_values"] = 1
+        details = {}
+        runs[-1].update(passed=False, lines=0)
+        with self.assertRaisesRegex(ValueError, "comparison failed"):
+            verify.report_counts("upf", report, details=details)
+        self.assertEqual(details["failed_records"], 1)
+        self.assertEqual(details["undefined_records"], 4)
         runs.pop()
         with self.assertRaises(ValueError):
             verify.report_counts("upf", report)

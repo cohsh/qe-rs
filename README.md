@@ -12,14 +12,14 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `▌···················` | 8 / 325 | 2.46% | 0 | 0 | 8 |
+| `PW` | `▌···················` | 8 / 325 | 2.46% | 1 | 0 | 7 |
 | `PHonon` | `····················` | 0 / 260 | 0.00% | 0 | 0 | 0 |
 | `PP` | `····················` | 0 / 150 | 0.00% | 0 | 0 | 0 |
-| `EPW` | `▏···················` | 1 / 142 | 0.70% | 0 | 0 | 1 |
-| `external/wannier90` | `▏···················` | 1 / 129 | 0.78% | 0 | 0 | 1 |
+| `EPW` | `▏···················` | 1 / 142 | 0.70% | 1 | 0 | 0 |
+| `external/wannier90` | `▏···················` | 1 / 129 | 0.78% | 1 | 0 | 0 |
 | `CPV` | `····················` | 0 / 122 | 0.00% | 0 | 0 | 0 |
 | `NEB` | `····················` | 0 / 38 | 0.00% | 0 | 0 | 0 |
-| `Modules` | `█▏··················` | 12 / 205 | 5.85% | 5 | 1 | 6 |
+| `Modules` | `█▏··················` | 12 / 205 | 5.85% | 8 | 1 | 3 |
 | `FFTXlib` | `█▊··················` | 4 / 47 | 8.51% | 0 | 0 | 4 |
 | `UtilXlib` | `▉···················` | 4 / 86 | 4.65% | 0 | 4 | 0 |
 | `upflib` | `███████▎············` | 22 / 61 | 36.07% | 9 | 11 | 2 |
@@ -40,7 +40,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 56 have numerical comparisons for the mapped scope, 22 have partial checks and 71 have implementation records only.
+Of the mapped files, 62 have numerical comparisons for the mapped scope, 22 have partial checks and 65 have implementation records only.
 
 <!-- port-status:end -->
 

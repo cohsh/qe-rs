@@ -199,7 +199,7 @@ def compare(cases, expected, actual):
     examples = []
     max_absolute_error = 0.0
     max_ulp_distance = 0
-    for case,wanted,got in zip(cases,expected,actual):
+    for case,wanted,got in zip(cases,expected,actual,strict=True):
         issues=[]
         counts["cases"]+=1
         counts["fatal_cases"]+=int(wanted["kind"]=="ERR")
@@ -291,8 +291,10 @@ def main():
         for profile in args.profiles:
             executable = harness.build_rust(repo, profile, "rgen-probe", env)
             actual = [execute(executable, case, repo, env, False) for case in cases]
+            rust_digest = harness.corpus_hash(actual)
             for label,(wanted,flags)in expected.items():
                 entry=compare(cases,wanted,actual)
+                entry.update(rust_output_sha256=rust_digest, fortran_output_sha256=harness.corpus_hash(wanted))
                 entry.update({"rust_profile":profile,"fortran_flags":flags,"configuration":label})
                 report["explicit_frontend_comparisons"if label.startswith("frontend")else"comparisons"].append(entry)
     report["explicit_frontend_passed"] = all(

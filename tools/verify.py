@@ -14,10 +14,10 @@ DRIVERS = ("recips", "cell", "cell_wrappers", "sort", "quadrature", "ylmr2",
            "rgen", "blas_vector", "upf", "smearing", "w90_utility")
 
 
-def report_counts(name, report):
+def report_counts(name, report, *, details=None):
     """Require one result per requested build pair, even for per-input runs."""
-    if report["reference_commit"] != REFERENCE_COMMIT or report["passed"] is not True:
-        raise ValueError("reference revision or comparison failed")
+    if report["reference_commit"] != REFERENCE_COMMIT:
+        raise ValueError("reference revision mismatch")
     dependency = {"blas_vector": "lapack", "rgen": "lapack", "w90_utility": "wannier90"}.get(name)
     if dependency and report[f"{dependency}_commit"] != pinned_commits()[f"external/{dependency}"]:
         raise ValueError("dependency revision mismatch")
@@ -31,9 +31,11 @@ def report_counts(name, report):
         if len(set(inputs)) != len(inputs) or report["source_snapshot_unchanged"] is not True:
             raise ValueError("duplicate input or changed sources")
         numerical = set()
+        failed_records = 0
         for row in rows:
-            if row["passed"] is not True or row["lines"] <= 0:
-                raise ValueError("empty or failed reader comparison")
+            if row["passed"] is not True or row.get("lines", 0) <= 0:
+                failed_records += 1
+                continue
             if row["reference_domain"] == "defined" and row.get("real_values", 0) > 0:
                 numerical.add((row["rust_profile"], row["fortran_flags"][0]))
         if numerical != set(pairs):
@@ -54,16 +56,23 @@ def report_counts(name, report):
             "sort": ("cases_compared", 1, "failed_cases"),
             "ylmr2": ("cases_compared", 1, "failures"),
         }.get(name, ("cases", 1, "failed_cases"))
-        if any(row.get(count) != scale * report["cases"] or row.get(failed) != 0 for row in rows):
-            raise ValueError("incomplete or failed numerical comparison")
+        if any(row.get(count) != scale * report["cases"] for row in rows):
+            raise ValueError("incomplete numerical comparison")
+        failed_records = sum(row.get(failed) != 0 for row in rows)
     observed = Counter((row.get("reader"), row.get("case"), row["rust_profile"],
                         row["fortran_flags"][0]) for row in rows)
     expected = Counter((*item, *pair) for item in inputs for pair in pairs)
     cases = len(report["inputs"]) if name == "upf" else report["cases"]
     if type(cases) is not int or cases < 1 or not rows or observed != expected:
         raise ValueError("empty, repeated or incomplete comparison matrix")
-    return {"inputs": cases, "comparison_records": len(rows), "undefined_records": undefined,
-            "skipped_lines": sum(row.get("explicit_skip_lines", 0) for row in rows)}
+    counts = {"inputs": cases, "comparison_records": len(rows), "undefined_records": undefined,
+              "failed_records": failed_records,
+              "skipped_lines": sum(row.get("explicit_skip_lines", 0) for row in rows)}
+    if details is not None:
+        details.update(counts)
+    if report["passed"] is not True or failed_records:
+        raise ValueError("comparison failed")
+    return counts
 
 
 def candidate_hashes():
@@ -108,7 +117,7 @@ def verify(source, output, drivers, compiler, rust_tests):
                         raise ValueError("declaration check failed")
                     entry["coverage"] = data["coverage"]["actual"]
                 else:
-                    entry.update(report_counts(name, data))
+                    report_counts(name, data, details=entry)
             entry["passed"] = result.returncode == 0
         except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
             entry["error"] = str(error)

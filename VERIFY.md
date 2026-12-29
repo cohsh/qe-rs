@@ -59,6 +59,14 @@ The same batch compares EPW `fermi_dirac` at finite and zero temperature and `do
 
 The [Wannier90 comparison](tools/validate_w90_utility.py) compiles the pinned constants, I/O and utility modules. It requires exact binary64 words for the fractional vector, its Cartesian image and the translated vector. Cases include a left-handed skew cell, signed zero and points on either side of a unit-cell boundary. Reciprocal lattice vectors include the factor of two pi. Both new comparisons use GNU linker section collection to omit uncalled dependencies.
 
+## Interpreting a strict failure
+
+The suite keeps two reference limitations visible. In `rgen`, check the original Fortran comparison between optimisation levels before attributing a bit difference to Rust. A compiler may dispatch matrix multiplication to its runtime at one level and inline it at another. The report includes digests of the complete output records and a separate diagnostic build. Neither changes the acceptance criterion.
+
+For the legacy reader, the distributed `C.UPF` and `Rh.pbe-rrkjus_lb.UPF` lack part of the projector record. An original read error leaves a cutoff undefined. The strict Rust reader can reject the undefined element before producing a dump. The missing dump fails the comparison. Inspect the defined and undefined subsets independently. The optional recovery routine is a separate API.
+
+To check a regression, run the same drivers on the previous and current Rust sources with the same upstream objects, compiler flags, input hashes and profiles. Compare output digests and diagnostics for each build pair. Unchanged failures are still failures.
+
 ## Updating progress
 
 Update the [source map](reference/port-map.json) after reviewing the actual Rust code and the checks that exercised it. See the [progress guide](skills/qe-rs-progress/SKILL.md) for the definitions. Regenerate the README, source group table and chart with the same command.
