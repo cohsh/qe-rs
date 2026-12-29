@@ -1,4 +1,5 @@
 """Parse names from the Fortran declarations and the corresponding Rust code."""
+from functools import lru_cache
 from pathlib import Path
 import re
 
@@ -76,36 +77,40 @@ def fortran_lines(text, fixed):
     return [(first, statement) for first, _, statement in fortran_statements(text, fixed)]
 
 
+# Skip ordinary code in one search. Only complete character literals match,
+# leaving apostrophes in lifetimes and labels visible.
+_RUST_MASK_START = re.compile(
+    r'//|/\*|(?:br|r)(#+)?"|"|'
+    r"'(?:\\(?:u\{[0-9A-Fa-f]+\}|x[0-9A-Fa-f]{2}|.)|[^'\\])'"
+)
+
+
+@lru_cache
 def mask_rust(text):
-    """Mask comments/strings without moving byte/line offsets."""
+    """Mask comments and literals without moving character or line offsets."""
     out, cursor = list(text), 0
-    while cursor < len(text):
-        end = None
-        if text.startswith('//', cursor):
-            end = text.find('\n', cursor)
+    while marker := _RUST_MASK_START.search(text, cursor):
+        start, end = marker.span()
+        opening = marker[0]
+        if opening == '//':
+            end = text.find('\n', end)
             if end < 0: end = len(text)
-        elif text.startswith('/*', cursor):
-            level, end = 1, cursor + 2
+        elif opening == '/*':
+            level = 1
             while end < len(text) and level:
                 if text.startswith('/*', end): level += 1; end += 2
                 elif text.startswith('*/', end): level -= 1; end += 2
                 else: end += 1
-        else:
-            raw = re.match(r'(?:br|r)(#+)?"', text[cursor:])
-            if raw:
-                delimiter = '"' + (raw.group(1) or '')
-                found = text.find(delimiter, cursor + raw.end()); end = len(text) if found < 0 else found + len(delimiter)
-            elif text[cursor] == '"':
-                end = cursor + 1
-                while end < len(text):
-                    if text[end] == '\\': end += 2
-                    elif text[end] == '"': end += 1; break
-                    else: end += 1
-            elif text[cursor] == "'":
-                char = re.match(r"'(?:\\(?:u\{[0-9A-Fa-f]+\}|x[0-9A-Fa-f]{2}|.)|[^'\\])'", text[cursor:])
-                if char: end = cursor + char.end()
-        if end is None: cursor += 1; continue
-        for i in range(cursor, min(end, len(out))):
+        elif opening[0] in 'br':
+            delimiter = '"' + (marker[1] or '')
+            found = text.find(delimiter, end)
+            end = len(text) if found < 0 else found + len(delimiter)
+        elif opening == '"':
+            while end < len(text):
+                if text[end] == '\\': end += 2
+                elif text[end] == '"': end += 1; break
+                else: end += 1
+        for i in range(start, min(end, len(out))):
             if out[i] != '\n': out[i] = ' '
         cursor = end
     return ''.join(out)
@@ -122,17 +127,17 @@ def balanced(text, position, opening, closing):
 
 
 def rust_functions(raw):
-    source = raw.decode(); text = mask_rust(source)
+    text = mask_rust(raw.decode())
     test_module = re.search(r'#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*mod\s+tests\b', text)
     if test_module: text = text[:test_module.start()]
     functions = []
+    line, previous = 1, 0
     for match in re.finditer(r'\bfn\s+(r#)?([A-Za-z_]\w*)', text):
         begin = text.find('(', match.end())
         if begin < 0: continue
         end = balanced(text, begin, '(', ')')
         if end is None: continue
         brace = text.find('{', end)
-        semi = text.find(';', end)
         if brace < 0: continue
         # An array return type contains semicolons without being a declaration.
         signature_tail = text[end + 1:brace]
@@ -159,7 +164,9 @@ def rust_functions(raw):
                             if name not in ('mut', 'ref'))
         consts = re.findall(r'\bconst\s+([A-Za-z_]\w*)\s*:', body)
         bindings.update(consts)
-        functions.append({'name': match.group(2), 'line': text[:match.start()].count('\n') + 1,
+        line += text.count('\n', previous, match.start())
+        previous = match.start()
+        functions.append({'name': match.group(2), 'line': line,
                           'arguments': args, 'bindings': sorted(bindings), 'constants': consts})
     return functions
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import collections
 import configparser
+from contextlib import ExitStack, contextmanager
 from functools import cache
 import hashlib
 import json
@@ -134,19 +135,34 @@ def inventory() -> dict[str, dict]:
     return {item["path"]: item for item in index["artifacts"] if item["object_type"] == "blob"}
 
 
+@contextmanager
+def pinned_blobs(source: Path, *, repositories=None):
+    """Resolve each pinned commit:path and stream its blob through one reader per repository."""
+    with ExitStack() as stack:
+        readers = {}
+
+        def read(name: str, *, expected=None) -> bytes:
+            entry = inventory().get(name)
+            if entry is None:
+                raise ValueError(f"Missing source object for {name}")
+            prefix = entry["repository"]
+            path = relative_path(name).relative_to(prefix)
+            commit = repository_commit(source, prefix)
+            repo = (repositories or {}).get(prefix, source / prefix)
+            oid = entry["oid"]
+            if expected is not None and oid != expected:
+                raise ValueError(f"Pinned blob mismatch for {name}")
+            if repo not in readers:
+                readers[repo] = stack.enter_context(BlobReader(repo))
+            return readers[repo].read(oid, query=f"{commit}:{path}")
+
+        yield read
+
+
 def pinned_blob(source: Path, name: str, *, repositories=None, expected=None) -> bytes:
-    """Read the pinned object without depending on checkout state or file contents."""
-    entry = inventory().get(name)
-    if entry is None:
-        raise ValueError(f"Missing source object for {name}")
-    prefix = entry["repository"]
-    path = relative_path(name).relative_to(prefix)
-    commit = repository_commit(source, prefix)
-    repo = (repositories or {}).get(prefix, source / prefix)
-    oid = git(repo, "rev-parse", f"{commit}:{path}").decode().strip()
-    if oid != entry["oid"] or (expected is not None and oid != expected):
-        raise ValueError(f"Pinned blob mismatch for {name}")
-    return git(repo, "cat-file", "blob", oid)
+    """Read one pinned object without depending on checkout state or file contents."""
+    with pinned_blobs(source, repositories=repositories) as read:
+        return read(name, expected=expected)
 
 
 class BlobReader:
@@ -155,28 +171,37 @@ class BlobReader:
     def __init__(self, repo: Path):
         self.process = subprocess.Popen(
             ["git", "--no-replace-objects", "-C", str(repo), "cat-file", "--batch"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         )
 
-    def read(self, oid: str) -> bytes:
+    def __enter__(self):
+        self.process.__enter__()
+        return self
+
+    def __exit__(self, kind, value, traceback):
+        # Close the output pipe before waiting, even if a rejected header left
+        # a large unread blob. Preserve the original exception on early exit.
+        self.process.__exit__(kind, value, traceback)
+        if kind is None and self.process.returncode:
+            raise RuntimeError("git cat-file --batch failed")
+
+    def read(self, oid: str, *, query=None) -> bytes:
         assert self.process.stdin is not None and self.process.stdout is not None
-        self.process.stdin.write(oid.encode("ascii") + b"\n")
+        request = oid if query is None else query
+        if any(char in request for char in "\0\r\n"):
+            raise ValueError("Invalid Git batch request")
+        self.process.stdin.write(request.encode("utf-8", "surrogateescape") + b"\n")
         self.process.stdin.flush()
         header = self.process.stdout.readline().split()
-        if len(header) != 3 or header[0] != oid.encode("ascii") or header[1] != b"blob":
+        if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
             raise RuntimeError(f"Expected Git blob {oid}, got {header!r}")
+        if header[0] != oid.encode("ascii"):
+            raise ValueError(f"Pinned blob mismatch for {request}")
         size = int(header[2])
         content = self.process.stdout.read(size)
         if len(content) != size or self.process.stdout.read(1) != b"\n":
             raise RuntimeError(f"Truncated Git blob {oid}")
         return content
-
-    def close(self) -> None:
-        assert self.process.stdin is not None
-        self.process.stdin.close()
-        code = self.process.wait()
-        if code:
-            raise RuntimeError("git cat-file --batch failed")
 
 
 def tree(repo: Path, commit: str) -> list[dict]:
@@ -331,8 +356,7 @@ def generate(reference: Path) -> tuple[dict, dict]:
     repo_counts: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     collisions: dict[str, list[str]] = collections.defaultdict(list)
     for prefix, repo, _, entries in repositories:
-        reader = BlobReader(repo)
-        try:
+        with BlobReader(repo) as reader:
             for entry in entries:
                 local_path = entry["path"]
                 path = local_path if prefix == "." else f"{prefix}/{local_path}"
@@ -353,8 +377,6 @@ def generate(reference: Path) -> tuple[dict, dict]:
                     repo_counts[prefix]["source_physical_lines"] += lines
                 artifacts.append(artifact)
                 collisions[unicodedata.normalize("NFC", path).casefold()].append(path)
-        finally:
-            reader.close()
     artifacts.sort(key=lambda e: e["path"])
     unknown = sum(n for c, n in counts.items() if c.startswith("unknown_"))
     unresolved_source = sum(v["files"] for lang, v in language_counts.items() if "Unknown" in lang or "unresolved" in lang)

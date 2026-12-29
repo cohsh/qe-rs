@@ -8,6 +8,7 @@ No compilation or scientific calculation is performed.
 """
 
 import argparse
+from functools import cache
 import hashlib
 import importlib.util
 import json
@@ -20,9 +21,9 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REFERENCE = ROOT.parent / "q-e-7.6"
 INVENTORY = ROOT / "tools/reference_inventory.py"
-INVENTORY_SHA = "227a2aaae56f51a4aad82dbebeee41873bf19f7d582a8cc0b49b79cf3f763db6"
+INVENTORY_SHA = "ef09cc81f136839435c7e2eb14ec276ee2802772e8c716e7f0f6b3e88c517c5d"
 LEXER = ROOT / "tools/name_lexer.py"
-LEXER_SHA = "b591c68ad5ea12239b12440f3b2cb8da384edd63d7278eed92946bc82b91c9b5"
+LEXER_SHA = "816c7d9769a530ea2b86c1799bd3992b8211b8ec7a0ddc41ffcf48fde6d5c539"
 C_HELPER = ROOT / "tools/c_declarations.py"
 C_HELPER_SHA = "daf55b2ff4880cb7f7538a9d58d8fd9d0257c249ef002de49a02c80df4644149"
 BEEF_GENERATED_HELPER = ROOT / "tools/beef_generated_names.py"
@@ -31,7 +32,7 @@ BEEF_GENERATED_SOURCE = "XClib/beefleg.h"
 BEEF_RNG_MACROS = {"unirandinc0": 632, "unirandex0": 635, "normrand": 638}
 BEEF_HEADER_SHA = "bf58033b3e2cb352e56099466227feebad596e21af6684fccb1e79177b4a3548"
 BEEF_INTERFACE_HELPER = ROOT / "tools/beef_interface_names.py"
-BEEF_INTERFACE_HELPER_SHA = "29e43c93166a0e6b8af19a7804b9dddab15e8765950831e309fecb87f5641f3e"
+BEEF_INTERFACE_HELPER_SHA = "d5e4048500665267b4e4b3239e65d08a65cbc5eb5864562d8a11498793fae8d2"
 BEEF_INTERFACE_SOURCE = "XClib/xc_beef_interface.f90"
 
 
@@ -93,6 +94,13 @@ def c_original_declaration(declared, translated, generated=(), callable_macros=(
     return declared[0]["name"], None
 
 
+def mapped_sources(inventory, reference, entries, repositories):
+    """Read only mapped objects, retaining the order of the source map."""
+    with inventory.pinned_blobs(reference, repositories=repositories) as read:
+        for entry in entries:
+            yield entry, read(entry["source_path"], expected=entry["source_blob"])
+
+
 def main():
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
@@ -119,17 +127,33 @@ def main():
     module_parent_hashes, module_reads_consistent = {}, True
     generated_reports = {}
     interface_reports = {}
-    for entry in entries:
+    # Re-read each path as before. Only reuse a parse for identical content
+    # within this check, keeping the per-mapping paths and digests separate.
+    parse_rust = cache(lexer.rust_functions)
+
+    @cache
+    def module_files(raw):
+        text = raw.decode()
+        code = lexer.mask_rust(text)
+        files = {}
+        pattern = r'(?:#\[path\s*=\s*"([^\"]+)"\]\s*)?\b(?:pub\s+)?mod\s+(\w+)\s*;'
+        for declaration in re.finditer(pattern, text):
+            name = declaration[2]
+            active = code[declaration.start():declaration.end()]
+            if re.search(r"\bmod\s+" + re.escape(name) + r"\s*;", active):
+                attribute = declaration[1] if active.startswith("#[path") else None
+                files.setdefault(name, []).append(attribute or (name + ".rs"))
+        return files
+
+    for entry, original_bytes in mapped_sources(inventory, reference, entries, repositories):
         source_path = entry["source_path"]
         source = reference / source_path
-        original_bytes = inventory.pinned_blob(reference, source_path, repositories=repositories,
-                                               expected=entry["source_blob"])
         assert source.resolve() == source and source.read_bytes() == original_bytes, source_path
         original = original_bytes.decode("utf-8", errors="replace")
         rust_paths = entry.get("rust_paths", [])
         rust = {p: (ROOT / p).read_bytes() for p in rust_paths}
         source_hashes[source_path] = {"sha256": sha(original_bytes), "rust": {p: sha(b) for p, b in rust.items()}}
-        rust_functions = [dict(r, path=p) for p, b in rust.items() for r in lexer.rust_functions(b)]
+        rust_functions = [dict(r, path=p) for p, b in rust.items() for r in parse_rust(b)]
         is_fortran = source.suffix.lower() in {".f", ".f90"}
         if source_path == BEEF_INTERFACE_SOURCE:
             assert is_fortran and rust_paths == ["src/xc/beef_interface.rs"]
@@ -211,18 +235,9 @@ def main():
                     parent_key = str(parent.relative_to(ROOT))
                     observed_hash = sha(parent_bytes)
                     module_reads_consistent &= module_parent_hashes.setdefault(parent_key, observed_hash) == observed_hash
-                    text = parent_bytes.decode()
-                    code = lexer.mask_rust(text)
-                    pattern = r'(?:#\[path\s*=\s*"([^\"]+)"\]\s*)?\b(?:pub\s+)?mod\s+(\w+)\s*;'
-                    for declaration in re.finditer(pattern, text):
-                        if declaration[2] != expected:
-                            continue
-                        if not re.search(r"\bmod\s+" + re.escape(expected) + r"\s*;", code[declaration.start():declaration.end()]):
-                            continue
-                        path_attribute = declaration[1] if code[declaration.start():].startswith("#[path") else None
-                        actual_path = parent.parent / (path_attribute or (expected + ".rs"))
-                        if actual_path.resolve() == p.resolve():
-                            found.append(str(parent.relative_to(ROOT)))
+                    for file in module_files(parent_bytes).get(expected, ()):
+                        if (parent.parent / file).resolve() == p.resolve():
+                            found.append(parent_key)
             module_rows.append({"source": source_path, "declared_name": expected, "declaration_files": sorted(set(found)), "passed": bool(found)})
         if is_fortran:
             types = re.findall(r"(?im)^\s*TYPE(?:(?:\s*,\s*(?:PUBLIC|PRIVATE))?\s*::\s*|\s+)([A-Za-z_]\w*)\s*(?:!.*)?$", original)

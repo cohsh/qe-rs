@@ -1,10 +1,10 @@
 """Exercise the boundary between lexical reports and generated drafts."""
 
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 import io
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import translation
 from translation import describe, emit, procedure_lines
@@ -120,19 +120,20 @@ class BatchInspection(unittest.TestCase):
 
     def run_cli(self, *args):
         output = io.StringIO()
+        read = Mock(side_effect=self.sources.__getitem__)
         with (patch.object(translation.ref, "pinned_repositories", return_value={}) as repos,
               patch.object(translation.ref, "inventory", return_value=self.inventory),
               patch.object(translation.ref, "pinned_commits", return_value={".": "revision"}),
-              patch.object(translation.ref, "pinned_blob",
-                           side_effect=lambda _, path, **kw: self.sources[path]) as read,
+              patch.object(translation.ref, "pinned_blobs", return_value=nullcontext(read)) as opened,
               patch.object(translation, "read_map", return_value=({}, self.mapped)) as mappings,
               patch.object(translation, "describe", wraps=describe) as parse,
               redirect_stdout(output)):
             translation.main(["--source", ".", *args])
             repos.assert_called_once()
             mappings.assert_called_once()
+            opened.assert_called_once()
             self.assertEqual(read.call_count, parse.call_count)
-            return output.getvalue(), [c.args[1] for c in read.call_args_list]
+            return output.getvalue(), [c.args[0] for c in read.call_args_list]
 
     def test_single_scan_and_partial_mapping(self):
         text, paths = self.run_cli("--batch", *self.sources, "first.f90")

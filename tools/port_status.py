@@ -3,7 +3,10 @@
 import argparse
 import hashlib
 import json
+import re
+import sys
 from collections import Counter
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,20 +46,26 @@ def supported_targets(port, mapped):
     return supported
 
 
-def read_map(root):
+def map_documents(root):
     directory = root / "reference"
-    index = json.loads((directory / "inventory.json").read_bytes())
-    lock = (directory / "upstream-lock.json").read_bytes()
-    port = json.loads((directory / "port-map.json").read_bytes())
+    return (json.loads((directory / "inventory.json").read_bytes()),
+            json.loads((directory / "port-map.json").read_bytes()))
+
+
+def read_map(root, documents=None):
+    index, port = documents or map_documents(root)
+    lock = (root / "reference/upstream-lock.json").read_bytes()
     if (hashlib.sha256(lock).hexdigest() != index["upstream_lock_sha256"]
             or json.loads(lock)["commit"] != index["upstream_commit"]
             or port["upstream_commit"] != index["upstream_commit"]):
         raise ValueError("inconsistent upstream revision or lock")
     files = {}
+    seen = set()
     for item in index["artifacts"]:
         name = item["path"]
-        if name in files:
+        if name in seen:
             raise ValueError(f"duplicate source inventory entry {name}")
+        seen.add(name)
         if item["category"] in SOURCE:
             files[name] = item["oid"]
     if not files:
@@ -66,11 +75,12 @@ def read_map(root):
         name = item["source_path"]
         if name in mapped or name not in files or files[name] != item["source_blob"]:
             raise ValueError(f"duplicate or mismatched mapping for {name}")
-        if item["status"] not in STATES or not item["rust_paths"]:
+        paths = item["rust_paths"]
+        if item["status"] not in STATES or not paths or len(paths) != len(set(paths)):
             raise ValueError(f"incomplete mapping for {name}")
-        for rel in item["rust_paths"]:
+        for rel in paths:
             path = root / rel
-            if (not rel.startswith("src/") or path.suffix != ".rs"
+            if (not rel.startswith("src/") or str(Path(rel)) != rel or path.suffix != ".rs"
                     or path.resolve() != path or not path.is_file()):
                 raise ValueError(f"invalid Rust target for {name}")
         functions = item["translated_routines"]
@@ -83,6 +93,69 @@ def read_map(root):
     if not set(TARGETS.values()) <= files.keys():
         raise ValueError(f"missing upstream entry points {set(TARGETS.values()) - files.keys()}")
     return files, mapped, count, supported_targets(port, mapped)
+
+
+def add_routines(root, additions):
+    """Prepare the whole batch in memory. Numerical and workflow claims need independent review."""
+    from name_lexer import rust_functions, symbol_key
+
+    index, port = map_documents(root)
+    files, mapped, count, _ = read_map(root, (index, port))
+    directory = root / "reference"
+    naming_path = directory / "upstream-names.json"
+    naming = json.loads(naming_path.read_bytes())
+    counts = naming["expected_implemented_subset_counts"]
+    if (naming["upstream_commit"] != port["upstream_commit"]
+            or counts["artifacts"] != len(mapped) or counts["procedures"] != count):
+        raise ValueError("stale upstream name counts or revision")
+
+    inventory = {item["path"]: item for item in index["artifacts"]}
+    touched = {}
+    for source, rel, routine in additions:
+        item = inventory.get(source)
+        if (source not in files or item["object_type"] != "blob" or not re.fullmatch("[0-9a-f]{40}", files[source])
+                or item["language"] not in ("Fortran", "C", "C/C++ header")):
+            raise ValueError(f"expected a pinned Fortran or C source for {source}")
+        if source not in mapped:
+            mapped[source] = dict(rust_paths=[], source_blob=files[source], source_path=source,
+                                  status="implemented", translated_routines=[], whole_source_implemented=False)
+            port["entries"].append(mapped[source])
+        entry = mapped[source]
+        if (entry.get("whole_source_implemented") is not False
+                or any(k in entry for k in ("translated_modules", "unimplemented_modules", "source_full_body_implemented"))):
+            raise ValueError(f"review the full source or module mapping for {source} manually")
+        if rel not in entry["rust_paths"]:
+            entry["rust_paths"].append(rel)
+        entry["translated_routines"].append(routine)
+        if entry["status"] == "numerically_validated":
+            entry["status"] = "partially_numerically_validated"
+        touched[source] = entry
+
+    counts["artifacts"] = len(mapped)
+    counts["procedures"] += len(additions)
+    port["standalone_translated_routine_count"] = counts["procedures"]
+    # Recheck all paths and counts before opening any newly selected Rust file.
+    data = read_map(root, (index, port))
+
+    @cache
+    def definitions(rel):
+        return Counter(row["name"] for row in rust_functions((root / rel).read_bytes()))
+
+    for source, entry in touched.items():
+        fortran = inventory[source]["language"] == "Fortran"
+        routines = entry["translated_routines"]
+        if len({symbol_key(name, fortran) for name in routines}) != len(routines):
+            raise ValueError(f"duplicate source declaration in {source}")
+        owners = sum((definitions(rel) for rel in entry["rust_paths"]), Counter())
+        for name in routines:
+            if owners[name] != 1:
+                raise ValueError(f"expected one Rust definition of {name} for {source}")
+    for source, rel, routine in additions:
+        if not definitions(rel)[routine]:
+            raise ValueError(f"missing Rust definition of {routine} in {rel}")
+    updates = {directory / "port-map.json": json.dumps(port, indent=2) + "\n",
+               naming_path: json.dumps(naming, indent=2) + "\n"}
+    return data, updates, dict(entries=list(touched.values()), counts=counts)
 
 
 def source_group(path):
@@ -170,13 +243,26 @@ def outputs(root, data):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    action = parser.add_mutually_exclusive_group(required=True)
+    action = parser.add_mutually_exclusive_group()
     action.add_argument("--check", action="store_true", help="fail on stale output")
     action.add_argument("--write", action="store_true", help="refresh generated files")
     action.add_argument("--find", metavar="TEXT", help="find an upstream path, Rust path or routine")
     action.add_argument("--pending", metavar="GROUP", help="list unmapped sources in an exact TARGETS.md group")
+    parser.add_argument("--add-routine", nargs=3, action="append", metavar=("SOURCE", "RUST", "NAME"),
+                        help="preview a partial mapping, repeat for more routines, apply with --write")
     args = parser.parse_args(argv)
-    data = read_map(ROOT)
+    updates = {}
+    if args.add_routine:
+        if args.check or args.find is not None or args.pending is not None:
+            parser.error("--add-routine can only be combined with --write")
+        data, updates, preview = add_routines(ROOT, args.add_routine)
+        if not args.write:
+            print(json.dumps(preview, indent=2))
+            return 0
+    else:
+        if not (args.check or args.write or args.find is not None or args.pending is not None):
+            parser.error("select a query, a progress action or --add-routine")
+        data = read_map(ROOT)
     if args.pending is not None:
         files, mapped, _, _ = data
         selected = {path for path in files if source_group(path) == args.pending}
@@ -192,19 +278,26 @@ def main(argv=None):
                   if any(key in s.casefold() for s in (k, *v["rust_paths"], *v["translated_routines"]))]
         print(json.dumps(result, indent=2))
         return 0 if result else 1
-    changed = []
-    for path, contents in outputs(ROOT, data).items():
-        if path.is_symlink():
+    changed = {}
+    updates.update(outputs(ROOT, data))
+    for path, contents in updates.items():
+        if path.resolve() != path or (path.exists() and not path.is_file()):
             raise ValueError(f"refusing symbolic link {path.name}")
         raw = contents.encode()
         if not path.is_file() or path.read_bytes() != raw:
-            changed.append(path.name)
-            if args.write:
-                path.write_bytes(raw)
+            changed[path] = raw
+    if args.write:
+        for path, raw in changed.items():
+            path.write_bytes(raw)
     if changed:
-        print("Updated" if args.write else "Stale", ", ".join(changed))
+        print("Updated" if args.write else "Stale", ", ".join(path.name for path in changed))
     return int(bool(changed) and args.check)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    if sys.flags.isolated:
+        sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        raise SystemExit(main())
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise SystemExit(str(error))

@@ -1,7 +1,8 @@
 """Exercise repository boundaries without requiring a reference checkout."""
+from io import BytesIO
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import reference_inventory as ref
 
@@ -43,19 +44,61 @@ class ReferenceIdentity(unittest.TestCase):
         with patch.object(ref, "git", return_value=b"bad"), self.assertRaisesRegex(ValueError, "gitlink"):
             ref.repository_commit(self.root, self.prefix)
 
-    def test_lookup_uses_repository_relative_path_and_checks_both_blob_ids(self):
+    def batch_process(self, contents, code=0):
+        return MagicMock(stdin=BytesIO(), stdout=BytesIO(contents), returncode=code)
+
+    def test_batch_uses_pinned_repository_relative_queries_and_one_process_per_tree(self):
         name = self.prefix + "/src/example.F90"
-        entry = {"repository": self.prefix, "oid": "a" * 40}
-        oid = entry["oid"].encode()
-        with patch.object(ref, "inventory", return_value={name: entry}), patch.object(ref, "git") as git:
-            commit = self.commits[self.prefix]
-            git.side_effect = [commit.encode(), oid, b"source", oid, b"wrong"]
-            self.assertEqual(ref.pinned_blob(self.root, name), b"source")
-            git.assert_any_call(self.root / self.prefix, "rev-parse", commit + ":src/example.F90")
+        index = {name: dict(repository=self.prefix, oid="a" * 40),
+                 "a b.c": dict(repository=".", oid="b" * 40)}
+        dep = self.batch_process((b"a" * 40 + b" blob 6\nsource\n") * 2)
+        root = self.batch_process(b"b" * 40 + b" blob 0\n\n")
+        with (patch.object(ref, "inventory", return_value=index),
+              patch.object(ref, "git", self.checkout),
+              patch.object(ref.subprocess, "Popen", side_effect=[dep, root]) as start,
+              ref.pinned_blobs(self.root, repositories=ref.pinned_repositories(self.root)) as read):
+            self.assertEqual(read(name, expected="a" * 40), b"source")
+            self.assertEqual(read("a b.c"), b"")
+            self.assertEqual(read(name), b"source")
+        self.assertEqual(dep.stdin.getvalue(), (self.commits[self.prefix] + ":src/example.F90\n").encode() * 2)
+        self.assertEqual(root.stdin.getvalue(), (ref.COMMIT + ":a b.c\n").encode())
+        self.assertEqual(start.call_count, 2)
+        for call, repo, proc in zip(start.call_args_list, [self.root / self.prefix, self.root], [dep, root]):
+            self.assertEqual(call.args[0], ["git", "--no-replace-objects", "-C", str(repo), "cat-file", "--batch"])
+            proc.__exit__.assert_called_once()
+
+    def test_single_lookup_checks_map_and_actual_oid(self):
+        index = {"file": dict(repository=".", oid="a" * 40)}
+        good = self.batch_process(b"a" * 40 + b" blob 6\nsource\n")
+        wrong = self.batch_process(b"b" * 40 + b" blob 5\nother\n")
+        with (patch.object(ref, "inventory", return_value=index),
+              patch.object(ref.subprocess, "Popen", side_effect=[good, wrong]) as start):
             with self.assertRaisesRegex(ValueError, "blob mismatch"):
-                ref.pinned_blob(self.root, name, expected="b" * 40)
+                ref.pinned_blob(self.root, "file", expected="b" * 40)
+            start.assert_not_called()
+            self.assertEqual(ref.pinned_blob(self.root, "file"), b"source")
             with self.assertRaisesRegex(ValueError, "blob mismatch"):
-                ref.pinned_blob(self.root, name)
+                ref.pinned_blob(self.root, "file")
+        wrong.__exit__.assert_called_once()
+
+    def test_reject_invalid_batch_responses(self):
+        oid = b"a" * 40
+        for output, code in ((b"request missing\n", 0), (oid + b" tree 3\nabc\n", 0),
+                             (oid + b" blob 4\nabc", 0), (oid + b" blob 3\nabc", 0),
+                             (oid + b" blob 3\nabc\n", 1)):
+            with (self.subTest(output=output, code=code),
+                  patch.object(ref.subprocess, "Popen", return_value=self.batch_process(output, code)),
+                  self.assertRaises(RuntimeError), ref.BlobReader(self.root) as reader):
+                reader.read(oid.decode())
+
+    def test_reject_batch_record_separators_before_write(self):
+        process = self.batch_process(b"")
+        with (patch.object(ref.subprocess, "Popen", return_value=process),
+              ref.BlobReader(self.root) as reader):
+            for separator in ("\n", "\r", "\0"):
+                with self.subTest(separator=separator), self.assertRaises(ValueError):
+                    reader.read("a" * 40, query="file" + separator + "other")
+        self.assertEqual(process.stdin.getvalue(), b"")
 
     def test_reject_unsafe_or_ambiguous_paths(self):
         for path in ("", ".", "/outside", "external/../other", "external//other"):

@@ -257,7 +257,7 @@ def main(argv=None):
         mapped = read_map(ref.PROJECT)[1]
 
         def load(path):
-            raw = ref.pinned_blob(source, path, repositories=repositories)
+            raw = read(path)
             item = inventory[path]
             paths = [] if args.batch else mapped.get(path, {}).get("rust_paths", [])
             rust = {p: (ref.PROJECT / p).read_bytes() for p in paths}
@@ -266,11 +266,12 @@ def main(argv=None):
                           commit=ref.pinned_commits()[item["repository"]])
             return raw, report
 
-        if args.batch:
-            reports = (load(path)[1] for path in dict.fromkeys(args.path))
-            report = batch_summary(reports, mapped, inventory)
-        else:
-            raw, report = load(args.path[0])
+        with ref.pinned_blobs(source, repositories=repositories) as read:
+            if args.batch:
+                reports = (load(path)[1] for path in dict.fromkeys(args.path))
+                report = batch_summary(reports, mapped, inventory)
+            else:
+                raw, report = load(args.path[0])
         if args.emit == "json":
             print(json.dumps(report, indent=2))
         else:
