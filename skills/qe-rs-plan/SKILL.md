@@ -1,17 +1,31 @@
 ---
 name: qe-rs-plan
-description: Choose the next qe-rs porting task by tracing a Quantum ESPRESSO input or target through the upstream call graph and current Rust mappings.
+description: Trace a QE 7.6 calculation across programs and pinned libraries. Choose a missing Rust path, a reference input and an acceptance test before translating code.
 ---
 
 # Plan a porting step
 
-Work from the project root. Identify one observable the user needs, the input that should produce it and the target executable. Check [the program table](../../README.md#porting-status) and the [pinned revision](../../reference/upstream-lock.json).
+Use only this public distribution, the [pinned upstream sources](../../reference/upstream-lock.json) and material cleared for publication. Apply this boundary to searches, test cases, design choices and delegated work. Check [attribution](../../NOTICE) before reusing any material. Keep private work and machine details out of public artifacts.
 
-1. Locate the original entry point and follow the calls that the selected input actually makes. Include initialization, allocation, error handling and the first use of each result.
-2. Search the map by original routine, module or file. For example, run `python3 -IB tools/port_status.py --find init_run`. An empty result means no matching entry was found. Also search the Rust definitions and shared helpers.
-3. Compare the mapped routine list with the upstream declarations and the actual Rust callers. For example, [init_run.rs](../../src/pw/init_run.rs) supplies `pre_init`. Follow the enclosing initialization before counting a usable PW startup.
-4. Choose the smallest change that brings the chosen observable closer to an end-to-end run. If a suitable implementation exists, connect it at the missing call site. When the barrier is missing evidence, design the comparison first.
+## Locate the gap
 
-For EPW, trace the calls into the pinned Wannier90 library as well as the PW and phonon dependencies. Check the QE interface in `PP/src/pw2wannier90.f90` separately from the historical examples under Wannier90. Use [all source groups](../../TARGETS.md) to locate components that have no mappings yet.
+Start with a program, a reproducible input and an observable with units. Read the [program table](../../README.md#porting-status) and [all source groups](../../TARGETS.md). The table is a selection. The scope includes every group, auxiliary program, numerical library and pinned submodule. Record optional providers and parallel or accelerator configurations separately.
 
-Return the pinned upstream path, relevant Rust paths, missing behavior, prerequisites, one independent reference case and a pass condition. Label unsupported configurations explicitly. Continue with the [translation guide](../qe-rs-port/SKILL.md) or [comparison guide](../qe-rs-verify/SKILL.md) as appropriate.
+From the project root, use the original spelling or a path to search existing mappings. Use the exact group name for files with no mapping.
+
+```sh
+python3 -IB tools/port_status.py --find init_run
+python3 -IB tools/port_status.py --pending EPW
+python3 -IB tools/port_status.py --pending external/wannier90
+```
+
+A search miss exits with 1. A valid group can return an empty JSON array while partially translated files still need work. Inspect the declarations and actual Rust callers. For example, [init_run.rs](../../src/pw/init_run.rs) supplies `pre_init` while the enclosing procedure remains open.
+
+## Trace the input
+
+- For PWscf, follow input and pseudopotentials through cell and basis setup, FFTs, Hamiltonian application, diagonalization, occupations, charge update, convergence and energy output. Identify the first missing producer or consumer.
+- For PHonon, trace the PW restart data, q point, perturbation and response through to the requested output. Record symmetry selection and weights before comparing reduced sets.
+- For EPW, follow the PW and phonon data and the linked library at `external/wannier90`. Trace `PP/src/pw2wannier90.f90`, the library interface, the standalone program and postprocessing as separate entry points. Check units, band indices and file ordering at each interface.
+- For other targets, start at the actual upstream build target. Follow the selected preprocessing branches, initialization, allocation, numerical calls, I/O and errors. Check the first use of each result.
+
+Return the input origin, upstream paths and blobs, Rust owners, missing behavior, dependencies and the smallest connected change that advances that input. Specify an independent reference run and pass condition, including unsupported configurations. Route missing behavior to [port](../qe-rs-port/SKILL.md) and missing evidence to [verify](../qe-rs-verify/SKILL.md).

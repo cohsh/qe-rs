@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the QE source map, look up a source or refresh the README."""
+"""Check the QE source map, list unmapped sources or refresh the README."""
 import argparse
 import hashlib
 import json
@@ -31,6 +31,16 @@ TARGETS = {
 GROUPS = ("PW", "PHonon", "PP", "EPW", "external/wannier90", "CPV", "NEB",
           "Modules", "FFTXlib", "UtilXlib", "upflib", "XClib", "external/lapack")
 SOURCE = {"source", "source_header", "source_template"}
+
+
+def supported_targets(port, mapped):
+    supported = set(port["supported_qe_executables"]) | set(port.get("supported_qe_libraries", []))
+    for name in sorted(supported):
+        if name not in TARGETS:
+            raise ValueError(f"unknown entry point for supported target {name}")
+        if TARGETS[name] not in mapped:
+            raise ValueError(f"unmapped entry point for supported target {name}: {TARGETS[name]}")
+    return supported
 
 
 def read_map(root):
@@ -70,16 +80,19 @@ def read_map(root):
     count = sum(len(entry["translated_routines"]) for entry in mapped.values())
     if count != port["standalone_translated_routine_count"]:
         raise ValueError("stale translated routine count")
-    supported = set(port["supported_qe_executables"]) | set(port.get("supported_qe_libraries", []))
     if not set(TARGETS.values()) <= files.keys():
         raise ValueError(f"missing upstream entry points {set(TARGETS.values()) - files.keys()}")
-    return files, mapped, count, supported
+    return files, mapped, count, supported_targets(port, mapped)
+
+
+def source_group(path):
+    return "/".join(path.split("/")[:2]) if path.startswith("external/") else path.split("/", 1)[0]
 
 
 def groups(files, mapped):
     totals = {}
     for path in files:
-        group = "/".join(path.split("/")[:2]) if path.startswith("external/") else path.split("/", 1)[0]
+        group = source_group(path)
         totals.setdefault(group, Counter())
         totals[group]["total"] += 1
         if path in mapped:
@@ -171,14 +184,24 @@ def outputs(root, data):
             root / "TARGETS.md": "\n".join(rows) + "\n"}
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--check", action="store_true", help="fail on stale output")
     action.add_argument("--write", action="store_true", help="refresh generated files")
     action.add_argument("--find", metavar="TEXT", help="find an upstream path, Rust path or routine")
-    args = parser.parse_args()
+    action.add_argument("--pending", metavar="GROUP", help="list unmapped sources in an exact TARGETS.md group")
+    args = parser.parse_args(argv)
     data = read_map(ROOT)
+    if args.pending is not None:
+        files, mapped, _, _ = data
+        selected = {path for path in files if source_group(path) == args.pending}
+        if not selected:
+            parser.error("unknown source group, use the exact group name from TARGETS.md")
+        result = [{"source_path": path, "source_blob": files[path]}
+                  for path in sorted(selected.difference(mapped))]
+        print(json.dumps(result, indent=2))
+        return 0
     if args.find is not None:
         key = args.find.casefold()
         result = [v for k, v in sorted(data[1].items())

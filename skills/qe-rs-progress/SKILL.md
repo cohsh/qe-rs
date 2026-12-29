@@ -19,3 +19,13 @@ Keep one entry per upstream path, including when multiple Rust modules implement
 A mapping can be partial in every state. When a source or configuration changes, retain only the checks that still apply. Update `supported_qe_executables` only after a complete Rust program has reproduced a reference workflow. Track a library such as `libwannier.a` in `supported_qe_libraries` after validating the public interface and its caller. Keep measurements and public claims consistent with that scope.
 
 Follow [the update procedure](../../VERIFY.md#updating-progress) and inspect the generated diff. Count shared sources once, retain unmapped directories in the denominator and distinguish file coverage from program availability. The chart and program table are generated outputs.
+
+## Check a change in coverage
+
+Use the [planning guide](../qe-rs-plan/SKILL.md) to distinguish a new path from another routine in a mapped file. For a new file, take `source_path` and `source_blob` from `tools/port_status.py --pending GROUP`. For an existing entry, merge the actual declarations and Rust paths. Reassess the status of the combined scope when adding unchecked code. Preserve open branches even when every listed routine has a test.
+
+- Compare the declaration report's actual and expected counts. Investigate missing names or duplicate matches before updating counts. A module containing only constants can add a file without adding procedures.
+- Check the group totals, global totals and program table together. A new program claim requires a registered upstream entry in [port_status.py](../../tools/port_status.py), a mapping for that entry and independent evidence for the complete workflow. Verify the linked library and its consumers separately.
+- Regenerate all three outputs after changing the map. Review the README block, SVG and affected group rows against the same evidence. Report what now runs, which observables matched and what is still missing. File percentages measure mappings, including partial ones. A completion percentage requires separate whole-source evidence.
+
+Use English for public changes. Keep comparison reports, local paths, machine identifiers and raw logs outside the distribution. Publish only reproducible facts with their source and scope.

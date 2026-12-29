@@ -13,3 +13,17 @@ Use [VERIFY.md](../../VERIFY.md) for prerequisites and commands. Record the upst
 4. Check the number of cases, exit status, skipped fields and recorded differences. Separate undefined reference outputs from a failure on a defined value. When a mismatch appears, find the earliest different intermediate state using the same case and conditions. Keep the original acceptance criteria.
 
 Report the exact scope that passed and any untested paths. A matching probe covers the routine exercised by that probe. Require independent execution through the integrated program before changing the executable status.
+
+## Decide what the comparison establishes
+
+Use the [planning guide](../qe-rs-plan/SKILL.md) for eligible reference inputs. Compare the same input in separate processes. Pin all submodule revisions even when a case needs only a subset. Keep build products, temporary files and reports outside both trees. Record the exact candidate and distinguish source changes from compiler or provider changes.
+
+| Boundary | Inspect before accepting |
+| --- | --- |
+| Scalar or array | Argument order, active indices, shape, finite values, signed zeros and any specified NaN policy |
+| Iteration | Initial state, first divergent step, convergence flag, iteration count, final residual and observable |
+| File or restart | Units, precision, record order, retained state and continuation from the same saved data |
+| Parallel or device | Actual ranks, threads, device, reductions and the corresponding serial reference |
+| Failure | Trigger, routine, code, diagnostic and last defined output |
+
+Treat missing output, empty comparisons and incomplete configurations as failures of the run. Preserve the original reports for discrepancies, including disagreements between reference builds. A skipped field, a diagnostic-only comparison and a check against undefined storage provide no positive evidence. Reuse a result only when the exercised sources, inputs, compiler settings and acceptance rule still match. Send the exact tested subset and open paths to [progress](../qe-rs-progress/SKILL.md).
