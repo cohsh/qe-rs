@@ -68,7 +68,7 @@ For a new comparison, register the driver in [verify.py](tools/verify.py) and us
 
 The same batch compares EPW `fermi_dirac` at finite and zero temperature and `dos_ef_seq` in states per Ry per unit cell. Zero-temperature output must match bitwise. The reference driver takes the two complete, unedited functions from the pinned EPW utilities module. It records the source hash and line spans and compiles them in isolation with the serial dependencies. The same input also reaches the original PHonon `dos_ef` from `PHonon/PH/elphon.f90`. The reference compiles its complete definition with the serial `mp_pools` and `mp` modules. The 14th output records the PHonon result separately from EPW. Both use the same units and tolerance. A passing serial comparison leaves the MPI reduction and the calling electron-phonon workflows open.
 
-The [Wannier90 comparison](tools/validate_w90_utility.py) compiles the pinned constants, I/O and utility modules. It requires exact binary64 words for the fractional vector, its Cartesian image and the translated vector. Cases include a left-handed skew cell, signed zero and points on either side of a unit-cell boundary. Reciprocal lattice vectors include the factor of two pi. The occupation and coordinate comparisons use GNU linker section collection to omit uncalled dependencies.
+The [Wannier90 comparison](tools/validate_w90_utility.py) compiles the pinned constants, I/O and utility modules. Each case requires bitwise agreement on 38 binary64 values. They comprise the fractional vector, its Cartesian image, the translated vector, the signed determinant, the positive volume, the three reciprocal vectors and both symmetric metrics. The reference passes the newly computed reciprocal vectors to the metric calculation. Inputs include left-handed skew cells, signed zero, the volume cutoff, scaled oblique cells and points on either side of a unit-cell boundary. Rust separately tests the error path below the volume cutoff. Reciprocal lattice vectors include the factor of two pi. The occupation and coordinate comparisons use GNU linker section collection to omit uncalled dependencies.
 
 ## PHonon and XClib
 
@@ -97,9 +97,37 @@ git archive --format=tar "$BASE_COMMIT" | tar -xf - -C "$BASE_TREE"
 
 Use separate Cargo target and result directories for the two revisions. Run the same drivers on the previous and current Rust sources with the same upstream objects, compiler flags, input hashes and profiles. Compare output digests and diagnostics for each build pair. Unchanged failures are still failures.
 
+## Compare saved results
+
+When reports for a previous revision are available, check them before scheduling another baseline run. Use separate result directories that contain `summary.json` and the selected reports. The following command compares two existing runs without building or executing any program under test.
+
+```sh
+python3 -B tools/compare_runs.py "$BASE_RESULTS" "$RESULTS" --case rgen --case upf
+```
+
+Omit the case options to compare the union of requested drivers. Inspect each status, the failed record counts and `tooling_changed`. Review changes to the comparison tools before drawing conclusions. The summary digests detect mismatched reports. They cannot establish that a baseline came from a particular checkout. Keep the revision and input provenance with the original run.
+
+| Result | Meaning |
+| --- | --- |
+| `unchanged` | Recorded observations agree and the selected comparison passed in both runs. |
+| `unchanged_failure` | Both runs failed with the same observations. The failure remains open. |
+| `changed` | At least one observed result differs under matching recorded conditions. |
+| `incomparable` | Evidence is missing, inconsistent or based on different conditions. Inspect the affected driver before repeating it. |
+
+Exit code 0 means the selected records agree, including any unchanged failures. Code 1 flags changed observations. Code 2 takes precedence for incomparable evidence. The check leaves the source map and both runs untouched. Only the original verification reports establish the outcome of a numerical comparison.
+
 ## Updating progress
 
-Update the [source map](reference/port-map.json) after reviewing the actual Rust code and the checks that exercised it. See the [progress guide](skills/qe-rs-progress/SKILL.md) for the definitions. Regenerate the README, source group table and chart with the same command.
+Update the [source map](reference/port-map.json) after reviewing the actual Rust code and the checks that exercised it. See the [progress guide](skills/qe-rs-progress/SKILL.md) for the definitions. For a new or explicitly partial mapping, preview a group of additions after writing the Rust bodies. Use the reviewed declarations as the source of the three arguments. Repeat the option for each distinct routine.
+
+```sh
+python3 -IB tools/port_status.py --add-routine "$UPSTREAM_PATH" "$RUST_PATH" "$ROUTINE"
+python3 -IB tools/port_status.py --add-routine "$UPSTREAM_PATH" "$RUST_PATH" "$ROUTINE" --write
+```
+
+The tool resolves the pinned blob, checks for a unique Rust definition and updates the map, file and procedure counts, README and source table. A new entry starts as a partial implementation. Adding a routine to a numerically checked entry reduces its status to partial numerical coverage. A declaration scan cannot determine whether the implementation matches the original. Review the diff, preserve notices and check the original names against the pinned source. Handle module partitions, other declaration counts and full-source claims explicitly.
+
+After reviewing comparison evidence or editing a mapping directly, refresh and check the generated tables.
 
 ```sh
 python3 -IB tools/port_status.py --write

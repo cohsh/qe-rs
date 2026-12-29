@@ -26,3 +26,25 @@ pub(crate) fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
 pub(crate) fn cartesian_component(real_lat: &[[f64; 3]; 3], frac: &[f64; 3], i: usize) -> f64 {
     dot(real_lat.map(|a| a[i]), *frac)
 }
+
+/// One cyclic cofactor. Wannier90 forms the second product in reverse order
+/// when building reciprocal vectors, but not when expanding a determinant.
+pub(crate) fn cross_component(
+    a: [f64; 3],
+    b: [f64; 3],
+    j: usize,
+    k: usize,
+    reverse_second_product: bool,
+) -> f64 {
+    let first = a[j] * b[k];
+    let second = if reverse_second_product {
+        b[j] * a[k]
+    } else {
+        a[k] * b[j]
+    };
+    first - second
+}
+
+pub(crate) fn cross_row(a: [f64; 3], b: [f64; 3], reverse_second_product: bool) -> [f64; 3] {
+    std::array::from_fn(|i| cross_component(a, b, (i + 1) % 3, (i + 2) % 3, reverse_second_product))
+}

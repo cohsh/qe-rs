@@ -10,7 +10,7 @@ import subprocess
 import sys
 from time import monotonic
 
-from oracle import COMPILERS, add_compiler, PROJECT, pinned_commits, REFERENCE_COMMIT, THREAD_COUNTS, sha, source_hashes
+from oracle import COMPILERS, VECTOR_WIDTHS, add_compiler, PROJECT, pinned_commits, REFERENCE_COMMIT, THREAD_COUNTS, sha, source_hashes
 
 DRIVERS = ("recips", "cell", "cell_wrappers", "sort", "quadrature", "ylmr2",
            "rgen", "blas_vector", "upf", "smearing", "w90_utility", "d2mxc", "pz", "pbecor")
@@ -29,7 +29,7 @@ def language(name):
     return "c" if name == "pbecor" else "fortran"
 
 
-def report_counts(name, report, *, details=None):
+def report_counts(name, report, *, details=None, require_pass=True):
     """Require one result per requested build pair, even for per-input runs."""
     if report["reference_commit"] != REFERENCE_COMMIT:
         raise ValueError("reference revision mismatch")
@@ -77,7 +77,7 @@ def report_counts(name, report, *, details=None):
         inputs = [(None, None)]
         undefined = len(report.get("undefined_domains", []))
         count, scale, failed = {
-            **dict.fromkeys(("recips", "w90_utility"), ("output_values", 9, "failures")),
+            **{driver: ("output_values", width, "failures") for driver, width in VECTOR_WIDTHS.items()},
             "quadrature": ("asum_values", 1, "failures"),
             "sort": ("cases_compared", 1, "failed_cases"),
             "ylmr2": ("cases_compared", 1, "failures"),
@@ -97,7 +97,7 @@ def report_counts(name, report, *, details=None):
               "skipped_lines": sum(row.get("explicit_skip_lines", 0) for row in rows)}
     if details is not None:
         details.update(counts)
-    if report["passed"] is not True or failed_records:
+    if require_pass and (report["passed"] is not True or failed_records):
         raise ValueError("comparison failed")
     return counts
 

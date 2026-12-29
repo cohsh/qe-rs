@@ -154,8 +154,15 @@ def projected_fixture(*, paw=False, so=False, ql=False, nqf=0, gipaw=False,
     return (text + '</UPF>\n').encode('ascii')
 
 
+# The common dump serializes a real as a bare array word or a named scalar.
+# Character values in the pinned types have different fixed widths.
+REAL = re.compile(rb'((?:upf\.[a-z0-9_.]+ )?)([0-9A-Fa-f]{16})')
+NAN = re.compile(rb'(?:upf\.[a-z0-9_.]+ )?NAN')
+
+
 def compare_dump(expected, actual):
-    left, right = expected.splitlines(), actual.splitlines()
+    left = expected.splitlines()
+    right = left if expected is actual else actual.splitlines()
     counts = Counter()
     examples = []
     if len(left) != len(right):
@@ -165,26 +172,26 @@ def compare_dump(expected, actual):
         counts['lines'] += 1
         if b'SKIP' in wanted:
             counts['explicit_skip_lines'] += 1
-        if wanted == got and re.fullmatch(rb'(?:upf\.[a-z0-9_.]+ )?NAN', wanted):
+        same = wanted == got
+        if same and wanted.endswith(b'NAN') and NAN.fullmatch(wanted):
             counts['nan_values'] += 1
             counts['nan_classification_matches'] += 1
-        # The common dump serializes reals as one 16-hex word, either alone
-        # for array data or after a field name for a scalar. Characters in
-        # these pinned types have different fixed widths.
-        w = re.fullmatch(rb'((?:upf\.[a-z0-9_.]+ )?)([0-9A-Fa-f]{16})', wanted)
-        g = re.fullmatch(rb'((?:upf\.[a-z0-9_.]+ )?)([0-9A-Fa-f]{16})', got)
+        w = REAL.fullmatch(wanted)
+        g = w if same else REAL.fullmatch(got)
         if w and g and w[1] == g[1]:
             counts['real_values'] += 1
-            first, second = int(w[2], 16), int(g[2], 16)
-            if is_nan_bits(first):
+            first = int(w[2], 16)
+            nan = is_nan_bits(first)
+            if nan:
                 counts['nan_values'] += 1
+            second = first if same else int(g[2], 16)
             if first == second:
                 counts['real_bit_matches'] += 1
                 continue
-            if is_nan_bits(first) and is_nan_bits(second):
+            if nan and is_nan_bits(second):
                 counts['nan_bit_differences'] += 1
                 continue
-        if wanted == got:
+        if same:
             counts['text_matches'] += 1
             continue
         counts['mismatched_lines'] += 1
@@ -208,7 +215,33 @@ def invoke(command, cwd, env):
     process = run(command, cwd, env=env, text=False, check=False)
     diagnostics, dump = split_output(process.stdout)
     return {'exit_code': process.returncode, 'diagnostics': diagnostics, 'dump': dump,
-            'stdout': process.stdout, 'stderr': process.stderr}
+            'sha256': sha(process.stdout), 'prefix': process.stdout[:2000], 'stderr': process.stderr}
+
+
+def compare_invocations(expected, actual, identical):
+    entry = {'oracle_exit': expected['exit_code'], 'rust_exit': actual['exit_code'],
+             'fortran_sha256': expected['sha256'], 'rust_sha256': actual['sha256']}
+    left, right = expected['dump'], actual['dump']
+    if left is None or right is None:
+        entry.update(passed=False, failure='missing dump',
+                     oracle_stderr=expected['stderr'].decode(errors='replace'),
+                     rust_stdout=actual['prefix'].decode(errors='replace'))
+        return entry
+    # Reuse only identical dump counts. Keys reference already retained oracle
+    # bytes. Process exits and diagnostics remain independent for every pair.
+    if left == right:
+        if left not in identical:
+            identical[left] = compare_dump(left, left)
+        entry.update(identical[left])
+    else:
+        entry.update(compare_dump(left, right))
+    if expected['diagnostics'] != actual['diagnostics']:
+        entry.update(passed=False, diagnostic_mismatch={
+            'fortran': expected['diagnostics'].decode(errors='replace'),
+            'rust': actual['diagnostics'].decode(errors='replace')})
+    if expected['exit_code'] != 0 or actual['exit_code'] != 0:
+        entry['passed'] = False
+    return entry
 
 
 def main():
@@ -245,18 +278,20 @@ def main():
         writer = temp / 'schema-writer'
         run([compiler, *compiled['-O0'][1], *modules, 'upf_dump.f90', 'writer_driver.f90', '-o', writer], cwd=temp, env=env)
         cases = []
-        for name, path, blob, features in FIXTURES:
-            data = harness.pinned_blob(source, path, expected=blob)
-            location = temp / name; location.write_bytes(data)
-            fixture = {'name': name, 'path': location, 'features': features, 'blob': blob, 'sha256': sha(data), 'legacy': features.startswith('v1')}
-            if fixture['legacy']:
-                fixture['v1_reference_domain'] = 'undefined-runtime'
-                fixture['v1_undefined_reason'] = 'Missing BETA cutoff radii cause an original READ failure; ERR200 then later reads RCUTUS made undefined by that failed READ. GNU retained initial zeros are not standard-defined values.'
-            cases.append(fixture)
-            if features.startswith('v2'):
-                generated = temp / ('schema-' + name)
-                run([writer, location, generated], cwd=temp, env=env)
-                cases.append({'name': 'schema-' + name, 'path': generated, 'features': features.replace('v2', 'schema'), 'generated_from_blob': blob, 'sha256': sha(generated.read_bytes()), 'legacy': False})
+        with harness.pinned_blobs(source) as read:
+            for name, path, blob, features in FIXTURES:
+                data = read(path, expected=blob)
+                location = temp / name
+                location.write_bytes(data)
+                fixture = {'name': name, 'path': location, 'features': features, 'blob': blob, 'sha256': sha(data), 'legacy': features.startswith('v1')}
+                if fixture['legacy']:
+                    fixture['v1_reference_domain'] = 'undefined-runtime'
+                    fixture['v1_undefined_reason'] = 'Missing BETA cutoff radii cause an original READ failure; ERR200 then later reads RCUTUS made undefined by that failed READ. GNU retained initial zeros are not standard-defined values.'
+                cases.append(fixture)
+                if features.startswith('v2'):
+                    generated = temp / ('schema-' + name)
+                    run([writer, location, generated], cwd=temp, env=env)
+                    cases.append({'name': 'schema-' + name, 'path': generated, 'features': features.replace('v2', 'schema'), 'generated_from_blob': blob, 'sha256': sha(generated.read_bytes()), 'legacy': False})
         synthetic = [
             ('synthetic-minimal.upf', small_fixture()),
             ('synthetic-coulomb.upf', small_fixture('is_coulomb="T"', local=False)),
@@ -331,29 +366,23 @@ def main():
         cases.append({'name': readonly.name, 'path': readonly, 'features': 'existing file without write permission, GNU unspecified-ACTION fallback', 'sha256': sha(readonly.read_bytes()), 'legacy': False, 'file_mode': '0444'})
         report['inputs'] = [{key: value for key, value in case.items() if key != 'path'} for case in cases]
         report['corpus_sha256'] = sha(json.dumps(report['inputs'], sort_keys=True).encode())
-        oracles = {}
         for reader in readers:
+            oracles, identical = {}, {}
             selected = [case for case in cases if reader == 'new' or case['legacy']]
             for optimization, (binary, flags) in compiled.items():
                 for case in selected:
-                    oracles[reader, optimization, case['name']] = invoke([binary, case['path'], reader], temp, env)
+                    oracles[optimization, case['name']] = invoke([binary, case['path'], reader], temp, env)
             for profile in args.profiles:
                 name = 'upf-probe' if reader == 'new' else 'upf-v1-probe'
                 binary = build_rust(repo, profile, name, env)
                 for case in selected:
                     actual = invoke([binary, case['path']], repo, env)
                     for optimization, (_, flags) in compiled.items():
-                        expected = oracles[reader, optimization, case['name']]
+                        expected = oracles[optimization, case['name']]
                         reference_domain = case.get('v1_reference_domain' if reader == 'v1' else 'reference_domain', 'defined')
-                        entry = {'reader': reader, 'case': case['name'], 'reference_domain': reference_domain, 'rust_profile': profile, 'fortran_flags': flags, 'oracle_exit': expected['exit_code'], 'rust_exit': actual['exit_code'], 'fortran_sha256': sha(expected['stdout']), 'rust_sha256': sha(actual['stdout'])}
-                        if expected['dump'] is None or actual['dump'] is None:
-                            entry.update(passed=False, failure='missing dump', oracle_stderr=expected['stderr'].decode(errors='replace'), rust_stdout=actual['stdout'][:2000].decode(errors='replace'))
-                        else:
-                            entry.update(compare_dump(expected['dump'], actual['dump']))
-                            if expected['diagnostics'] != actual['diagnostics']:
-                                entry.update(passed=False, diagnostic_mismatch={'fortran': expected['diagnostics'].decode(errors='replace'), 'rust': actual['diagnostics'].decode(errors='replace')})
-                            if expected['exit_code'] != 0 or actual['exit_code'] != 0:
-                                entry['passed'] = False
+                        entry = {'reader': reader, 'case': case['name'], 'reference_domain': reference_domain,
+                                 'rust_profile': profile, 'fortran_flags': flags}
+                        entry.update(compare_invocations(expected, actual, identical))
                         report['runs'].append(entry)
     report['rust_sources_after'] = harness.source_hashes(RUST_FILES)
     report['source_snapshot_unchanged'] = report['rust_sources'] == report['rust_sources_after']

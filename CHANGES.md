@@ -5,6 +5,9 @@
 - PHonon `dos_ef` reuses the EPW band sum in the serial configuration. The comparison checks each result against its own original procedure.
 - UPF, XML parsing and XClib now share byte search while preserving the original handling of trailing blanks.
 - Batch inspection reports unmapped procedures, ambiguous names and reuse candidates. The comparison runner can schedule independent drivers concurrently and records elapsed time for each step.
+- Wannier90 lattice utilities now compute the signed determinant, reciprocal lattice, cell volume and metrics. A nearly singular lattice returns a Rust error at the original volume check. The determinant uses the header spelling `A` for the argument declared as `a` in the body and returns the expansion directly. The QE and Wannier90 routines share cofactor operations and preserve their respective determinant expansions.
+- The declaration checker reads pinned Git objects in batches and shares repeated analyses of identical Rust sources. UPF comparison reuses line counts for identical dumps within each reader run and checks each process independently.
+- The progress tool can register several partial mappings together. The report comparison tool checks saved observations without rerunning the original programs.
 
 ## 2026-12-29
 

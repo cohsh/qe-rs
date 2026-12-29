@@ -2,6 +2,7 @@
 // Copyright (C) 2017 Quantum ESPRESSO Foundation. GPL-2.0-or-later; see License.
 // Reference commit: 9f93ddec427d2b9a45bb72d828c6d324f62fcabd.
 
+use super::cross_component;
 use crate::diagnostics::InfoMessage;
 
 /// Cell volume and the reference routine's ordered informational diagnostics.
@@ -21,9 +22,9 @@ pub struct VolumeOutput {
 #[must_use]
 pub fn volume(alat: f64, vectors: [[f64; 3]; 3]) -> VolumeOutput {
     let [a1, a2, a3] = vectors;
-    let mut omega = a1[0] * (a2[1] * a3[2] - a2[2] * a3[1])
-        - a1[1] * (a2[0] * a3[2] - a2[2] * a3[0])
-        + a1[2] * (a2[0] * a3[1] - a2[1] * a3[0]);
+    let mut omega = a1[0] * cross_component(a2, a3, 1, 2, false)
+        - a1[1] * cross_component(a2, a3, 0, 2, false)
+        + a1[2] * cross_component(a2, a3, 0, 1, false);
     let mut messages = Vec::new();
     if omega < 0.0 {
         messages.push(InfoMessage {

@@ -12,7 +12,7 @@ Start from [the source identity checks](../../VERIFY.md#source-identity). Match 
 - Inspect the [translation report](../../PORTING.md#inspect-one-procedure). Use [Fortran to Rust](../fortran-to-rust/SKILL.md) for Fortran procedures and [C to Rust](../c-to-rust/SKILL.md) for C definitions and macros. Apply both at a mixed-language boundary.
 - Exercise the real caller. Check how a second invocation initializes or reuses state, how a failed call leaves storage, and which branch consumes the result. Keep unsupported paths explicit.
 
-Update only the affected entries in [the map](../../reference/port-map.json) and [the attribution record](../../NOTICE). Add a regression for the behavior, including a boundary case where relevant. Follow the [verification guide](../qe-rs-verify/SKILL.md) before claiming numerical agreement.
+Use [the batch registration preview](../../VERIFY.md#updating-progress) to check each new definition. Update only the affected entries in [the map](../../reference/port-map.json) and [the attribution record](../../NOTICE). Add a regression for the behavior, including a boundary case where relevant. Follow the [verification guide](../qe-rs-verify/SKILL.md) before claiming numerical agreement.
 
 ## Work through one call boundary
 

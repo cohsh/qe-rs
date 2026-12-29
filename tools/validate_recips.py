@@ -112,14 +112,14 @@ def main():
     parser.add_argument("--nan-policy", choices=("bitwise", "classification"), default="classification")
     args, source, compiler, env = harness.prepare(parser)
     cases = corpus(args.seed, args.random_cases)
-    report = harness.metadata(compiler, env, __file__, ("src/lattice.rs", "tools/recips_probe.rs"))
+    report = harness.metadata(compiler, env, __file__, ("src/lattice.rs", "src/cell/mod.rs", "tools/recips_probe.rs"))
     report.update(
         nan_policy_description="All 64 bits, including NaN sign and payload, must agree." if args.nan_policy == "bitwise" else "NaN pairs may differ in sign/payload; every other bit must agree.",
         limits="Local recips evidence only; no guarantee for other platforms, compiler flags, QE routines, exception flags, or trapping modes.",
     )
     return harness.vector_batch(args, source, compiler, env, report, name="recips-probe",
                                 sources=SOURCE_FILES, driver=FORTRAN_DRIVER,
-                                cases=cases, nan_policy=args.nan_policy)
+                                cases=cases, width=harness.VECTOR_WIDTHS["recips"], nan_policy=args.nan_policy)
 
 
 if __name__ == "__main__":

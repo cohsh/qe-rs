@@ -27,7 +27,7 @@ SOURCE_FILES = tuple("Modules/" + name + ".f90" for name in (
 ))
 RUST_FILES = (
     "src/cell/generation.rs", "src/cell/volume.rs", "src/cell/conversions.rs",
-    "src/cell/bravais.rs", "src/constants.rs", "src/diagnostics.rs",
+    "src/cell/bravais.rs", "src/cell/mod.rs", "src/constants.rs", "src/diagnostics.rs",
     "tools/cell_probe.rs", "tools/validate_cell.py",
     "Cargo.toml", "Cargo.lock",
 )

@@ -4,6 +4,8 @@
 
 //! Direct and reciprocal lattice operations.
 
+use crate::cell::cross_component;
+
 mod rgen;
 pub use rgen::{RgenError, rgen};
 
@@ -45,9 +47,9 @@ pub fn recips(a1: [f64; 3], a2: [f64; 3], a3: [f64; 3]) -> [[f64; 3]; 3] {
         reason = "Keep the reference's interleaved b1/b2/b3 component assignments"
     )]
     for ipol in 0..3 {
-        b1[ipol] = (a2[j] * a3[k] - a2[k] * a3[j]) / den;
-        b2[ipol] = (a3[j] * a1[k] - a3[k] * a1[j]) / den;
-        b3[ipol] = (a1[j] * a2[k] - a1[k] * a2[j]) / den;
+        b1[ipol] = cross_component(a2, a3, j, k, false) / den;
+        b2[ipol] = cross_component(a3, a1, j, k, false) / den;
+        b3[ipol] = cross_component(a1, a2, j, k, false) / den;
         (i, j, k) = (j, k, i);
     }
     [b1, b2, b3]

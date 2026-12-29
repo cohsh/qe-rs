@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 
-from reference_inventory import COMMIT as REFERENCE_COMMIT, PROJECT, pinned_blob, pinned_commits
+from reference_inventory import COMMIT as REFERENCE_COMMIT, PROJECT, pinned_blob, pinned_blobs, pinned_commits
 
 
 LAPACK_COMMIT = pinned_commits()["external/lapack"]
@@ -141,13 +141,14 @@ def stage_sources(source, temp, names, report, *, lapack=None):
     """Stage unmodified source objects in compiler order, failing on basename collisions."""
     repositories = {"external/lapack": lapack} if lapack else None
     files = []
-    for name in names:
-        data = pinned_blob(source, name, repositories=repositories)
-        path = temp / Path(name).name
-        with path.open("xb") as handle:
-            handle.write(data)
-        files.append(path.name)
-        report["source_sha256"][name] = sha(data)
+    with pinned_blobs(source, repositories=repositories) as read:
+        for name in names:
+            data = read(name)
+            path = temp / Path(name).name
+            with path.open("xb") as handle:
+                handle.write(data)
+            files.append(path.name)
+            report["source_sha256"][name] = sha(data)
     return files
 
 
@@ -188,7 +189,11 @@ def parse_hex_records(output, cases, *, width):
     return records
 
 
-def compare_three_vectors(cases, expected, actual, nan_policy):
+# Each probe and the evidence checker must agree on complete output records.
+VECTOR_WIDTHS = {"recips": 9, "w90_utility": 9 + 2 + 3 * 9}
+
+
+def compare_words(cases, expected, actual, nan_policy):
     exact = 0
     nan_differences = 0
     nan_sign_differences = 0
@@ -223,14 +228,14 @@ def compare_three_vectors(cases, expected, actual, nan_policy):
             if len(examples) < 8:
                 examples.append({
                     "case": name,
-                    "output_vector": index // 3 + 1,
-                    "output_component": index % 3 + 1,
+                    **({"output_vector": index // 3 + 1, "output_component": index % 3 + 1}
+                       if index < 9 else {"output_index": index}),
                     "inputs": [f"{x:016x}" for x in inputs],
                     "fortran": f"{left:016x}",
                     "rust": f"{right:016x}",
                 })
     return {
-        "output_values": len(cases) * 9,
+        "output_values": sum(classes.values()),
         "exact_bit_matches": exact,
         "differing_nan_bits": nan_differences,
         "differing_nan_signs": nan_sign_differences,
@@ -277,16 +282,16 @@ def compare_batches(args, source, compiler, env, report, *, name, sources, drive
 
 
 def vector_batch(args, source, compiler, env, report, *, name, sources, driver,
-                 cases, nan_policy, flags=FORTRAN_FLAGS):
-    """Compare three binary64 output vectors for every input record."""
+                 cases, nan_policy, width, flags=FORTRAN_FLAGS):
+    """Compare all binary64 output words for every input record."""
     inputs = "".join(" ".join(f"{word:016x}" for word in bits) + "\n" for _, _, bits in cases)
     report.update(seed=args.seed, cases=len(cases), comparisons=[], nan_policy=nan_policy,
                   case_categories=dict(Counter(category for _, category, _ in cases)),
                   oracle_driver_sha256=sha(driver.encode()), corpus_sha256=sha(inputs.encode("ascii")))
     compare_batches(args, source, compiler, env, report, name=name, sources=sources,
                     driver=driver, flags=flags, cases=cases, inputs=inputs,
-                    parse_output=partial(parse_hex_records, width=9),
-                    compare=partial(compare_three_vectors, nan_policy=nan_policy))
+                    parse_output=partial(parse_hex_records, width=width),
+                    compare=partial(compare_words, nan_policy=nan_policy))
     return finish(args, report, failures="failures", values="output_values")
 
 

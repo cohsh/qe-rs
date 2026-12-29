@@ -162,6 +162,15 @@ class ComparisonEvidence(unittest.TestCase):
         self.assertFalse(summary["unchanged"])
         self.assertFalse(summary["passed"])
 
+    def test_wannier90_requires_all_coordinates_and_lattice_outputs(self):
+        self.report["wannier90_commit"] = verify.pinned_commits()["external/wannier90"]
+        for row in self.rows:
+            row.update(output_values=3 * 38, failures=0)
+        self.assertEqual(verify.report_counts("w90_utility", self.report)["inputs"], 3)
+        self.rows[0]["output_values"] = 3 * 9
+        with self.assertRaisesRegex(ValueError, "incomplete numerical"):
+            verify.report_counts("w90_utility", self.report)
+
     def test_c_builds_require_c_flags(self):
         self.report["cases_by_routine"] = dict(gcor2=1, corpbe=1, corpbespin=1)
         for row in self.rows:

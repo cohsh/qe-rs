@@ -2,15 +2,88 @@
 //! `1d6b187374a2d50b509e5e79e2cab01a79ff7ce1`.
 //! Copyright (c) 1996-2020 The Wannier90 Developer Group and individual
 //! contributors. GPL-2.0-or-later. Rust translation, 2026-12-29.
+//! Determinant, reciprocal lattice and metrics added 2026-12-30.
 //!
 //! Each row stores one lattice vector. Reciprocal vectors include 2π.
 
-use crate::cell::{cartesian_component, dot};
+use crate::cell::{cartesian_component, cross_row, dot};
 use crate::constants::tpi as twopi;
 use crate::fortran::integer_conversion;
 
 /// Lattice vectors, stored by row.
 pub type Lattice = [[f64; 3]; 3];
+
+#[allow(
+    non_upper_case_globals,
+    reason = "Preserve the Wannier90 constant name"
+)]
+const eps5: f64 = 1.0e-5;
+
+/// Signed determinant from the cofactor expansion along the first row.
+#[must_use]
+#[allow(non_snake_case, reason = "Preserve the Wannier90 argument spelling")]
+pub fn utility_det3(A: &Lattice) -> f64 {
+    dot(A[0], cross_row(A[1], A[2], false))
+}
+
+/// The cell volume falls below the Wannier90 reciprocal lattice threshold.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NearZeroVolume;
+
+impl std::fmt::Display for NearZeroVolume {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(" Found almost zero Volume in utility_recip_lattice")
+    }
+}
+
+impl std::error::Error for NearZeroVolume {}
+
+/// Compute the reciprocal lattice with the signed volume before returning
+/// the absolute volume. On error the cofactors and signed volume remain
+/// available at the point where Wannier90 calls `io_error`.
+pub fn utility_recip_lattice(
+    real_lat: &Lattice,
+    recip_lat: &mut Lattice,
+    volume: &mut f64,
+) -> Result<(), NearZeroVolume> {
+    recip_lat[0] = cross_row(real_lat[1], real_lat[2], true);
+    recip_lat[1] = cross_row(real_lat[2], real_lat[0], true);
+    recip_lat[2] = cross_row(real_lat[0], real_lat[1], true);
+    *volume = dot(real_lat[0], recip_lat[0]);
+    if volume.abs() < eps5 {
+        return Err(NearZeroVolume);
+    }
+    for row in recip_lat {
+        for component in row {
+            *component = twopi * *component / *volume;
+        }
+    }
+    *volume = volume.abs();
+    Ok(())
+}
+
+/// Symmetric metrics from the real and reciprocal lattice rows.
+pub fn utility_metric(
+    real_lat: &Lattice,
+    recip_lat: &Lattice,
+    real_metric: &mut Lattice,
+    recip_metric: &mut Lattice,
+) {
+    *real_metric = [[0.0; 3]; 3];
+    *recip_metric = [[0.0; 3]; 3];
+    for j in 0..3 {
+        for i in 0..=j {
+            for l in 0..3 {
+                real_metric[i][j] += real_lat[i][l] * real_lat[j][l];
+                recip_metric[i][j] += recip_lat[i][l] * recip_lat[j][l];
+            }
+            if i < j {
+                real_metric[j][i] = real_metric[i][j];
+                recip_metric[j][i] = recip_metric[i][j];
+            }
+        }
+    }
+}
 
 /// Convert fractional coordinates to Cartesian coordinates in real lattice units.
 pub fn utility_frac_to_cart(frac: &[f64; 3], cart: &mut [f64; 3], real_lat: &Lattice) {
@@ -85,6 +158,58 @@ mod tests {
         [-twopi, twopi, 0.0],
         [0.0, 0.0, twopi / 2.0],
     ];
+
+    #[test]
+    fn left_handed_cell_has_signed_determinant_and_positive_volume() {
+        let mut real_lat = REAL;
+        real_lat[2][2] = -2.0;
+        assert_eq!(utility_det3(&real_lat), -2.0);
+        let mut recip_lat = [[f64::NAN; 3]; 3];
+        let mut volume = f64::NAN;
+        utility_recip_lattice(&real_lat, &mut recip_lat, &mut volume).unwrap();
+        assert_eq!(volume, 2.0);
+        assert_eq!(recip_lat, [RECIP[0], RECIP[1], [0.0, 0.0, -twopi / 2.0]]);
+    }
+
+    #[test]
+    fn strict_volume_cutoff_preserves_unscaled_cofactors_on_error() {
+        let mut real_lat = REAL;
+        let mut recip_lat = [[f64::NAN; 3]; 3];
+        let mut volume = f64::NAN;
+        let below = -f64::from_bits(eps5.to_bits() - 1);
+        real_lat[2][2] = below;
+        assert_eq!(
+            utility_recip_lattice(&real_lat, &mut recip_lat, &mut volume),
+            Err(NearZeroVolume)
+        );
+        assert_eq!(volume, below);
+        assert_eq!(
+            recip_lat,
+            [[below, 0.0, 0.0], [-below, below, 0.0], [0.0, 0.0, 1.0]]
+        );
+        for height in [eps5, f64::from_bits(eps5.to_bits() + 1)] {
+            real_lat[2][2] = height;
+            utility_recip_lattice(&real_lat, &mut recip_lat, &mut volume).unwrap();
+            assert_eq!(volume, height);
+            assert_eq!(recip_lat[2][2], twopi / height);
+        }
+    }
+
+    #[test]
+    fn metrics_overwrite_both_triangles() {
+        let mut real_metric = [[f64::NAN; 3]; 3];
+        let mut recip_metric = [[f64::NAN; 3]; 3];
+        utility_metric(&REAL, &RECIP, &mut real_metric, &mut recip_metric);
+        assert_eq!(
+            real_metric,
+            [[2.0, 1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 0.0, 4.0]]
+        );
+        let q = twopi * twopi;
+        assert_eq!(
+            recip_metric,
+            [[q, -q, 0.0], [-q, 2.0 * q, 0.0], [0.0, 0.0, q / 4.0]]
+        );
+    }
 
     #[test]
     fn skew_lattice_uses_rows_for_both_bases() {
