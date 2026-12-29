@@ -79,12 +79,14 @@ For example, [PW startup](src/pw/init_run.rs) implements `pre_init` from `PW/src
 
 ## Development guides
 
-The optional skills use the same commands as the rest of the project. Each guide can be read directly.
+The [porting goals and translation commands](PORTING.md) describe the evidence required at each stage. Each guide can be read directly.
 
 | Task | Guide |
 | --- | --- |
 | Trace a missing calculation to the next upstream routine | [Plan](skills/qe-rs-plan/SKILL.md) |
-| Translate a routine and preserve Fortran and C semantics | [Port](skills/qe-rs-port/SKILL.md) |
+| Connect a translation to existing Rust callers | [Port](skills/qe-rs-port/SKILL.md) |
+| Preserve Fortran array layout, state and arithmetic | [Fortran to Rust](skills/fortran-to-rust/SKILL.md) |
+| Trace C types, macros, pointers and aliasing | [C to Rust](skills/c-to-rust/SKILL.md) |
 | Check declarations and compare numerical results | [Verify](skills/qe-rs-verify/SKILL.md) |
 | Update the source map, program table and chart | [Progress](skills/qe-rs-progress/SKILL.md) |
 

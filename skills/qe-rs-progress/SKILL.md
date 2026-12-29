@@ -16,7 +16,7 @@ Keep one entry per upstream path, including when multiple Rust modules implement
 | `partially_numerically_validated` | Numerical comparisons cover a subset. |
 | `numerically_validated` | The mapped scope meets its defined numerical criteria. |
 
-A mapping can be partial in every state. When a source or configuration changes, retain only the checks that still apply. Update `supported_qe_executables` only after a complete Rust program has reproduced a reference workflow. Track a library such as `libwannier.a` in `supported_qe_libraries` after validating the public interface and its caller. Keep measurements and public claims consistent with that scope.
+[Declaration reports and signature drafts](../../PORTING.md#inspect-one-procedure) do not qualify as mappings. A mapping can be partial in every state. When a source or configuration changes, retain only the checks that still apply. Update `supported_qe_executables` only after a complete Rust program has reproduced a reference workflow. Track a library such as `libwannier.a` in `supported_qe_libraries` after validating the public interface and its caller. Keep measurements and public claims consistent with that scope.
 
 Follow [the update procedure](../../VERIFY.md#updating-progress) and inspect the generated diff. Count shared sources once, retain unmapped directories in the denominator and distinguish file coverage from program availability. The chart and program table are generated outputs.
 

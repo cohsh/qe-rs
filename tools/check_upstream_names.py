@@ -22,14 +22,16 @@ DEFAULT_REFERENCE = ROOT.parent / "q-e-7.6"
 INVENTORY = ROOT / "tools/reference_inventory.py"
 INVENTORY_SHA = "227a2aaae56f51a4aad82dbebeee41873bf19f7d582a8cc0b49b79cf3f763db6"
 LEXER = ROOT / "tools/name_lexer.py"
-LEXER_SHA = "dbf1c5aae283aa5731f93fadbd36d64302e025441fa253529ac1a82ac74b39ff"
+LEXER_SHA = "d1ff6bf270afb5d8d24f1d34122c1590dc4e9d6f360c8e590eb92c81a0a8fbe6"
+C_HELPER = ROOT / "tools/c_declarations.py"
+C_HELPER_SHA = "daf55b2ff4880cb7f7538a9d58d8fd9d0257c249ef002de49a02c80df4644149"
 BEEF_GENERATED_HELPER = ROOT / "tools/beef_generated_names.py"
 BEEF_GENERATED_HELPER_SHA = "1ed51b11f92b38622919c06757d0d5457db2801c49bf185a939d5c45f1cccb5a"
 BEEF_GENERATED_SOURCE = "XClib/beefleg.h"
 BEEF_RNG_MACROS = {"unirandinc0": 632, "unirandex0": 635, "normrand": 638}
 BEEF_HEADER_SHA = "bf58033b3e2cb352e56099466227feebad596e21af6684fccb1e79177b4a3548"
 BEEF_INTERFACE_HELPER = ROOT / "tools/beef_interface_names.py"
-BEEF_INTERFACE_HELPER_SHA = "453d055440801bc333305e32b93a2c918f1bee8945a3292f44cdd795841c6441"
+BEEF_INTERFACE_HELPER_SHA = "7312cec6f66b4af4e3075dbf06a515bb1343bd52224938a1413682b0785a52c3"
 BEEF_INTERFACE_SOURCE = "XClib/xc_beef_interface.f90"
 
 
@@ -82,15 +84,13 @@ def beef_rng_macro_declarations(original_bytes, helper):
     return declarations
 
 
-def c_original_declaration(original, translated, generated=(), callable_macros=()):
-    """Preserve direct/generated C rules and separately identify callable macros."""
-    c_source = re.sub(r"/\*.*?\*/|//[^\n]*", " ", original, flags=re.S)
-    direct = re.findall(r"\b(" + re.escape(translated) + r")\s*\([^;{}]*\)\s*\{", c_source, flags=re.I)
-    expanded = [row for row in (*generated, *callable_macros) if row["name"].lower() == translated.lower()]
-    assert len(direct) + len(expanded) == 1, (translated, direct, expanded)
+def c_original_declaration(declared, translated, generated=(), callable_macros=()):
+    """Require exactly one definition or verified macro with the C spelling."""
+    expanded = [row for row in (*generated, *callable_macros) if row["name"] == translated]
+    assert len(declared) + len(expanded) == 1, (translated, declared, expanded)
     if expanded:
         return expanded[0]["name"], expanded[0]
-    return direct[0], None
+    return declared[0]["name"], None
 
 
 def main():
@@ -105,6 +105,7 @@ def main():
     sys.dont_write_bytecode = True
     inventory, _ = load_helper(INVENTORY, INVENTORY_SHA)
     lexer, lexer_bytes = load_helper(LEXER, LEXER_SHA)
+    c_helper, c_bytes = load_helper(C_HELPER, C_HELPER_SHA)
     beef_generated, beef_helper_bytes = load_helper(BEEF_GENERATED_HELPER, BEEF_GENERATED_HELPER_SHA)
     beef_interface, interface_helper_bytes = load_helper(BEEF_INTERFACE_HELPER, BEEF_INTERFACE_HELPER_SHA)
     port_bytes = (ROOT / "reference/port-map.json").read_bytes()
@@ -140,8 +141,10 @@ def main():
                 report, rust[rust_paths[0]], lexer)
             modules, definitions = report["modules"], report["declarations"]
             interface_reports[source_path] = report
+        elif is_fortran:
+            modules, definitions = lexer.fortran_declarations(original_bytes, source_path)
         else:
-            modules, definitions = lexer.fortran_declarations(original_bytes, source_path) if is_fortran else ([], [])
+            modules, definitions = [], c_helper.c_declarations(original_bytes, lexer=beef_generated)
         generated, callable_macros = [], []
         if source_path == BEEF_GENERATED_SOURCE:
             report = beef_generated.inspect_header(original_bytes, source_path)
@@ -159,13 +162,13 @@ def main():
             assert set(BEEF_RNG_MACROS) <= set(translated)
             generated_reports[source_path] = report
         for translated in entry.get("translated_routines", []):
-            declared = [d for d in definitions if d["name"].lower() == translated.lower()]
+            declared = lexer.definitions_named(definitions, translated, fortran=is_fortran)
             generated_provenance = None
             if is_fortran:
                 assert len(declared) == 1, (source_path, translated)
                 name = declared[0]["name"]
             else:
-                name, generated_provenance = c_original_declaration(original, translated, generated, callable_macros)
+                name, generated_provenance = c_original_declaration(declared, translated, generated, callable_macros)
             matches = [r for r in rust_functions if r["name"] == name]
             row = {"source": source_path, "declared_name": name, "exact_definition_count": len(matches), "passed": bool(matches)}
             if generated_provenance is not None:
@@ -179,7 +182,7 @@ def main():
             rows.append(row)
             if declared:
                 for match in matches:
-                    missing = [d["name"] for d in declared[0]["declarations"] if d["name"] not in match["bindings"]]
+                    missing = lexer.missing_bindings(declared[0], match)
                     candidates.append({"source": source_path, "routine": name, "rust_path": match["path"], "source_names_without_exact_lexical_binding": missing})
         # A file such as pwcom.f90 contains independently ported modules.
         # Require an exhaustive partition and keep every omitted name visible.
@@ -245,6 +248,7 @@ def main():
         "inventory_helper_sha256": INVENTORY_SHA,
         "checked_revisions": inventory.pinned_commits(),
         "lexer_sha256": LEXER_SHA,
+        "c_declarations_sha256": C_HELPER_SHA,
         "port_map_sha256": sha(port_bytes),
         "naming_policy_sha256": sha(naming_bytes),
         "scope": "Finite implemented source subset; exact procedure/module/type/constant declaration spelling. Local omissions are review candidates, not a completeness proof.",
@@ -274,6 +278,7 @@ def main():
     result["coverage"] = {"expected": expected_counts, "actual": actual_counts, "passed": actual_counts == expected_counts and all(n > 0 for n in actual_counts.values()) and len(rows) == port["standalone_translated_routine_count"]}
     result["source_identity_retained"] = module_reads_consistent and all(sha((ROOT / p).read_bytes()) == digest for p, digest in module_parent_hashes.items()) and all(sha((ROOT / p).read_bytes()) == digest for row in source_hashes.values() for p, digest in row["rust"].items()) and (ROOT / "reference/port-map.json").read_bytes() == port_bytes and (ROOT / "reference/upstream-names.json").read_bytes() == naming_bytes and BEEF_GENERATED_HELPER.read_bytes() == beef_helper_bytes and all(sha((reference / p).read_bytes()) == report["source_sha256"] for p, report in generated_reports.items()) and BEEF_INTERFACE_HELPER.read_bytes() == interface_helper_bytes and sha(LEXER.read_bytes()) == LEXER_SHA and all(sha((reference / p).read_bytes()) == report["source_sha256"] for p, report in interface_reports.items())
     result["source_identity_retained"] &= sha(INVENTORY.read_bytes()) == INVENTORY_SHA
+    result["source_identity_retained"] &= C_HELPER.read_bytes() == c_bytes
     result["passed"] = result["coverage"]["passed"] and result["source_identity_retained"] and all(r["passed"] for group in [rows, module_rows, type_rows, constant_rows] for r in group)
     (args.output / "report.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({"passed": result["passed"], "procedures": len(rows), "modules": len(module_rows), "derived_types": len(type_rows), "constants": len(constant_rows)}))

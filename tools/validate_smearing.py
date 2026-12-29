@@ -6,6 +6,7 @@ import random
 import sys
 
 import oracle as harness
+import translation
 
 SOURCES = ("Modules/kind.f90", "Modules/constants.f90", "Modules/wgauss.f90",
            "Modules/w0gauss.f90", "Modules/w1gauss.f90", "PW/src/gweights.f90",
@@ -55,20 +56,17 @@ def reference_driver(source, report):
     """Keep the pinned function bodies verbatim, omitting unrelated module procedures."""
     raw = harness.pinned_blob(source, UTILITIES)
     report["source_sha256"][UTILITIES] = harness.sha(raw)
-    lines = raw.decode("utf-8").splitlines(keepends=True)
+    report["comparison_tools_sha256"].update(harness.source_hashes(translation.HELPERS))
+    definitions = translation.describe(raw, UTILITIES, "Fortran")["routines"]
     spans = report["epw_lines"] = {}
 
-    def selected(start, end):
-        first, = (i for i, line in enumerate(lines) if line.strip().startswith(start))
-        last, = (i for i, line in enumerate(lines) if line.strip() == end)
-        if first >= last:
-            raise ValueError(f"invalid EPW function span for {end}")
-        spans[end.split()[-1]] = [first + 1, last + 1]
-        return "".join(lines[first:last + 1])
+    def selected(name):
+        row = translation.select(definitions, name, fortran=True)
+        spans[name] = [row["line"], row["end_line"]]
+        return "".join(translation.procedure_lines(raw, row))
 
     return ("module utilities\n  implicit none\ncontains\n"
-            + selected("FUNCTION dos_ef_seq(", "END FUNCTION dos_ef_seq")
-            + selected("PURE FUNCTION fermi_dirac(", "END FUNCTION fermi_dirac")
+            + selected("dos_ef_seq") + selected("fermi_dirac")
             + "end module utilities\n" + DRIVER)
 
 

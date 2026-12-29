@@ -1,0 +1,37 @@
+# Porting goals
+
+The goal is a complete Rust implementation of Quantum ESPRESSO 7.6 and its pinned dependencies. The [inventory](TARGETS.md) defines the source scope. Follow each upstream build target through its callers and libraries. Include PWscf, PHonon, EPW, Wannier90, converters, postprocessing, numerical libraries and optional execution paths.
+
+| Milestone | Evidence required |
+| --- | --- |
+| Prepare a translation | Select a pinned blob and a caller. Identify existing implementations by physical role. Review types, storage, side effects, numerical order and unresolved declarations. |
+| Implement a routine | Connect the Rust implementation to its module, retain attribution and test the defined behavior and relevant failures. Map the source and mark any omissions. |
+| Verify numerical behavior | Execute matching inputs in separate upstream and Rust programs. Check all defined outputs against criteria set in advance. Preserve discrepancies and report the configurations covered. |
+| Support a program or library | Reproduce a complete upstream workflow through its public entry point, including input, output and restart behavior where applicable. Test each advertised execution mode. |
+| Complete the port | Account for every source and target, close partial mappings and unsupported branches, and exercise the coupled workflows, including PW to PH, PW to Wannier90 and EPW with the linked Wannier90 library. |
+
+Use the [program table](README.md#porting-status) and the [source group table](TARGETS.md) together. A translated function, a passing numerical case and a working program have different evidence requirements.
+
+## Inspect one procedure
+
+Set `QE_REFERENCE` as described in [verification](VERIFY.md#run-a-comparison-suite). Use [the translation tool](tools/translation.py) from the project root. It reads pinned Git objects and checks the source map. Omitting `--routine` lists all direct definitions found in that file.
+
+```sh
+python3 -B tools/translation.py --source "$QE_REFERENCE" PHonon/PH/d2mxc.f90 --routine d2mxc
+python3 -B tools/translation.py --source "$QE_REFERENCE" XClib/pbecor.c --routine gcor2
+python3 -B tools/translation.py --source "$QE_REFERENCE" EPW/src/utilities/utilities.f90 --routine fermi_dirac
+python3 -B tools/translation.py --source "$QE_REFERENCE" external/wannier90/src/utility.F90 --routine utility_frac_to_cart
+```
+
+Check the original physical lines, argument order, result, declarations, dimensions, warnings and Rust matches. Rust candidates come only from mapped paths. An absent local binding can reflect shared storage or a missed translation. A spelling match says nothing about evaluation order. The lexical scan skips macro expansion and cannot resolve every scope, include, typedef or separate Fortran attribute. Inspect generated C and conditional interfaces with the [declaration checks](VERIFY.md#source-identity).
+
+For a simple interface, request a Rust signature for review. Fortran inputs without inline intent require a separate `--input NAME` for each argument confirmed as read-only. Check the callers and body first. The signature assumes binary64 DP, 32-bit default integers and C int, and Rust logical values. Array ranks use the project's column-major storage. Inspect bounds, strides and definedness independently. C pointers, unresolved declarations and unsupported signatures require a manual contract.
+
+```sh
+python3 -B tools/translation.py --source "$QE_REFERENCE" PHonon/PH/d2mxc.f90 --routine d2mxc --input rho --emit rust
+python3 -B tools/translation.py --source "$QE_REFERENCE" PHonon/PH/d2mxc.f90 --routine d2mxc --input rho --emit driver
+```
+
+The driver mode targets a file containing one external Fortran binary64 function with required binary64 scalar inputs. It emits a caller that reads one record of hexadecimal words in argument order and writes one result word. Check the kind mapping, external linkage and absence of other observable effects before use. The [comparison harness](tools/oracle.py) compiles and runs the reference separately. The commands write to standard output and make no changes to source mappings or status.
+
+Use the [Fortran](skills/fortran-to-rust/SKILL.md) and [C](skills/c-to-rust/SKILL.md) guides for the remaining language decisions. Implement the physics once and share it across callers. Keep generated drafts, comparison reports and build outputs outside the distribution.

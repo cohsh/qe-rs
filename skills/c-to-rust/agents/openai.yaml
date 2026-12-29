@@ -1,0 +1,4 @@
+interface:
+  display_name: "C to Rust for QE"
+  short_description: "Translate C routines and preserve caller-visible behavior"
+  default_prompt: "Use $c-to-rust to translate the selected C routine, trace its pointer and type contracts, and check its Rust callers against the pinned C source."

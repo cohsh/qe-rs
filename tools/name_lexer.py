@@ -1,12 +1,12 @@
 """Parse names from the Fortran declarations and the corresponding Rust code."""
-from collections import Counter
 from pathlib import Path
 import re
 
 
-def split_commas(text):
+def split_commas(text, *, fortran=False):
     pieces, begin, depth = [], 0, 0
-    for i, char in enumerate(text):
+    code = fortran_code(text)[0] if fortran else text
+    for i, char in enumerate(code):
         if char in '([{': depth += 1
         elif char in ')]}': depth -= 1
         elif char == ',' and depth == 0:
@@ -15,40 +15,65 @@ def split_commas(text):
     return pieces
 
 
-def fortran_lines(text, fixed):
-    result, pending, first = [], '', None
+def fortran_code(text, quote=None):
+    """Hide literal contents at their original offsets and omit trailing comments."""
+    code = list(text)
+    for i, char in enumerate(text):
+        if quote:
+            code[i] = ' '
+            if char == quote:
+                quote = None
+        elif char in "'\"":
+            # In a doubled quote the second character reopens the same literal.
+            quote = char
+            code[i] = ' '
+        elif char == '!':
+            return ''.join(code[:i]), None
+    return ''.join(code), quote
+
+
+def fortran_statements(text, fixed):
+    """Yield first and last physical lines and the original logical statement."""
+    pending, quote, first, last = '', None, None, None
     for number, raw in enumerate(text.splitlines(), 1):
+        if not raw.strip() or raw.lstrip().startswith(('#', '!')):
+            continue
         if fixed:
-            if raw[:1] in 'cC*!' or not raw.strip(): continue
-            continuation = len(raw) > 5 and raw[5] not in ' 0'
+            if raw[0] in 'cC*':
+                continue
+            if pending and (len(raw) < 6 or raw[5] in ' 0'):
+                yield first, last, pending.strip()
+                pending, quote = '', None
             raw = raw[6:72]
-        else:
-            continuation = False
-        if raw.lstrip().startswith('#'): continue
-        # Strip ! comments while respecting doubled Fortran quotes.
-        clean, quote, cursor = '', None, 0
-        while cursor < len(raw):
-            char = raw[cursor]
-            if quote:
-                clean += char
-                if char == quote:
-                    if cursor + 1 < len(raw) and raw[cursor + 1] == quote:
-                        clean += raw[cursor + 1]; cursor += 1
-                    else: quote = None
-            elif char in "'\"": quote = char; clean += char
-            elif char == '!': break
-            else: clean += char
-            cursor += 1
-        clean = clean.strip()
-        if not clean: continue
-        if fixed and not continuation and pending:
-            result.append((first, pending)); pending, first = '', None
-        if first is None: first = number
-        pending += ' ' + clean.lstrip('&').rstrip('&').strip()
-        if not fixed and not clean.endswith('&'):
-            result.append((first, pending.strip())); pending, first = '', None
-    if pending: result.append((first, pending.strip()))
-    return result
+        elif pending:
+            raw = raw.lstrip().removeprefix('&')
+        code, quote = fortran_code(raw, quote)
+        raw = raw[:len(code)].rstrip()
+        if not raw:
+            continue
+        if not pending:
+            first = number
+        elif fixed and not quote and pending[-1].isalnum() and raw[0].isalnum():
+            pending += ' '
+        last = number
+        start = 0
+        for separator in re.finditer(';', code):
+            statement = (pending + raw[start:separator.start()]).strip()
+            if statement:
+                yield first, number, statement
+            pending, first, start = '', number, separator.end()
+        continued = not fixed and raw.endswith('&')
+        pending += raw[start:-1] if continued else raw[start:]
+        if not fixed and not continued:
+            if pending.strip():
+                yield first, last, pending.strip()
+            pending = ''
+    if pending.strip():
+        yield first, last, pending.strip()
+
+
+def fortran_lines(text, fixed):
+    return [(first, statement) for first, _, statement in fortran_statements(text, fixed)]
 
 
 def mask_rust(text):
@@ -138,54 +163,175 @@ def rust_functions(raw):
     return functions
 
 
+def type_prefix(statement):
+    """Separate the original type spelling, including kind or character length."""
+    match = re.match(r'(DOUBLE\s*(?:PRECISION|COMPLEX)|INTEGER|REAL|COMPLEX|LOGICAL|CHARACTER|TYPE|CLASS)\b',
+                     statement, re.I)
+    if not match:
+        return None, statement
+    tail = statement[match.end():].lstrip()
+    if tail.startswith('('):
+        end = balanced(fortran_code(tail)[0], 0, '(', ')')
+        if end is None:
+            return None, statement
+        tail = tail[end + 1:]
+    elif match[1].lower() in ('type', 'class'):
+        return None, statement
+    elif tail.startswith('*'):
+        size = re.match(r'\*\s*(?:\d+|\([^)]*\))', tail)
+        if not size:
+            return None, statement
+        tail = tail[size.end():]
+    return statement[:len(statement) - len(tail)].rstrip(), tail.lstrip()
+
+
+def dimensions(tail):
+    if not tail.startswith('('):
+        return []
+    end = balanced(fortran_code(tail)[0], 0, '(', ')')
+    if end is None:
+        return []
+    return split_commas(tail[1:end], fortran=True)
+
+
 def declaration_names(statement):
-    typed = re.match(r'^\s*(?:DOUBLE\s+PRECISION|INTEGER|REAL|COMPLEX|LOGICAL|CHARACTER|TYPE|CLASS)\b', statement, re.I)
-    if not typed: return []
-    if '::' in statement:
-        left, right = statement.split('::', 1)
-        if re.match(r'^\s*TYPE\s*(?:,|::)', statement, re.I): return []
+    statement = statement[:len(fortran_code(statement)[0])].strip()
+    typespec, right = type_prefix(statement)
+    if not typespec:
+        return []
+    attributes = []
+    if right.startswith(','):
+        separator = fortran_code(right)[0].find('::')
+        if separator < 0:
+            return []
+        attributes = split_commas(right[1:separator], fortran=True)
+        right = right[separator + 2:]
     else:
-        left = statement[:typed.end()]; right = statement[typed.end():].strip()
-        if right.startswith('('):
-            end = balanced(right, 0, '(', ')')
-            if end is None: return []
-            right = right[end + 1:].strip()
-        right = re.sub(r'^\*\s*(?:\d+|\([^)]*\))\s*', '', right)
+        right = right.removeprefix('::')
+    intent, shape = None, []
+    for attribute in attributes:
+        if match := re.fullmatch(r'INTENT\s*\(\s*(IN\s*OUT|IN|OUT)\s*\)', attribute, re.I):
+            intent = ''.join(match[1].lower().split())
+        if match := re.match(r'DIMENSION\s*', attribute, re.I):
+            shape = dimensions(attribute[match.end():])
+    keywords = {attr.lower() for attr in attributes}
     names = []
-    for value in split_commas(right):
-        match = re.match(r'([A-Za-z_]\w*)', value)
-        if match: names.append({'name': match.group(1), 'parameter': bool(re.search(r'\bPARAMETER\b', left, re.I))})
+    for value in split_commas(right, fortran=True):
+        match = re.match(r'([A-Za-z_]\w*)\s*', value)
+        if match:
+            names.append({'name': match[1], 'parameter': 'parameter' in keywords,
+                          'type': typespec, 'attributes': attributes.copy(),
+                          'dimensions': dimensions(value[match.end():]) or shape.copy(),
+                          'intent': intent, 'optional': 'optional' in keywords})
     return names
 
 
+def routine_header(statement, line):
+    prefix = None
+    while statement:
+        qualifier = re.match(r'(?:MODULE|PURE|IMPURE|ELEMENTAL|RECURSIVE|NON_RECURSIVE)\s+', statement, re.I)
+        if qualifier:
+            statement = statement[qualifier.end():]
+            continue
+        if not prefix:
+            prefix, statement = type_prefix(statement)
+            if prefix:
+                continue
+        break
+    code = fortran_code(statement)[0]
+    match = re.match(r'(SUBROUTINE|FUNCTION)\s+([A-Za-z_]\w*)\s*(\([^)]*\))?'
+                     r'(?=\s*(?:BIND\b|RESULT\b|$))', code, re.I)
+    if not match:
+        return None
+    kind, name, args = match.groups()
+    result = None
+    if kind.lower() == 'function':
+        if not args:
+            return None
+        explicit = re.search(r'\bRESULT\s*\(\s*(\w+)\s*\)', code[match.end():], re.I)
+        result = explicit[1] if explicit else name
+    return {'name': name, 'kind': kind, 'line': line, 'end_line': None,
+            'arguments': re.findall(r'[A-Za-z_]\w*', args or ''), 'declarations': [],
+            'result_type': prefix, 'result_name': result}
+
+
+def unlabeled(statement):
+    return re.sub(r'^\d+\s+', '', statement)
+
+
+def fixed_form(path):
+    return Path(path).suffix.lower() in {'.f', '.for', '.ftn', '.f77'}
+
+
 def fortran_declarations(raw, path):
-    logical = fortran_lines(raw.decode(), Path(path).suffix.lower() == '.f')
-    modules, bodies = [], []
+    """Collect explicit declarations without inferring implicit types or expanding CPP.
+
+    This lexical subset handles type declarations with inline attributes.
+    Separate specification statements, macros and build conditions need source review.
+    """
+    fixed = fixed_form(path)
+    modules, bodies, scopes = [], [], []
     interface = 0
-    for index, (line, statement) in enumerate(logical):
-        module = re.match(r'^\s*MODULE\s+(?!PROCEDURE\b|FUNCTION\b|SUBROUTINE\b)(\w+)', statement, re.I)
-        if module: modules.append({'name': module.group(1), 'line': line})
-        if re.match(r'^\s*(?:ABSTRACT\s+)?INTERFACE\b', statement, re.I): interface += 1
-        if re.match(r'^\s*END\s*INTERFACE\b', statement, re.I): interface -= 1
-        if interface or re.match(r'^\s*END\b', statement, re.I): continue
-        match = re.search(r'\b(SUBROUTINE|FUNCTION)\s+([A-Za-z_]\w*)\s*(\([^)]*\))?', statement, re.I)
-        if not match or re.match(r'^\s*(?:CALL|EXTERNAL|PROCEDURE)\b', statement, re.I): continue
-        args = re.findall(r'[A-Za-z_]\w*', (match.group(3) or '')[1:-1])
-        declarations = []
-        for local_line, local in logical[index + 1:]:
-            if re.match(r'^\s*(?:CONTAINS|END\s*(?:SUBROUTINE|FUNCTION)?\b)', local, re.I): break
-            for item in declaration_names(local): declarations.append(dict(item, line=local_line))
-        bodies.append({'name': match.group(2), 'kind': match.group(1), 'line': line,
-                       'arguments': args, 'declarations': declarations})
+    derived_type = False
+    for line, last, statement in fortran_statements(raw.decode(errors='replace'), fixed):
+        code = unlabeled(statement)
+        if re.match(r'(?:ABSTRACT\s+)?INTERFACE\b', code, re.I):
+            interface += 1
+        if re.match(r'END\s*INTERFACE\b', code, re.I):
+            interface = max(0, interface - 1)
+            continue
+        if interface:
+            continue
+        if derived_type:
+            if re.match(r'END\s*TYPE\b', code, re.I):
+                derived_type = False
+            continue
+        if re.match(r'TYPE\s*(?:,|::|\s+(?!IS\b)\w+)', code, re.I):
+            derived_type = True
+            continue
+        module = re.fullmatch(r'MODULE\s+(\w+)', code, re.I)
+        if module:
+            modules.append({'name': module[1], 'line': line})
+            continue
+        end = re.fullmatch(r'END(?:\s*(SUBROUTINE|FUNCTION)(?:\s+(\w+))?)?', code, re.I)
+        if end and scopes:
+            routine, _ = scopes.pop()
+            if ((not end[1] or end[1].lower() == routine['kind'].lower())
+                    and (not end[2] or end[2].lower() == routine['name'].lower())):
+                routine['end_line'] = last
+            continue
+        if scopes and code.lower() == 'contains':
+            scopes[-1] = (scopes[-1][0], True)
+            continue
+        if routine := routine_header(code, line):
+            if scopes and not scopes[-1][1]:
+                scopes.pop()  # A missing END must not consume a later routine.
+            scopes.append((routine, False))
+            bodies.append(routine)
+        elif scopes and not scopes[-1][1]:
+            routine = scopes[-1][0]
+            if constants := re.fullmatch(r'parameter\s*\((.*)\)', code, re.I):
+                names = {entry.partition('=')[0].strip().lower()
+                         for entry in split_commas(constants[1], fortran=True)}
+                for item in routine['declarations']:
+                    if item['name'].lower() in names:
+                        item['parameter'] = True
+            for item in declaration_names(code):
+                routine['declarations'].append(dict(item, line=line))
+                if (not routine['result_type'] and routine['result_name']
+                        and item['name'].lower() == routine['result_name'].lower()):
+                    routine['result_type'] = item['type']
     return modules, bodies
 
 
-def match_name(name, candidates):
-    choices = [row for row in candidates if row['name'] == name]
-    kind = 'exact'
-    if not choices:
-        choices = [row for row in candidates if row['name'].lower() == name.lower()]; kind = 'case_difference'
-    if not choices:
-        normal = lambda value: value.lower().replace('_', '')
-        choices = [row for row in candidates if normal(row['name']) == normal(name)]; kind = 'underscore_or_case_difference'
-    return choices, kind if choices else 'unresolved'
+def definitions_named(definitions, name, *, fortran):
+    """Match source symbols using the case rules of their language."""
+    if fortran:
+        return [row for row in definitions if row["name"].lower() == name.lower()]
+    return [row for row in definitions if row["name"] == name]
+
+
+def missing_bindings(definition, rust):
+    """Keep original argument and local spellings in the review list."""
+    names = dict.fromkeys(definition["arguments"] + [d["name"] for d in definition["declarations"]])
+    return [name for name in names if name not in rust["bindings"]]

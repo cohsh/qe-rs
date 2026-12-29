@@ -1,0 +1,4 @@
+interface:
+  display_name: "Fortran to Rust for QE"
+  short_description: "Translate Fortran routines and preserve numerical behavior"
+  default_prompt: "Use $fortran-to-rust to translate the selected Fortran procedure, trace its storage and numerical semantics, and check it against the pinned reference."
