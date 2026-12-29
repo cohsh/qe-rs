@@ -21,3 +21,8 @@ pub use wrappers::{CellOutputEvent, RemakeOutput, latgen, remake_cell};
 pub(crate) fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
+
+/// One component of a fractional vector in a vector-major direct lattice.
+pub(crate) fn cartesian_component(real_lat: &[[f64; 3]; 3], frac: &[f64; 3], i: usize) -> f64 {
+    dot(real_lat.map(|a| a[i]), *frac)
+}

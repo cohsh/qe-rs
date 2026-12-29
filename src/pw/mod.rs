@@ -11,6 +11,7 @@ pub mod fft_types;
 mod gk_sort;
 pub mod gvecs;
 pub mod gvect;
+mod gweights;
 mod init_run;
 mod input;
 mod kinetic;
@@ -20,6 +21,7 @@ pub mod wavefunctions;
 
 pub use allocate_wfc::{AllocateWfcKContext, allocate_wfc_k};
 pub use gk_sort::{gk_sort, n_plane_waves};
+pub use gweights::gweights_only;
 pub use init_run::{PreInitContext, pre_init};
 pub use input::{FftDimensions, SetCutoffContext, set_cutoff};
 pub use kinetic::{G2KinContext, PwKernelError, g2_kin};

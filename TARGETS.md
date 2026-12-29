@@ -8,7 +8,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `COUPLE` | 0 / 10 | 0.00% | 0 | 0 | 0 |
 | `CPV` | 0 / 122 | 0.00% | 0 | 0 | 0 |
-| `EPW` | 0 / 142 | 0.00% | 0 | 0 | 0 |
+| `EPW` | 1 / 142 | 0.70% | 0 | 0 | 1 |
 | `FFTXlib` | 4 / 47 | 8.51% | 0 | 0 | 4 |
 | `GUI` | 0 / 144 | 0.00% | 0 | 0 | 0 |
 | `GWW` | 0 / 176 | 0.00% | 0 | 0 | 0 |
@@ -17,12 +17,12 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `KS_Solvers` | 0 / 28 | 0.00% | 0 | 0 | 0 |
 | `LAXlib` | 0 / 39 | 0.00% | 0 | 0 | 0 |
 | `LR_Modules` | 0 / 79 | 0.00% | 0 | 0 | 0 |
-| `Modules` | 9 / 205 | 4.39% | 5 | 1 | 3 |
+| `Modules` | 12 / 205 | 5.85% | 5 | 1 | 6 |
 | `NEB` | 0 / 38 | 0.00% | 0 | 0 | 0 |
 | `PHonon` | 0 / 260 | 0.00% | 0 | 0 | 0 |
 | `PIOUD` | 0 / 22 | 0.00% | 0 | 0 | 0 |
 | `PP` | 0 / 150 | 0.00% | 0 | 0 | 0 |
-| `PW` | 7 / 325 | 2.15% | 0 | 0 | 7 |
+| `PW` | 8 / 325 | 2.46% | 0 | 0 | 8 |
 | `PWCOND` | 0 / 44 | 0.00% | 0 | 0 | 0 |
 | `QEHeat` | 0 / 19 | 0.00% | 0 | 0 | 0 |
 | `TDDFPT` | 0 / 87 | 0.00% | 0 | 0 | 0 |
@@ -42,7 +42,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `external/pw2qmcpack` | 0 / 2 | 0.00% | 0 | 0 | 0 |
 | `external/qe-gipaw` | 0 / 56 | 0.00% | 0 | 0 | 0 |
 | `external/update_commit_has_records.sh` | 0 / 1 | 0.00% | 0 | 0 | 0 |
-| `external/wannier90` | 0 / 129 | 0.00% | 0 | 0 | 0 |
+| `external/wannier90` | 1 / 129 | 0.78% | 0 | 0 | 1 |
 | `include` | 0 / 2 | 0.00% | 0 | 0 | 0 |
 | `install` | 0 / 13 | 0.00% | 0 | 0 | 0 |
 | `pseudo` | 0 / 1 | 0.00% | 0 | 0 | 0 |

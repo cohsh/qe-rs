@@ -1,6 +1,6 @@
 # qe-rs
 
-An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/tree/qe-7.6). The library implements parts of the plane-wave startup sequence, lattice calculations, pseudopotential readers, exchange and correlation, and linear algebra.
+An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/tree/qe-7.6). The library implements parts of the plane-wave startup sequence, lattice calculations, pseudopotential readers, exchange and correlation, occupations and band weights at a supplied Fermi energy, linear algebra, and selected EPW and Wannier90 routines.
 
 **Early development.** The Rust library and its test probes are available. The port cannot yet run a complete density functional theory calculation or replace a Quantum ESPRESSO executable.
 
@@ -8,9 +8,24 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**143 / 9,988 source files (1.43%)** have Rust mappings covering 463 routines.
+**149 / 9,988 source files (1.49%)** have Rust mappings covering 473 routines.
 
-![Source mappings by component and dependency](porting-progress.svg)
+| Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `PW` | `▌···················` | 8 / 325 | 2.46% | 0 | 0 | 8 |
+| `PHonon` | `····················` | 0 / 260 | 0.00% | 0 | 0 | 0 |
+| `PP` | `····················` | 0 / 150 | 0.00% | 0 | 0 | 0 |
+| `EPW` | `▏···················` | 1 / 142 | 0.70% | 0 | 0 | 1 |
+| `external/wannier90` | `▏···················` | 1 / 129 | 0.78% | 0 | 0 | 1 |
+| `CPV` | `····················` | 0 / 122 | 0.00% | 0 | 0 | 0 |
+| `NEB` | `····················` | 0 / 38 | 0.00% | 0 | 0 | 0 |
+| `Modules` | `█▏··················` | 12 / 205 | 5.85% | 5 | 1 | 6 |
+| `FFTXlib` | `█▊··················` | 4 / 47 | 8.51% | 0 | 0 | 4 |
+| `UtilXlib` | `▉···················` | 4 / 86 | 4.65% | 0 | 4 | 0 |
+| `upflib` | `███████▎············` | 22 / 61 | 36.07% | 9 | 11 | 2 |
+| `XClib` | `███████████▋········` | 18 / 31 | 58.06% | 7 | 6 | 5 |
+| `external/lapack` | `▎···················` | 79 / 6,249 | 1.26% | 35 | 0 | 44 |
+| `Other sources` | `····················` | 0 / 2,143 | 0.00% | 0 | 0 | 0 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
 | --- | --- | --- | --- |
@@ -25,17 +40,19 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 56 have numerical comparisons for the mapped scope, 22 have partial checks and 65 have implementation records only.
+Of the mapped files, 56 have numerical comparisons for the mapped scope, 22 have partial checks and 71 have implementation records only.
 
 <!-- port-status:end -->
 
 A mapping means that at least part of a source file has a Rust counterpart. The denominator counts source files, headers and source templates in the [pinned inventory](reference/inventory.json), including the eight submodules. It excludes build scripts and data. Each path counts once. Shared libraries appear separately from program directories.
 
-The bars measure coverage of the [source map](reference/port-map.json). A mapped file can contain untranslated branches. Numerical checks cover particular routines, inputs and configurations. The table distinguishes a mapped entry point from a usable workflow. See [all source groups](TARGETS.md), including the pinned dependencies.
+Each bar spans zero to 100%. A narrow sliver indicates a nonzero share below the chart resolution. The bars measure coverage of the [source map](reference/port-map.json). A mapped file can contain untranslated branches. Numerical checks cover particular routines, inputs and configurations. The table distinguishes a mapped entry point from a usable workflow. See [all source groups](TARGETS.md), including the pinned dependencies.
 
 ## EPW and Wannier90
 
 The port includes [EPW](https://gitlab.com/QEF/q-e/-/tree/qe-7.6/EPW) and the [pinned Wannier90 source](https://github.com/wannier-developers/wannier90/tree/1d6b187374a2d50b509e5e79e2cab01a79ff7ce1) in its scope. The [EPW build](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/CMakeLists.txt) links the Wannier90 library. Track that interface separately from the standalone Wannier90 executables and the `pw2wannier90.x` converter in QE's PP directory.
+
+[EPW utilities](src/epw/utilities.rs) implement the Fermi occupation and the serial density of states at a supplied Fermi energy. The occupation is used in [EPW self-energies](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/src/selfen.f90). [Wannier90 coordinate routines](src/w90_utility.rs) convert Cartesian and fractional vectors and translate centres into the home unit cell. The self-energy calculation, Wannier localisation and program interfaces remain open.
 
 ## Build and test
 
@@ -46,7 +63,7 @@ cargo build --locked --offline --lib
 cargo test --locked --offline --all-features
 ```
 
-The crate has no external Cargo dependencies. The `oracle-probe` feature enables standalone test drivers. The [verification guide](VERIFY.md) explains how to compare them with independently compiled upstream programs.
+The crate has no external Cargo dependencies. The `oracle-probe` feature enables standalone test drivers. The [verification suite](VERIFY.md#run-a-comparison-suite) checks pinned sources and compares the probes with independently compiled upstream programs.
 
 ## Find a routine
 
@@ -54,6 +71,7 @@ With Python 3.10 or later, look up a routine by its original name, upstream path
 
 ```sh
 python3 -IB tools/port_status.py --find recips
+python3 -IB tools/port_status.py --pending external/wannier90
 python3 -IB tools/port_status.py --check
 ```
 

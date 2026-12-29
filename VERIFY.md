@@ -4,18 +4,35 @@ Run commands from the root of the Rust project. Keep the original source checkou
 
 ## Source identity
 
-[Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/tree/qe-7.6) resolves to `9f93ddec427d2b9a45bb72d828c6d324f62fcabd`. Use a clean reference checkout at that commit with all eight submodules at the revisions in [the lock](reference/upstream-lock.json). Set `QE_REFERENCE` to its absolute path and `RESULTS` to a fresh, private directory outside both source trees. Use Python 3.10 or later and Git.
+[Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/tree/qe-7.6) resolves to `9f93ddec427d2b9a45bb72d828c6d324f62fcabd`. Use a clean checkout with the eight dependencies at the revisions in [the lock](reference/upstream-lock.json). Review the submodule URLs before downloading. If a checkout is needed, run the following commands in a separate directory on a case-sensitive filesystem.
+
+```sh
+git clone --depth 1 --branch qe-7.6 https://gitlab.com/QEF/q-e.git q-e-7.6
+git -C q-e-7.6 submodule update --init --depth 1
+```
+
+## Run a comparison suite
+
+Set `QE_REFERENCE` to the absolute path of that checkout and `RESULTS` to a **new** private directory outside both source trees. Use Python 3.10 or later with assertions enabled, Git, GNU Fortran, a compatible linker and the [Rust toolchain](README.md#build-and-test). The smearing comparison uses GNU linker section garbage collection to omit uncalled wrappers. Record the tested Rust revision, providers and hardware with the local results.
 
 ```sh
 umask 077
 : "${QE_REFERENCE:?set QE_REFERENCE}" "${RESULTS:?set RESULTS}"
-mkdir -p "$RESULTS"
+python3 -IB -m unittest discover -s tools -p 'test_*.py'
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" --rust-tests
+```
+
+[The runner](tools/verify.py) checks generated progress, the complete inventory, declaration spelling and optionally all Rust tests before starting comparisons. Use repeated `--case` arguments to select drivers, for example `--case recips --case smearing`. Omit them to run the entire registered suite. Use `--help` to see the current list. Choose a fresh output directory for each run. The runner uses it for temporary files and, unless already configured, Cargo targets. Keep any configured target directory private and outside both trees.
+
+A failed prerequisite stops the run. After that, independent drivers continue on failure. Inspect the exit status, `summary.json`, individual JSON files and logs. A pass requires the requested build pairs, nonempty comparisons, matching revisions, unchanged candidate files and each driver's acceptance criteria. Missing reports and truncated comparisons fail the run. Review skipped fields, undefined records and diagnostics separately. Results contain local information and stay outside the distribution.
+
+To investigate a prerequisite independently, run its command below. The name checker requires a fresh output path. It checks all repository roots and revisions, compares mapped working files to pinned Git objects and reports candidates for local name review. Inspect those bindings in their actual scopes.
+
+```sh
 python3 -IB tools/reference_inventory.py --reference "$QE_REFERENCE" --check
 python3 -IB tools/check_upstream_names.py --reference "$QE_REFERENCE" --output "$RESULTS/names"
 python3 -IB tools/port_status.py --check
 ```
-
-The inventory checks Git objects across the upstream tree. The names check also reads working files, tests lexical spelling in the mapped subset and reports candidates for local name review. It requires an unused output directory. Run it without Python optimization. Name matches alone cannot establish numerical accuracy.
 
 ## Rust tests
 
@@ -34,16 +51,13 @@ Use GNU Fortran, a compatible host compiler and a Rust toolchain on the same pla
 python3 -B tools/validate_recips.py --source "$QE_REFERENCE" --nan-policy classification --report "$RESULTS/recips.json"
 ```
 
-The reciprocal lattice check compares non-NaN results bit for bit, including signed zero. It records differences between NaN encodings separately. Each driver defines its own acceptance criteria. To run the other comparisons, use the same source root and give each report a separate file.
+The reciprocal lattice check compares non-NaN results bit for bit, including signed zero. It records differences between NaN encodings separately. Each driver defines its own acceptance criteria. The suite compares both debug and release builds against both Fortran optimization levels. The UPF driver runs both readers in the suite. Its undefined runtime observations and explicit skips cannot establish agreement for those fields. The extra `rgen` compiler experiments are diagnostic only.
 
-```sh
-for case in cell cell_wrappers sort quadrature ylmr2 rgen blas_vector upf
-do
-    python3 -B "tools/validate_${case}.py" --source "$QE_REFERENCE" --report "$RESULTS/${case}.json" || exit 1
-done
-```
+For a new comparison, register the driver in [verify.py](tools/verify.py) and use [oracle.py](tools/oracle.py) for source selection, compilation and reporting. The [smearing example](tools/validate_smearing.py) uses one batch per program. It compares occupations, the first and second derivatives and the integrated first moment, then checks `wg` and the energy correction `demet` in Ry at a supplied Fermi energy. On finite inputs it allows 64 binary64 epsilons times one plus the absolute reference value. Unselected spin columns must preserve the input bits. Fermi-Dirac scalars and the Gaussian occupation must agree on which results are zero, including the tails near their cutoffs. The separate Fermi energy solver and the full PW workflow remain open.
 
-For each run, inspect the exit code, comparison counts, exclusions, error paths and the pass condition in the report. A skipped value supplies no comparison. Record the source revision, compiler versions, libraries, hardware, process counts and thread settings. Keep raw output and paths local.
+The same batch compares EPW `fermi_dirac` at finite and zero temperature and `dos_ef_seq` in states per Ry per unit cell. Zero-temperature output must match bitwise. The reference driver takes the two complete, unedited functions from the pinned EPW utilities module. It records the source hash and line spans and compiles them in isolation with the serial dependencies. This tests the functions independently of the other EPW procedures.
+
+The [Wannier90 comparison](tools/validate_w90_utility.py) compiles the pinned constants, I/O and utility modules. It requires exact binary64 words for the fractional vector, its Cartesian image and the translated vector. Cases include a left-handed skew cell, signed zero and points on either side of a unit-cell boundary. Reciprocal lattice vectors include the factor of two pi. Both new comparisons use GNU linker section collection to omit uncalled dependencies.
 
 ## Updating progress
 

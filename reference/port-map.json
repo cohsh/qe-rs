@@ -2035,11 +2035,84 @@
         "ggen",
         "ggens"
       ]
+    },
+    {
+      "rust_paths": [
+        "src/smearing.rs"
+      ],
+      "source_blob": "174f32c6dfbad4964fb6512fb0b4ef28c522d405",
+      "source_path": "Modules/wgauss.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "wgauss"
+      ]
+    },
+    {
+      "rust_paths": [
+        "src/smearing.rs"
+      ],
+      "source_blob": "3a3222ed62f28893bb99d63e3deaac4d56e3e7c8",
+      "source_path": "Modules/w0gauss.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "w0gauss",
+        "w2gauss"
+      ]
+    },
+    {
+      "rust_paths": [
+        "src/smearing.rs"
+      ],
+      "source_blob": "dd0e33d03fd9a1c65a46d16fc8962afc664dc0ad",
+      "source_path": "Modules/w1gauss.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "w1gauss"
+      ]
+    },
+    {
+      "rust_paths": [
+        "src/pw/gweights.rs"
+      ],
+      "source_blob": "9363a81e2defe2bde9152111a9f510f90b5e70be",
+      "source_path": "PW/src/gweights.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "gweights_only"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/w90_utility.rs"
+      ],
+      "source_blob": "87743874ddc91f6d9d482b74353328e083e6acc4",
+      "source_path": "external/wannier90/src/utility.F90",
+      "status": "implemented",
+      "translated_routines": [
+        "utility_frac_to_cart",
+        "utility_cart_to_frac",
+        "utility_translate_home"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/epw/utilities.rs"
+      ],
+      "source_blob": "192dd1ac73cf1a1c513375eb3d16b1ed049ead1a",
+      "source_path": "EPW/src/utilities/utilities.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "dos_ef_seq",
+        "fermi_dirac"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 463,
+  "standalone_translated_routine_count": 473,
   "supported_qe_executables": [],
   "upstream_commit": "9f93ddec427d2b9a45bb72d828c6d324f62fcabd",
   "whole_project_complete": false

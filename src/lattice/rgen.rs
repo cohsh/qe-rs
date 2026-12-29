@@ -80,7 +80,8 @@ pub fn rgen(
         let value = crate::cell::dot(dtau, b);
         value - value.round()
     });
-    let dtau0: [f64; 3] = std::array::from_fn(|ipol| crate::cell::dot(at.map(|a| a[ipol]), ds));
+    let dtau0: [f64; 3] =
+        std::array::from_fn(|ipol| crate::cell::cartesian_component(&at, &ds, ipol));
     let mut bounds = [0_i32; 3];
     for (axis, b) in bg.iter().enumerate() {
         let estimate = DNRM2(3, b, 1).expect("fixed three-element BLAS input") * rmax;

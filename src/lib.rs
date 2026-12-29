@@ -10,12 +10,17 @@ pub mod clib_wrappers;
 pub mod constants;
 pub mod dense;
 pub mod diagnostics;
+#[doc(alias = "Electron-Phonon Wannier")]
+pub mod epw;
 pub mod fortran;
 pub mod lapack;
 pub mod lattice;
 pub mod math;
 pub mod md5;
 pub mod pw;
+pub mod smearing;
 pub mod sort;
 pub mod upf;
+#[doc(alias = "Wannier90")]
+pub mod w90_utility;
 pub mod xc;

@@ -23,6 +23,12 @@ class SourceSelection(unittest.TestCase):
             status = port_status.main(args)
         return status, json.loads(output.getvalue())
 
+    def test_chart_handles_small_coverage_and_does_not_round_up_to_complete(self):
+        counts = port_status.Counter(total=1000)
+        for count, expected in ((0, "··"), (1, "▏·"), (250, "▌·"), (999, "█▉"), (1000, "██")):
+            counts["Compared"] = count
+            self.assertEqual(port_status.bar(counts, 2), expected)
+
     def test_pending_uses_exact_group_and_sorted_paths(self):
         self.assertEqual(self.query("--pending", "EPW"), (0, [
             {"source_path": "EPW/sub/a.f90", "source_blob": "b"},

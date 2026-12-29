@@ -292,3 +292,26 @@ Original constants module namespaces (2026-10-24):
   The fixed QE commit and GPL terms above apply. Original declaration
   names, literal values and expression order are retained. The original
   kind modules and complete QE integration remain separate porting work.
+
+Occupations and band weights (2026-12-29):
+  Modules/{wgauss,w0gauss,w1gauss}.f90 -> src/smearing.rs
+  Copyright (C) 2001 PWSCF group
+  PW/src/gweights.f90 -> src/pw/gweights.rs (gweights_only)
+  Copyright (C) 2001-2014 Quantum ESPRESSO group
+  The fixed QE commit and GPL terms above apply.
+
+Wannier90 home-cell translation (2026-12-29):
+  external/wannier90/src/utility.F90 -> src/w90_utility.rs
+  Commit 1d6b187374a2d50b509e5e79e2cab01a79ff7ce1, module w90_utility.
+  Copyright (c) 1996-2020 The Wannier90 Developer Group and individual
+  contributors. The program notice in src/parameters.F90 grants GPL version
+  2 or any later version. The combined distribution uses version 3.
+  https://github.com/wannier-developers/wannier90/tree/1d6b187374a2d50b509e5e79e2cab01a79ff7ce1
+
+EPW occupations and density of states (2026-12-29):
+  EPW/src/utilities/utilities.f90 -> src/epw/utilities.rs
+  Copyright (C) 2023-2026 EPW-Collaboration
+  Copyright (C) 2016-2023 EPW-Collaboration
+  Copyright (C) 2010-2016 Samuel Ponce', Roxana Margine, Carla Verdi, Feliciano Giustino
+  The fixed QE commit and GPL terms above apply. The EPW/License text
+  matches licenses/QE-GPL-2.0.txt in this distribution.

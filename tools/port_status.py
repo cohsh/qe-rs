@@ -15,7 +15,7 @@ STATES = {
     "partially_validated": "Partial checks",
     "implemented": "Mapped only",
 }
-COLORS = {"Compared": "#087b71", "Partial checks": "#406cb6", "Mapped only": "#b76012"}
+COLUMNS = tuple(dict.fromkeys(STATES.values()))
 TARGETS = {
     "pw.x": "PW/src/pwscf.f90",
     "ph.x": "PHonon/PH/phonon.f90",
@@ -100,57 +100,47 @@ def groups(files, mapped):
     return totals
 
 
+def mapped_count(counts):
+    return sum(counts[s] for s in COLUMNS)
+
+
 def row(counts):
-    n = sum(counts[s] for s in COLORS)
+    n = mapped_count(counts)
     total = counts["total"]
     return f"{n:,} / {total:,}", f"{n / total:.2%}" if total else "n/a"
 
 
-def artwork(totals):
-    bars = {g: totals[g] for g in GROUPS}
-    bars["Other sources"] = sum((v for k, v in totals.items() if k not in GROUPS), Counter())
-    height = 122 + 32 * len(bars)
-    parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="856" height="{height}" '
-        f'viewBox="0 0 856 {height}" role="img" aria-labelledby="title desc">',
-        '<title id="title">QE source files with Rust mappings by directory</title>',
-        '<desc id="desc">Each bar covers one source directory. Percentages include partial ports.</desc>',
-        '<rect width="100%" height="100%" fill="#fff" rx="8"/>',
-        '<g font-family="system-ui, sans-serif" font-size="14" fill="#193042">',
-        '<text x="18" y="26" font-size="17" font-weight="bold">Source files with Rust mappings</text>',
-        '<text x="752" y="26" text-anchor="end">Mapped / total</text>',
-        '<text x="836" y="26" text-anchor="end">Share</text>',
-    ]
-    for i, (state, color) in enumerate(COLORS.items()):
-        x = 18 + i * 179
-        parts += [f'<rect x="{x}" y="45" width="12" height="12" fill="{color}"/>',
-                  f'<text x="{x+19}" y="56">{state}</text>']
-    for i, (name, counts) in enumerate(bars.items()):
-        y = 90 + i * 32
-        label = name
+def bar(counts, width=20):
+    """Round to eighths of a block, retaining small nonzero mappings."""
+    mapped = mapped_count(counts)
+    total = counts["total"]
+    steps = round(width * 8 * mapped / total) if total else 0
+    if 0 < mapped < total:
+        steps = max(1, min(steps, width * 8 - 1))
+    full, fraction = divmod(steps, 8)
+    partial = " ▏▎▍▌▋▊▉"[fraction] if fraction else ""
+    return "█" * full + partial + "·" * (width - full - len(partial))
+
+
+def table(totals, *, chart=False):
+    lines = ["| Source group | " + ("Mapping coverage | " if chart else "") +
+             "Mapped / total | Share | Compared | Partial checks | Mapped only |",
+             "| --- | " + ("--- | " if chart else "") + "---: | ---: | ---: | ---: | ---: |"]
+    for group, counts in totals.items():
         n, rate = row(counts)
-        detail = ", ".join(f"{state} {counts[state]}" for state in COLORS)
-        parts += [f'<g><title>{label} — {detail}</title>',
-                  f'<text x="18" y="{y}">{label}</text>',
-                  f'<rect x="204" y="{y-12}" width="418" height="15" fill="#e5ecf0"/>']
-        x = 204
-        for state, color in COLORS.items():
-            if counts[state]:
-                width = 418 * counts[state] / counts["total"]
-                parts.append(f'<rect x="{x:.3f}" y="{y-12}" width="{width:.3f}" height="15" fill="{color}"/>')
-                x += width
-        parts += [f'<text x="752" y="{y}" text-anchor="end">{n}</text>',
-                  f'<text x="836" y="{y}" text-anchor="end">{rate}</text></g>']
-    parts += [f'<text x="18" y="{height-18}" font-size="13">Shared code is counted once. A mapping can cover part of a file.</text>',
-              '</g>', '</svg>']
-    return "\n".join(parts) + "\n"
+        columns = " | ".join(str(counts[state]) for state in COLUMNS)
+        graphic = f"`{bar(counts)}` | " if chart else ""
+        lines.append(f"| `{group}` | {graphic}{n} | {rate} | {columns} |")
+    return lines
 
 
 def section(totals, count, supported, mapped):
     combined = sum(totals.values(), Counter())
     n, rate = row(combined)
+    bars = {g: totals[g] for g in GROUPS}
+    bars["Other sources"] = sum((v for k, v in totals.items() if k not in GROUPS), Counter())
     lines = [BEGIN, "", f"**{n} source files ({rate})** have Rust mappings covering {count:,} routines.",
-             "", "![Source mappings by component and dependency](porting-progress.svg)", "",
+             "", *table(bars, chart=True), "",
              "| Selected target | Upstream entry point | Entry mapped | Rust workflow available |",
              "| --- | --- | --- | --- |"]
     for name, entry in TARGETS.items():
@@ -174,14 +164,8 @@ def outputs(root, data):
             "The totals cover upstream source files, headers and templates, including examples and tests.",
             "Each path is counted once under its top-level directory or pinned external dependency.",
             "The [README](README.md#porting-status) tracks executable and library support separately.", "",
-            "| Source group | Mapped / total | Share | Compared | Partial checks | Mapped only |",
-            "| --- | ---: | ---: | ---: | ---: | ---: |"]
-    for group in sorted(totals):
-        n, rate = row(totals[group])
-        columns = " | ".join(str(totals[group][state]) for state in COLORS)
-        rows.append(f"| `{group}` | {n} | {rate} | {columns} |")
-    return {path: body, root / "porting-progress.svg": artwork(totals),
-            root / "TARGETS.md": "\n".join(rows) + "\n"}
+            *table(dict(sorted(totals.items())))]
+    return {path: body, root / "TARGETS.md": "\n".join(rows) + "\n"}
 
 
 def main(argv=None):

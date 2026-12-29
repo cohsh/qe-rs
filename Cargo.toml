@@ -26,6 +26,16 @@ path = "tools/cell_wrapper_probe.rs"
 required-features = ["oracle-probe"]
 
 [[bin]]
+name = "smearing-probe"
+path = "tools/smearing_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "w90-utility-probe"
+path = "tools/w90_utility_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
 name = "sort-probe"
 path = "tools/sort_probe.rs"
 required-features = ["oracle-probe"]

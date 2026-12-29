@@ -26,6 +26,6 @@ Use the [planning guide](../qe-rs-plan/SKILL.md) to distinguish a new path from 
 
 - Compare the declaration report's actual and expected counts. Investigate missing names or duplicate matches before updating counts. A module containing only constants can add a file without adding procedures.
 - Check the group totals, global totals and program table together. A new program claim requires a registered upstream entry in [port_status.py](../../tools/port_status.py), a mapping for that entry and independent evidence for the complete workflow. Verify the linked library and its consumers separately.
-- Regenerate all three outputs after changing the map. Review the README block, SVG and affected group rows against the same evidence. Report what now runs, which observables matched and what is still missing. File percentages measure mappings, including partial ones. A completion percentage requires separate whole-source evidence.
+- Regenerate both files after changing the map. Review the README chart, program table and affected group rows against the same evidence. Report what now runs, which observables matched and what is still missing. File percentages measure mappings, including partial ones. A completion percentage requires separate whole-source evidence.
 
 Use English for public changes. Keep comparison reports, local paths, machine identifiers and raw logs outside the distribution. Publish only reproducible facts with their source and scope.
