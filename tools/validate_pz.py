@@ -152,7 +152,7 @@ def main():
                   acceptance={"metadata_and_retained_arguments": "exact", "zero": "exact bits",
                               "ec_vc": "finite, absolute error <= tol * (1 + abs(reference))",
                               "tol": {ROUTINES[op]: tol for op, tol in TOL.items()}})
-    harness.compare_batches(args, source, compiler, env, report, name="xc-corr-lda-probe",
+    harness.compare_batches(args, source, compiler, env, report, name=harness.probe_name(__file__),
                             sources=SOURCES, driver=DRIVER, cases=cases, inputs=inputs,
                             parse_output=parse_output, compare=compare)
     return harness.finish(args, report, values="output_values")

@@ -40,6 +40,20 @@ def report(name):
     return data
 
 
+def save_run(root, name="cell", changed=False, *, extra_steps=(), **extra):
+    """Write a single synthetic driver report and its consistent summary."""
+    data = report(name) | extra
+    raw = json.dumps(data).encode()
+    (root / f"{name}.json").write_bytes(raw)
+    steps = {key: dict(passed=True, exit=0) for key in ("status", "inventory", "names", *extra_steps)}
+    steps[name] = dict(verify.report_counts(name, data, require_pass=False), passed=data["passed"],
+                       exit=int(not data["passed"]), sha256=oracle.sha(raw))
+    summary = dict(unchanged=not changed, steps=steps, requested=[name], reference_commit=oracle.REFERENCE_COMMIT,
+                   passed=data["passed"] and not changed)
+    (root / "summary.json").write_text(json.dumps(summary))
+    return summary
+
+
 class SavedComparisons(unittest.TestCase):
     def setUp(self):
         workspace = tempfile.TemporaryDirectory()
@@ -48,16 +62,6 @@ class SavedComparisons(unittest.TestCase):
         for path in (self.base, self.current):
             path.mkdir()
 
-    def save(self, root, name="cell", changed=False, **extra):
-        data = report(name) | extra
-        raw = json.dumps(data).encode()
-        (root / f"{name}.json").write_bytes(raw)
-        steps = {key: dict(passed=True, exit=0) for key in ("status", "inventory", "names")}
-        steps[name] = dict(verify.report_counts(name, data, require_pass=False), passed=data["passed"],
-                           exit=int(not data["passed"]), sha256=oracle.sha(raw))
-        summary = dict(unchanged=not changed, steps=steps, requested=[name], reference_commit=oracle.REFERENCE_COMMIT)
-        (root / "summary.json").write_text(json.dumps(summary))
-
     def compare(self, code, *args):
         output = io.StringIO()
         with redirect_stdout(output):
@@ -65,49 +69,49 @@ class SavedComparisons(unittest.TestCase):
         return json.loads(output.getvalue())
 
     def test_candidate_and_build_location_may_change(self):
-        self.save(self.base)
-        self.save(self.current, rust_source_sha256={"src/example.rs": "after"},
-                  rust_build_environment={"CARGO_TARGET_DIR": "after"}, validator_sha256="revised")
+        save_run(self.base)
+        save_run(self.current, rust_source_sha256={"src/example.rs": "after"},
+                 rust_build_environment={"CARGO_TARGET_DIR": "after"}, validator_sha256="revised")
         case = self.compare(0)["cases"]["cell"]
         self.assertEqual(case["status"], "unchanged")
         self.assertTrue(case["tooling_changed"])
 
     def test_unequal_conditions_and_invalid_reports(self):
-        self.save(self.base)
+        save_run(self.base)
         for change in (dict(changed=True), dict(acceptance="other"), dict(corpus_sha256="other"),
                        dict(fortran_compiler="other"), dict(rust_build_environment={"OMP_NUM_THREADS": "2"})):
             with self.subTest(change=change):
-                self.save(self.current, **change)
+                save_run(self.current, **change)
                 self.compare(2)
-        self.save(self.current)
+        save_run(self.current)
         (self.current / "cell.json").write_text("{}")
         self.compare(2)
 
     def test_union_and_explicit_selection(self):
-        self.save(self.base)
-        self.save(self.current, "d2mxc")
+        save_run(self.base)
+        save_run(self.current, "d2mxc")
         self.assertEqual(self.compare(2)["counts"], {"incomparable": 2})
         self.assertEqual(list(self.compare(2, "--case", "cell")["cases"]), ["cell"])
 
     def test_unchanged_failure_and_rgen_diagnostics(self):
-        self.save(self.base, "rgen")
-        self.save(self.current, "rgen")
+        save_run(self.base, "rgen")
+        save_run(self.current, "rgen")
         self.assertEqual(self.compare(0)["cases"]["rgen"]["status"], "unchanged_failure")
         for key in ("original_fortran_O0_vs_O3", "explicit_frontend_comparisons", "comparisons"):
             data = report("rgen")[key]
             (data[0] if isinstance(data, list) else data)["details"] = "difference"
-            self.save(self.current, "rgen", **{key: data})
+            save_run(self.current, "rgen", **{key: data})
             self.assertEqual(self.compare(1)["cases"]["rgen"]["sections"], [key])
-        self.save(self.current, "rgen", explicit_frontend_comparisons=[])
+        save_run(self.current, "rgen", explicit_frontend_comparisons=[])
         self.compare(2)
 
     def test_reader_output_digests_and_callers(self):
-        self.save(self.base, "upf")
+        save_run(self.base, "upf")
         data = report("upf")
         data["runs"][0]["rust_sha256"] = "different"
-        self.save(self.current, "upf", **data)
+        save_run(self.current, "upf", **data)
         self.assertEqual(self.compare(1)["cases"]["upf"]["sections"], ["runs"])
         for key in ("rust_sources", "rust_sources_after"):
             data[key]["tools/upf_dump.f90"] = "revised"
-        self.save(self.current, "upf", **data)
+        save_run(self.current, "upf", **data)
         self.compare(2)

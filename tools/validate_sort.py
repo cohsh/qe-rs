@@ -227,7 +227,7 @@ def main():
         "comparisons": [],
     }
     harness.compare_batches(
-        args, source, compiler, env, report, name="sort-probe",
+        args, source, compiler, env, report, name=harness.probe_name(__file__),
         sources=SOURCE_FILES, driver=FORTRAN_DRIVER,
         cases=cases, inputs=input_text, parse_output=parse_output, compare=compare,
     )

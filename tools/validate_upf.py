@@ -9,6 +9,7 @@ All original modules, including the optional schema writer, compile unchanged.
 """
 
 from collections import Counter
+from functools import partial
 import json
 from pathlib import Path
 import platform
@@ -244,6 +245,18 @@ def compare_invocations(expected, actual, identical):
     return entry
 
 
+def build_upf(compiler, work, files, env, options, executable, *, writer):
+    """Share the unoptimized module objects between the reader and schema writer."""
+    units, reader = files[:-1], files[-1]
+    programs = [(reader, executable)]
+    if options[0] == '-O0':
+        run([compiler, *options, '-c', *units], cwd=work, env=env)
+        units = [Path(name).stem + '.o' for name in units]
+        programs.append(('writer_driver.f90', writer))
+    for main_file, target in programs:
+        harness.compile_program(compiler, work, [*units, main_file], env, options, target)
+
+
 def main():
     parser = harness.comparison_parser(__doc__)
     parser.add_argument('--reader', choices=('new', 'v1', 'both'), default='new')
@@ -262,7 +275,7 @@ def main():
     readers = ('new', 'v1') if args.reader == 'both' else (args.reader,)
     with tempfile.TemporaryDirectory(prefix='qe-rs-upf-') as directory:
         temp = Path(directory)
-        harness.stage_sources(source, temp, SOURCE_FILES + INCLUDE_FILES, report)
+        staged = harness.stage_sources(source, temp, SOURCE_FILES + INCLUDE_FILES, report)
         report['sources'] = {
             name: {'sha256': digest, 'bytes': (temp / Path(name).name).stat().st_size}
             for name, digest in report.pop('source_sha256').items()
@@ -270,13 +283,13 @@ def main():
         for name in ('upf_dump.f90', 'upf_reader_driver.f90'):
             shutil.copyfile(repo / 'tools' / name, temp / name)
         (temp / 'writer_driver.f90').write_text(WRITER_DRIVER)
-        modules = [str(temp / Path(name).name) for name in SOURCE_FILES]
+        modules = staged[:len(SOURCE_FILES)]
+        writer = temp / 'schema-writer'
         compiled = harness.compile_oracles(
             compiler, temp, [*modules, 'upf_dump.f90', 'upf_reader_driver.f90'], env,
             ('-cpp', *harness.FORTRAN_FLAGS, '-fcheck=bounds'),
+            build=partial(build_upf, writer=writer),
         )
-        writer = temp / 'schema-writer'
-        run([compiler, *compiled['-O0'][1], *modules, 'upf_dump.f90', 'writer_driver.f90', '-o', writer], cwd=temp, env=env)
         cases = []
         with harness.pinned_blobs(source) as read:
             for name, path, blob, features in FIXTURES:
@@ -367,18 +380,22 @@ def main():
         report['inputs'] = [{key: value for key, value in case.items() if key != 'path'} for case in cases]
         report['corpus_sha256'] = sha(json.dumps(report['inputs'], sort_keys=True).encode())
         for reader in readers:
-            oracles, identical = {}, {}
+            identical = {}
             selected = [case for case in cases if reader == 'new' or case['legacy']]
-            for optimization, (binary, flags) in compiled.items():
-                for case in selected:
-                    oracles[optimization, case['name']] = invoke([binary, case['path'], reader], temp, env)
+
+            def evaluate(binary, cwd, *extra):
+                return harness.map_cases(
+                    lambda case: invoke([binary, case['path'], *extra], cwd, env), selected, env)
+
+            # Finish a configuration before another one reopens the same files.
+            oracles = {opt: evaluate(binary, temp, reader) for opt, (binary, _) in compiled.items()}
             for profile in args.profiles:
-                name = 'upf-probe' if reader == 'new' else 'upf-v1-probe'
+                name = harness.probe_name(__file__, legacy=reader == 'v1')
                 binary = build_rust(repo, profile, name, env)
-                for case in selected:
-                    actual = invoke([binary, case['path']], repo, env)
+                observations = evaluate(binary, repo)
+                for i, (case, actual) in enumerate(zip(selected, observations, strict=True)):
                     for optimization, (_, flags) in compiled.items():
-                        expected = oracles[optimization, case['name']]
+                        expected = oracles[optimization][i]
                         reference_domain = case.get('v1_reference_domain' if reader == 'v1' else 'reference_domain', 'defined')
                         entry = {'reader': reader, 'case': case['name'], 'reference_domain': reference_domain,
                                  'rust_profile': profile, 'fortran_flags': flags}

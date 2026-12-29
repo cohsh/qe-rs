@@ -16,6 +16,7 @@ from collections import Counter
 import math
 from pathlib import Path
 import random
+import struct
 import tempfile
 
 import oracle as harness
@@ -25,6 +26,8 @@ from oracle import PROJECT as repo, bits_float, float_bits, run
 SOURCE_FILES = ("upflib/upf_kinds.f90", "upflib/upf_const.f90", "upflib/ylmr2.f90")
 ABS_TOLERANCE = 2.0e-13
 REL_TOLERANCE = 2.0e-13
+MAGNITUDE_MASK = 0x7fffffffffffffff
+INFINITY_BITS = float_bits(math.inf)
 FORTRAN_DRIVER = """program ylmr2_oracle
   use upf_kinds, only: DP, i8b
   use, intrinsic :: iso_fortran_env, only: input_unit, output_unit, iostat_end
@@ -125,12 +128,13 @@ def corpus(seed, random_vectors):
                 continue
             ng = len(vectors)
             output_len = ng * (l + 1) ** 2 + 3
+            repeats, tail = divmod(output_len, len(initial))
             cases.append({"name": f"l-{l}-{category}", "category": category,
                           "lmax2": (l + 1) ** 2, "ng": ng,
                           "g": tuple(tuple(float_bits(x) for x in item[1]) for item in vectors),
                           "gg": tuple(float_bits(item[2]) for item in vectors),
                           "vector_names": tuple(item[0] for item in vectors),
-                          "initial": tuple(initial[index % len(initial)] for index in range(output_len))})
+                          "initial": initial * repeats + initial[:tail]})
     for lmax2, ng in ((2, 0), (4, -1), (i32_max := 2**31 - 1, -2**31), (0, 2), (-1, 2), (-2**31, i32_max)):
         cases.append({"name": f"noop-{lmax2}-{ng}", "category": "no-op-dimensions",
                       "lmax2": lmax2, "ng": ng, "g": (), "gg": (), "vector_names": (), "initial": initial})
@@ -147,7 +151,7 @@ def serialize(cases):
     for case in cases:
         records.append(f"{case['lmax2']} {case['ng']} {len(case['g'])} {len(case['gg'])} {len(case['initial'])}\n")
         for values in (tuple(x for vector in case["g"] for x in vector), case["gg"], case["initial"]):
-            records.append(" ".join(f"{word:016x}" for word in values) + "\n")
+            records.append(struct.pack(f">{len(values)}Q", *values).hex(" ", 8) + "\n")
     return "".join(records)
 
 
@@ -166,7 +170,12 @@ def parse_output(output, cases):
             words = line.split()
             if len(words) != 1 + len(case["initial"]) or words[0] != "ok":
                 raise RuntimeError(f"Invalid output for {case['name']}: {line[:100]!r}")
-            results.append({"status": "ok", "values": tuple(int(word, 16) for word in words[1:])})
+            values = tuple(int(word, 16) for word in words[1:])
+            # Matching words may never be unpacked as doubles. Reject values
+            # outside the unsigned binary64 representation before comparison.
+            if values and (min(values) < 0 or max(values) >= 1 << 64):
+                raise RuntimeError(f"Invalid binary64 word for {case['name']}")
+            results.append({"status": "ok", "values": values})
     return results
 
 
@@ -176,7 +185,9 @@ def compare(cases, expected, actual):
     failures = []
     max_abs = 0.0
     max_rel = 0.0
-    for case, wanted, got in zip(cases, expected, actual):
+    finite_differences = 0
+    signed_zeros = 0
+    for case, wanted, got in zip(cases, expected, actual, strict=True):
         counts["cases_compared"] += 1
         if wanted["status"] != got["status"] or wanted["status"] == "fatal":
             counts["fatal_diagnostics_compared"] += 1
@@ -185,35 +196,45 @@ def compare(cases, expected, actual):
                 if len(failures) < 8:
                     failures.append({"case": case["name"], "fortran": wanted, "rust": got})
             continue
-        for index, (left, right) in enumerate(zip(wanted["values"], got["values"])):
-            counts["output_values"] += 1
-            counts["bitwise_equal_values"] += int(left == right)
-            a, b = bits_float(left), bits_float(right)
-            kind = "nan" if math.isnan(a) else "infinite" if math.isinf(a) else "zero" if a == 0.0 else "finite-nonzero"
-            classes[kind] += 1
-            if math.isnan(a) or math.isnan(b):
-                passed = math.isnan(a) and math.isnan(b)
-                counts["nonfinite_classification_mismatches"] += int(not passed)
-                counts["differing_nan_bits"] += int(passed and left != right)
-                counts["differing_nan_signs"] += int(passed and (left >> 63) != (right >> 63))
-                counts["differing_nan_payloads"] += int(passed and (left & 0x000fffffffffffff) != (right & 0x000fffffffffffff))
-            elif math.isinf(a) or math.isinf(b):
-                passed = left == right
-                counts["nonfinite_classification_mismatches"] += int(not passed)
+        size = len(wanted["values"])
+        computed = max(case["ng"], 0) * max(case["lmax2"], 0)
+        counts["output_values"] += size
+        counts["untouched_values_compared"] += max(0, size - computed)
+        equal = 0
+        for index, (left, right) in enumerate(zip(wanted["values"], got["values"], strict=True)):
+            # Classify original words without converting agreeing values to floats.
+            magnitude = left & MAGNITUDE_MASK
+            if magnitude == 0:
+                classes["zero"] += 1
+            elif magnitude >= INFINITY_BITS:
+                classes["nan" if harness.is_nan_bits(left) else "infinite"] += 1
+            passed = left == right
+            if passed:
+                equal += 1
+                if index < computed:
+                    continue
+            elif magnitude >= INFINITY_BITS or (right & MAGNITUDE_MASK) >= INFINITY_BITS:
+                # Different infinity words always disagree, including opposite signs.
+                passed = harness.is_nan_bits(left) and harness.is_nan_bits(right)
+                if passed:
+                    counts["differing_nan_bits"] += 1
+                    counts["differing_nan_signs"] += (left ^ right) >> 63
+                    counts["differing_nan_payloads"] += bool((left ^ right) & 0x000fffffffffffff)
+                else:
+                    counts["nonfinite_classification_mismatches"] += 1
             else:
+                finite_differences += 1
+                a, b = bits_float(left), bits_float(right)
                 absolute = abs(a - b)
                 relative = absolute / abs(a) if a != 0.0 else 0.0
                 max_abs = max(max_abs, absolute)
                 max_rel = max(max_rel, relative)
                 passed = absolute <= ABS_TOLERANCE + REL_TOLERANCE * abs(a)
-                counts["signed_zero_bit_differences"] += int(a == 0.0 and b == 0.0 and left != right)
-                counts["finite_values_with_bit_differences"] += int(left != right)
+                signed_zeros += a == 0.0 and b == 0.0
             # The no-op buffers and suffixes must be preserved bit-for-bit,
             # even where ordinary numerical acceptance permits a NaN bit change.
-            computed = max(case["ng"], 0) * max(case["lmax2"], 0) if case["ng"] > 0 and case["lmax2"] > 0 else 0
             if index >= computed:
                 passed = left == right == case["initial"][index]
-                counts["untouched_values_compared"] += 1
             if not passed:
                 counts["failures"] += 1
                 if len(failures) < 8:
@@ -221,6 +242,12 @@ def compare(cases, expected, actual):
                     failures.append({"case": case["name"], "output_index": index,
                                      "vector": index % ng, "harmonic": index // ng,
                                      "fortran": f"{left:016x}", "rust": f"{right:016x}"})
+        counts["bitwise_equal_values"] += equal
+    counts["finite_values_with_bit_differences"] = finite_differences
+    counts["signed_zero_bit_differences"] = signed_zeros
+    ordinary = counts["output_values"] - sum(classes.values())
+    if ordinary:
+        classes["finite-nonzero"] = ordinary
     names = ("cases_compared", "fatal_diagnostics_compared", "output_values", "bitwise_equal_values",
              "finite_values_with_bit_differences", "signed_zero_bit_differences", "differing_nan_bits",
              "differing_nan_signs", "differing_nan_payloads",
@@ -237,13 +264,15 @@ def main():
     cases, fatal_cases = corpus(args.seed, args.random_vectors)
     all_cases = cases + fatal_cases
     inputs = serialize(cases)
+    fatal_inputs = [serialize([case]) for case in fatal_cases]
+    all_inputs = inputs + "".join(fatal_inputs)
     report = {
         **harness.metadata(compiler, env, __file__, (
             "src/upf/spherical.rs", "tests/spherical.rs", "tools/ylmr2_probe.rs", "src/constants.rs",
         )),
         "oracle_driver_sha256": harness.sha(FORTRAN_DRIVER.encode()),
         "error_capture_shim_sha256": harness.sha(ERROR_SHIM.encode()),
-        "corpus_sha256": harness.sha(serialize(all_cases).encode("ascii")),
+        "corpus_sha256": harness.sha(all_inputs.encode("ascii")),
         "seed": args.seed, "random_vectors_per_lmax": args.random_vectors, "cases": len(all_cases),
         "fixed_vectors_per_lmax": len(cases[0]["g"]),
         "vector_rows_evaluated": sum(case["ng"] for case in cases if case["ng"] > 0 and case["lmax2"] > 0),
@@ -268,12 +297,12 @@ def main():
                                            env, ("-cpp", *harness.FORTRAN_FLAGS))
         for optimization, (executable, _) in compiled.items():
             expected = parse_output(run([executable], cwd=temp, input_text=inputs).stdout, cases)
-            for case in fatal_cases:
-                expected.extend(parse_output(run([executable], cwd=temp, input_text=serialize([case])).stdout, [case]))
+            for case, record in zip(fatal_cases, fatal_inputs, strict=True):
+                expected.extend(parse_output(run([executable], cwd=temp, input_text=record).stdout, [case]))
             oracle[optimization] = expected
         for profile in args.profiles:
-            executable = harness.build_rust(repo, profile, "ylmr2-probe", env)
-            actual = parse_output(run([executable], cwd=repo, input_text=serialize(all_cases), env=env).stdout, all_cases)
+            executable = harness.build_rust(repo, profile, harness.probe_name(__file__), env)
+            actual = parse_output(run([executable], cwd=repo, input_text=all_inputs, env=env).stdout, all_cases)
             harness.compare_profile(report, profile, compiled, all_cases, oracle, actual, compare)
     return harness.finish(args, report, failures="failures")
 

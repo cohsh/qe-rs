@@ -23,7 +23,7 @@ def load_summary(directory):
             or not set(names).issubset(verify.DRIVERS)):
         raise ValueError("invalid run summary")
     steps = summary["steps"]
-    for name in ("status", "inventory", "names", *(["rust"] if "rust" in steps else [])):
+    for name in ("status", "inventory", "names", *(key for key in ("rust", "probes") if key in steps)):
         if steps[name]["passed"] is not True or steps[name]["exit"] != 0:
             raise ValueError("failed prerequisite")
     return summary
@@ -108,6 +108,12 @@ def compare_case(roots, summaries, name):
     return result
 
 
+def compare(roots, summaries, selection):
+    """Compare each requested driver once using validated run summaries."""
+    cases = {name: compare_case(roots, summaries, name) for name in dict.fromkeys(selection)}
+    return dict(counts=Counter(row["status"] for row in cases.values()), cases=cases)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", type=Path)
@@ -121,9 +127,9 @@ def main(argv=None):
         print(json.dumps(dict(status="incomparable", reason="invalid or incomplete run summary")))
         return 2
     selection = args.case or summaries[0]["requested"] + summaries[1]["requested"]
-    cases = {name: compare_case(roots, summaries, name) for name in dict.fromkeys(selection)}
-    counts = Counter(row["status"] for row in cases.values())
-    print(json.dumps(dict(counts=counts, cases=cases), indent=2))
+    result = compare(roots, summaries, selection)
+    print(json.dumps(result, indent=2))
+    counts = result["counts"]
     return 2 if counts["incomparable"] else int(bool(counts["changed"]))
 
 

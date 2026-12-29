@@ -8,6 +8,8 @@
 - Wannier90 lattice utilities now compute the signed determinant, reciprocal lattice, cell volume and metrics. A nearly singular lattice returns a Rust error at the original volume check. The determinant uses the header spelling `A` for the argument declared as `a` in the body and returns the expansion directly. The QE and Wannier90 routines share cofactor operations and preserve their respective determinant expansions.
 - The declaration checker reads pinned Git objects in batches and shares repeated analyses of identical Rust sources. UPF comparison reuses line counts for identical dumps within each reader run and checks each process independently.
 - The progress tool can register several partial mappings together. The report comparison tool checks saved observations without rerunning the original programs.
+- Batch inspection can produce Rust signature drafts and identify procedures that need further review. The paired verifier checks two trusted revisions against the same source and keeps their build directories and results separate.
+- The comparison suite can build the selected Rust probes together and isolate native compiler configurations for concurrent execution. The UPF reader and schema writer share unoptimized module objects. Spherical harmonic comparisons classify identical binary64 words directly and still check the original bits of untouched storage.
 
 ## 2026-12-29
 

@@ -95,6 +95,8 @@ class ComparisonEvidence(unittest.TestCase):
         for value in (0, -1, True, 1.5, "bad"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 verify.verify(None, None, ["cell"], "gfortran", False, jobs=value)
+            with self.subTest(workers=value), self.assertRaises(ValueError):
+                verify.verify(None, None, ["cell"], "gfortran", False, workers_per_case=value)
 
     def synthetic_run(self, *, fail=None, changed=False, **options):
         """Exercise the actual pool with synthetic reports and separate log files."""

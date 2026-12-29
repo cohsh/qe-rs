@@ -45,6 +45,21 @@ python3 -IB tools/check_upstream_names.py --reference "$QE_REFERENCE" --output "
 python3 -IB tools/port_status.py --check
 ```
 
+## Build and run related probes
+
+For repeated development, start with the drivers that exercise the changed paths. Use all drivers for shared changes and integration checkpoints. Choose the following options according to available resources.
+
+```sh
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
+  --jobs 8 --workers-per-case 4 --batch-build --rust-tests
+```
+
+- `--batch-build` groups the selected Rust executables into one offline, locked Cargo build per profile. Both UPF readers are included when UPF is selected. Cargo must return exactly the requested executable targets. The runner records their digests in the `probes` step and checks each artifact before use. A failed grouped build stops the run before numerical comparisons. The default builds probes within each driver.
+- `--workers-per-case` defaults to one. It allows separate native compiler configurations and independent inputs to run concurrently within each driver. Each optimization level has its own module and object directory. Only the unoptimized UPF reader and schema writer share module objects. The serial physics routines retain their original arithmetic and thread settings.
+- Allow capacity for up to `--jobs` times `--workers-per-case` independent calls as well as compiler and test overhead. For a small allocation, start with both values at one. Fatal exits and diagnostic checks retain independent processes. Records are assembled in input order.
+
+Use total `elapsed_seconds` when comparing build strategies. With grouped builds, `comparison_seconds` excludes the separate `probes` step. Measure cold and warm target directories separately. A new run always rebuilds or checks its selected targets through Cargo and executes the requested reference and Rust programs.
+
 ## Rust tests
 
 ```sh
@@ -89,13 +104,24 @@ The suite keeps two reference limitations visible. In `rgen`, check the original
 
 For the legacy reader, the distributed `C.UPF` and `Rh.pbe-rrkjus_lb.UPF` lack part of the projector record. An original read error leaves a cutoff undefined. The strict Rust reader can reject the undefined element before producing a dump. The missing dump fails the comparison. Inspect the defined and undefined subsets independently. The optional recovery routine is a separate API.
 
-For regression checks, stage the complete earlier revision in a fresh private directory. Some numerical drivers also check the identities of integration tests. Omitting the tests can prevent even a focused comparison from running.
+## Verify two revisions in one allocation
+
+When the baseline has already been measured under matching conditions, [compare the saved records](#compare-saved-results). When fresh runs of both versions are needed, use a trusted earlier qe-rs checkout or export. The paired command executes the verifier and builds code from both trees. Stage the complete earlier revision in a fresh private directory. Some numerical drivers also check the identities of integration tests. Omitting the tests can prevent even a focused comparison from running.
 
 ```sh
 git archive --format=tar "$BASE_COMMIT" | tar -xf - -C "$BASE_TREE"
 ```
 
-Use separate Cargo target and result directories for the two revisions. Run the same drivers on the previous and current Rust sources with the same upstream objects, compiler flags, input hashes and profiles. Compare output digests and diagnostics for each build pair. Unchanged failures are still failures.
+Run the following command from the current project root. Both trees must support the selected drivers and shared compiler options. Use `--case` more than once for a focused comparison.
+
+```sh
+python3 -B tools/verify_pair.py --source "$QE_REFERENCE" --baseline "$BASE_TREE" \
+  --output "$RESULTS" --jobs 8 --workers-per-case 4 --batch-build --rust-tests
+```
+
+The two checks use the same reference and run in sequence with separate Cargo targets, temporary directories, logs and results. Each tree uses its own verifier. The baseline receives the common options. Only the current tree receives the grouped build and within-driver worker options. Omit `--jobs` for a serial baseline that predates driver parallelism.
+
+Inspect `base/summary.json`, `current/summary.json` and the combined `summary.json`. The current check runs even if the baseline fails. The paired command returns 0 only for matching, passing runs, 1 for changes or failures and 2 for incomplete or incomparable evidence. A missing driver cannot count as a match.
 
 ## Compare saved results
 

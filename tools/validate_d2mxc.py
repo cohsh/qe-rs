@@ -64,7 +64,7 @@ def main():
     report.update(seed=args.seed, cases=len(cases), comparisons=[], corpus_sha256=harness.sha(inputs.encode()),
                   oracle_driver_sha256=harness.sha(driver.encode()), acceptance={"relative": TOL, "positive": True},
                   scope="Serial positive densities including both sides of rs = 1 and the caller cutoff")
-    harness.compare_batches(args, source, compiler, env, report, name="d2mxc-probe",
+    harness.compare_batches(args, source, compiler, env, report, name=harness.probe_name(__file__),
                             sources=("Modules/kind.f90", SOURCE), driver=driver, cases=cases, inputs=inputs,
                             parse_output=partial(harness.parse_hex_records, width=1), compare=compare)
     return harness.finish(args, report, values="cases")

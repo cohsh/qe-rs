@@ -139,7 +139,7 @@ def main():
     report["oracle_driver_sha256"] = harness.sha(driver.encode())
     # Discard uncalled gweights wrappers that depend on the separate Fermi energy solver.
     harness.compare_batches(
-        args, source, compiler, env, report, name="smearing-probe", sources=SOURCES,
+        args, source, compiler, env, report, name=harness.probe_name(__file__), sources=SOURCES,
         driver=driver, cases=cases, inputs=inputs,
         parse_output=partial(harness.parse_hex_records, width=14), compare=compare,
         flags=("-cpp", *harness.FORTRAN_FLAGS, *harness.SECTION_FLAGS),

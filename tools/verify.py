@@ -10,19 +10,11 @@ import subprocess
 import sys
 from time import monotonic
 
-from oracle import COMPILERS, VECTOR_WIDTHS, add_compiler, PROJECT, pinned_commits, REFERENCE_COMMIT, THREAD_COUNTS, sha, source_hashes
+from oracle import (BUILT_PROBES, COMPILERS, DEFAULT_JOBS, PROBES, PROJECT, REFERENCE_COMMIT,
+                    THREAD_COUNTS, VECTOR_WIDTHS, WORKERS, add_compiler, add_workers, build_group, job_count,
+                    pinned_commits, sha, source_hashes)
 
-DRIVERS = ("recips", "cell", "cell_wrappers", "sort", "quadrature", "ylmr2",
-           "rgen", "blas_vector", "upf", "smearing", "w90_utility", "d2mxc", "pz", "pbecor")
-DEFAULT_JOBS = 1
-
-
-def job_count(value):
-    if isinstance(value, str):
-        value = int(value)
-    if type(value) is not int or value < 1:
-        raise ValueError("jobs must be a positive integer")
-    return value
+DRIVERS = tuple(PROBES)
 
 
 def language(name):
@@ -110,9 +102,11 @@ def candidate_hashes():
     return source_hashes(paths)
 
 
-def verify(source, output, drivers, compiler, rust_tests, c_compiler=COMPILERS["c"], *, jobs=DEFAULT_JOBS):
+def verify(source, output, drivers, compiler, rust_tests, c_compiler=COMPILERS["c"], *,
+           jobs=DEFAULT_JOBS, workers_per_case=DEFAULT_JOBS, batch_build=False):
     started = monotonic()
     jobs = job_count(jobs)
+    workers_per_case = job_count(workers_per_case)
     drivers = tuple(dict.fromkeys(drivers))
     if not drivers or not set(drivers).issubset(DRIVERS):
         raise ValueError("select at least one registered comparison")
@@ -121,9 +115,12 @@ def verify(source, output, drivers, compiler, rust_tests, c_compiler=COMPILERS["
                **dict.fromkeys(THREAD_COUNTS, "1"))
     env.setdefault("CARGO_TARGET_DIR", str(output / "target"))
     env.pop("PYTHONPATH", None)
+    env.pop(BUILT_PROBES, None)
+    env.pop(WORKERS, None)
     env["PYTHONNOUSERSITE"] = "1"
     summary = {"reference_commit": REFERENCE_COMMIT, "candidate_sha256": candidate_hashes(),
-               "jobs": jobs, "comparison_seconds": 0.0,
+               "jobs": jobs, "workers_per_case": workers_per_case, "batch_build": batch_build,
+               "comparison_seconds": 0.0,
                "requested": list(drivers), "steps": {}, "passed": False}
     python = [sys.executable, "-IB"]
 
@@ -177,11 +174,29 @@ def verify(source, output, drivers, compiler, rust_tests, c_compiler=COMPILERS["
         if not record(name, step(name, command, report)):
             return False
 
+    if batch_build:
+        build_start = monotonic()
+        try:
+            binaries = build_group(drivers, env)
+            env[BUILT_PROBES] = json.dumps(binaries)
+            entry = {"passed": True, "exit": 0, "digests": {
+                profile: {name: digest for name, (_, digest) in artifacts.items()}
+                for profile, artifacts in binaries.items()}}
+        except (OSError, ValueError, RuntimeError, TypeError, KeyError) as error:
+            (output / "probes.log").write_text(str(error) + "\n", encoding="utf-8")
+            entry = {"passed": False, "exit": 1, "error": "Cargo probe build failed"}
+        entry["elapsed_seconds"] = monotonic() - build_start
+        if not record("probes", entry):
+            return False
+
     def compare(name):
         path = output / f"{name}.json"
         lang = language(name)
         command = [sys.executable, "-B", f"tools/validate_{name}.py", "--source", source,
                    f"--{lang}-compiler", c_compiler if lang == "c" else compiler, "--report", path]
+        command.extend(["--workers-per-case", str(workers_per_case)])
+        if batch_build:
+            command.append("--use-group")
         if name == "upf":
             command.extend(["--reader", "both"])
         return step(name, command, path)
@@ -203,8 +218,7 @@ def verify(source, output, drivers, compiler, rust_tests, c_compiler=COMPILERS["
     return summary["passed"]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def add_arguments(parser):
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="new directory outside both source trees")
     for lang in COMPILERS:
@@ -212,17 +226,31 @@ def main():
     parser.add_argument("--rust-tests", action="store_true", help="run all Rust tests before comparisons")
     parser.add_argument("--jobs", type=job_count, default=DEFAULT_JOBS, metavar="N",
                         help="run up to N independent comparison drivers at once (default %(default)s)")
+    add_workers(parser)
+    parser.add_argument("--batch-build", action="store_true",
+                        help="build all selected Rust probes together once per profile")
     parser.add_argument("--case", choices=DRIVERS, action="append", help="repeat to select drivers, default all")
-    args = parser.parse_args()
+
+
+def validate_paths(parser, args, *extra_roots):
     source = args.source.resolve()
     output = args.output.resolve()
-    if output.exists() or any(output.is_relative_to(root) for root in (PROJECT, source)):
+    if output.exists() or any(output.is_relative_to(root.resolve()) for root in (PROJECT, source, *extra_roots)):
         parser.error("choose an unused output directory outside both source trees")
     if not __debug__:
         parser.error("enable Python assertions")
+    return source, output
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_arguments(parser)
+    args = parser.parse_args()
+    source, output = validate_paths(parser, args)
     os.umask(0o077)
     return int(not verify(source, output, args.case or DRIVERS,
-                          args.fortran_compiler, args.rust_tests, args.c_compiler, jobs=args.jobs))
+                          args.fortran_compiler, args.rust_tests, args.c_compiler, jobs=args.jobs,
+                          workers_per_case=args.workers_per_case, batch_build=args.batch_build))
 
 
 if __name__ == "__main__":

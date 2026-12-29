@@ -237,7 +237,7 @@ def main():
                 bounds_policy='Nonaliasing slices; Rust rejects insufficient storage and default-integer32 index overflow before mutation; oracle cases stay within defined source arithmetic',
                 limits='Standalone serial CPU only; no QE executable/MPI/GPU integration or floating-point trap/flag compatibility',comparisons=[])
     harness.compare_batches(
-        args, source, compiler, env, report, name="blas-vector-probe",
+        args, source, compiler, env, report, name=harness.probe_name(__file__),
         sources=[f"external/lapack/BLAS/SRC/{name}.f" for name in ROUTINES], driver=DRIVER, flags=FLAGS,
         cases=cases, inputs=input_text, parse_output=parse_output, compare=compare,
     )

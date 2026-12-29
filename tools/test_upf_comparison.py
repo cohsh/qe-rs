@@ -1,13 +1,31 @@
 """Synthetic UPF dump and process records for the comparison driver."""
+from pathlib import Path
 from subprocess import CompletedProcess
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import validate_upf as upf
 
 
 class UpfComparison(unittest.TestCase):
     dump = b"0000000000000000\nupf.energy 7FF8000000000001\nNAN\nupf.r NAN\nupf.shape SKIP\n"
+
+    def test_only_the_unoptimized_reader_shares_objects_with_the_writer(self):
+        files = ["types.f90", "upf_dump.f90", "upf_reader_driver.f90"]
+        objects = ["types.o", "upf_dump.o"]
+        env = {"LC_ALL": "C"}
+        debug, release = Path("O0"), Path("O3")
+        low, high = ["-O0", "-fcheck=bounds"], ["-O3", "-fcheck=bounds"]
+        with (patch.object(upf, "run") as compile_units,
+              patch.object(upf.harness, "compile_program") as program):
+            upf.build_upf("fc", debug, files, env, low, "reader0", writer="writer")
+            upf.build_upf("fc", release, files, env, high, "reader3", writer="writer")
+        compile_units.assert_called_once_with(["fc", *low, "-c", *files[:-1]], cwd=debug, env=env)
+        self.assertEqual(program.call_args_list, [
+            call("fc", debug, [*objects, files[-1]], env, low, "reader0"),
+            call("fc", debug, [*objects, "writer_driver.f90"], env, low, "writer"),
+            call("fc", release, files, env, high, "reader3"),
+        ])
 
     def test_equal_words_and_text_keep_distinct_counts(self):
         self.assertEqual(upf.compare_dump(self.dump, self.dump), {

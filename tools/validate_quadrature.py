@@ -216,7 +216,7 @@ def main():
                 report["undefined_domains"].append({"case": c["name"], "fortran_optimization": optimization,
                                                     "exit_code": observed.returncode, "bounds_error_observed": observed.returncode != 0 and "bound" in observed.stderr.lower()})
         for profile in args.profiles:
-            executable = harness.build_rust(repo, profile, "quadrature-probe", env)
+            executable = harness.build_rust(repo, profile, harness.probe_name(__file__), env)
             actual = parse_output(run([executable], cwd=repo, env=env, input_text=input_text).stdout, cases)
             fatal_actual = run([executable], cwd=repo, env=env, input_text=encode(fatal)).stdout.splitlines()
             bounds_actual = run([executable], cwd=repo, env=env, input_text=encode(undefined)).stdout.splitlines()

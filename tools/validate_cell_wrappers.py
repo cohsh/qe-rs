@@ -11,6 +11,7 @@ recorded separately without treating them as successful reference outputs.
 """
 
 from collections import Counter
+from functools import partial
 import math
 from pathlib import Path
 import random
@@ -288,10 +289,14 @@ def main():
             generated[ibrav] = tuple(bits_float(word) for word in seed_output["record"]["bits"][6:15])
         cases = make_corpus(args.seed, args.random_cases, generated)
         record_cases(report, cases)
-        expected = {optimization: [execute(executable, item, temp, env) for item in cases] for optimization, (executable, _) in oracles.items()}
+
+        def evaluate(executable, cwd):
+            return harness.map_cases(partial(execute, executable, cwd=cwd, env=env), cases, env)
+
+        expected = {opt: evaluate(executable, temp) for opt, (executable, _) in oracles.items()}
         for profile in args.profiles:
-            executable = harness.build_rust(repo, profile, "cell-wrapper-probe", env)
-            actual = [execute(executable, item, repo, env) for item in cases]
+            executable = harness.build_rust(repo, profile, harness.probe_name(__file__), env)
+            actual = evaluate(executable, repo)
             harness.compare_profile(report, profile, oracles, cases, expected, actual, compare)
     return harness.finish(args, report)
 

@@ -77,7 +77,7 @@ python3 -IB tools/port_status.py --check
 
 For example, [PW startup](src/pw/init_run.rs) implements `pre_init` from `PW/src/init_run.f90`. The enclosing `init_run` procedure is still pending. The [PW module](src/pw/mod.rs) shows how the routines are exposed.
 
-For related files, [inspect a group of procedures](PORTING.md#plan-a-group-of-related-procedures) with `translation.py --batch`. Use [batch registration](VERIFY.md#updating-progress) for reviewed Rust routines. The [comparison runner](VERIFY.md#run-a-comparison-suite) accepts multiple cases and can run independent comparisons in parallel with `--jobs`. [Compare saved results](VERIFY.md#compare-saved-results) to check for changes without repeating calculations.
+For related files, [prepare signature drafts together](PORTING.md#plan-a-group-of-related-procedures) with `translation.py --batch --drafts`. Use [batch registration](VERIFY.md#updating-progress) for reviewed Rust routines. [Group builds and comparisons](VERIFY.md#build-and-run-related-probes) for the selected cases. [Compare saved results](VERIFY.md#compare-saved-results) when matching evidence is available, or [verify two revisions in one allocation](VERIFY.md#verify-two-revisions-in-one-allocation) when both need fresh results.
 
 ## Development guides
 

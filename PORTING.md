@@ -43,7 +43,7 @@ Assign each shared implementation to one owner. Work on independent callers and 
 
 1. Trace the paths to a common result. For example, Wannier90 computes reciprocal vectors and then passes them with the direct lattice to the metric calculation. Exercise the two routines in order with one reference driver.
 2. Use the [registration preview](VERIFY.md#updating-progress) for the reviewed Rust definitions. Resolve any ambiguous declarations before adding more mappings.
-3. Keep the candidate fixed. Run the affected drivers together, or the full suite for a shared implementation. Review each observable and the actual execution mode.
+3. Keep the candidate fixed. [Group the builds and comparisons](VERIFY.md#build-and-run-related-probes) for the affected drivers, or use the full suite for a shared implementation. Review each observable and the actual execution mode.
 4. [Compare saved reports](VERIFY.md#compare-saved-results) when diagnosing regressions. A change to the input corpus or required outputs needs its own comparison. Update the map only for the scope the evidence covers.
 
 ## Inspect one procedure

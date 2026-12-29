@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 import math
 import os
@@ -24,6 +25,50 @@ FORTRAN_FLAGS = ("-std=f2008", "-ffree-line-length-none", *FP_FLAGS)
 SECTION_FLAGS = ("-ffunction-sections", "-Wl,--gc-sections")
 RUST_OVERRIDES = ("RUSTFLAGS", "RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER")
 THREAD_COUNTS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+
+
+WORKERS = "QE_RS_WORKERS_PER_CASE"
+BUILT_PROBES = "QE_RS_BUILT_PROBES"
+DEFAULT_JOBS = 1
+
+# One registry for suite selection, grouped Cargo builds and standalone probes.
+PROBES = {
+    "recips": ("recips-probe",),
+    "cell": ("cell-probe",),
+    "cell_wrappers": ("cell-wrapper-probe",),
+    "sort": ("sort-probe",),
+    "quadrature": ("quadrature-probe",),
+    "ylmr2": ("ylmr2-probe",),
+    "rgen": ("rgen-probe",),
+    "blas_vector": ("blas-vector-probe",),
+    "upf": ("upf-probe", "upf-v1-probe"),
+    "smearing": ("smearing-probe",),
+    "w90_utility": ("w90-utility-probe",),
+    "d2mxc": ("d2mxc-probe",),
+    "pz": ("xc-corr-lda-probe",),
+    "pbecor": ("beef-pbecor-probe",),
+}
+
+
+def probe_name(validator, *, legacy=False):
+    return PROBES[Path(validator).stem.removeprefix("validate_")][int(legacy)]
+
+
+def job_count(value):
+    if isinstance(value, str):
+        value = int(value)
+    if type(value) is not int or value < 1:
+        raise ValueError("jobs must be a positive integer")
+    return value
+
+
+def map_cases(call, cases, env):
+    """Preserve input order and process isolation for independent invocations."""
+    workers = job_count(env.get(WORKERS, DEFAULT_JOBS))
+    if workers == 1:
+        return list(map(call, cases))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(call, cases))
 
 
 def run(command, cwd, input_text=None, env=None, *, check=True, text=True):
@@ -73,6 +118,11 @@ def add_compiler(parser, language):
     parser.add_argument(f"--{language}-compiler", default=COMPILERS[language])
 
 
+def add_workers(parser):
+    parser.add_argument("--workers-per-case", type=job_count, default=DEFAULT_JOBS, metavar="N",
+                        help="parallelism for independent builds and inputs in each driver (default %(default)s)")
+
+
 def comparison_parser(description, *, seed=None, random_cases=None, random_vectors=None,
                       required_report=False, language="fortran"):
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -80,6 +130,8 @@ def comparison_parser(description, *, seed=None, random_cases=None, random_vecto
     parser.add_argument("--report", type=Path, required=required_report)
     parser.add_argument("--profiles", choices=("both", "debug", "release"), default="both")
     add_compiler(parser, language)
+    add_workers(parser)
+    parser.add_argument("--use-group", action="store_true", help=argparse.SUPPRESS)
     parser.set_defaults(language=language)
     if seed is not None:
         parser.add_argument("--seed", type=lambda value: int(value, 0), default=seed)
@@ -87,6 +139,13 @@ def comparison_parser(description, *, seed=None, random_cases=None, random_vecto
         if default is not None:
             parser.add_argument(option, type=int, default=default)
     return parser
+
+
+def set_rust_environment(env):
+    for key in RUST_OVERRIDES:
+        env.pop(key, None)
+    # Cargo gives this variable precedence over RUSTFLAGS and config rustflags.
+    env.update(CARGO_ENCODED_RUSTFLAGS="", CARGO_NET_OFFLINE="true")
 
 
 def prepare(parser, *, serial=False, c_locale=False):
@@ -101,10 +160,13 @@ def prepare(parser, *, serial=False, c_locale=False):
     if not compiler:
         parser.error(f"Compiler is unavailable: {requested}")
     env = os.environ.copy()
-    for key in RUST_OVERRIDES:
-        env.pop(key, None)
-    # Cargo gives this variable precedence over RUSTFLAGS and config rustflags.
-    env.update(CARGO_ENCODED_RUSTFLAGS="", CARGO_NET_OFFLINE="true")
+    # Standalone invocations never inherit an earlier suite's build choices.
+    env[WORKERS] = str(args.workers_per_case)
+    if not args.use_group:
+        env.pop(BUILT_PROBES, None)
+    elif not env.get(BUILT_PROBES):
+        parser.error("missing grouped Cargo records")
+    set_rust_environment(env)
     if serial:
         env.update(dict.fromkeys(THREAD_COUNTS, "1"))
     if c_locale:
@@ -152,28 +214,75 @@ def stage_sources(source, temp, names, report, *, lapack=None):
     return files
 
 
-def compile_oracles(compiler, temp, files, env, flags=FORTRAN_FLAGS, *, prefix=""):
-    compiled = {}
-    for optimization in ("-O0", "-O3"):
-        executable = temp / f"oracle-{prefix}{optimization[1:]}"
+def compile_program(compiler, work, files, env, options, executable):
+    run([compiler, *options, *files, "-o", executable], cwd=work, env=env)
+
+
+def compile_oracles(compiler, temp, files, env, flags=FORTRAN_FLAGS, *, prefix="", build=compile_program):
+    """Isolate compiler module files, including for a second diagnostic build."""
+    sources = [p for p in temp.iterdir() if p.is_file()]
+
+    def compile_one(optimization):
+        label = prefix + optimization[1:]
+        work = temp / label
+        work.mkdir()
+        for path in sources:
+            shutil.copyfile(path, work / path.name)
+        executable = work / f"oracle-{label}"
         options = [optimization, *flags]
-        run([compiler, *options, *files, "-o", executable], cwd=temp, env=env)
-        compiled[optimization] = (executable, options)
-    return compiled
+        build(compiler, work, files, env, options, executable)
+        return optimization, (executable, options)
+
+    return dict(map_cases(compile_one, ("-O0", "-O3"), env))
 
 
-def build_rust(repo, profile, name, env):
+def cargo_binaries(repo, profile, names, env):
+    """Only accept the exact set of executable artifacts emitted by Cargo."""
     command = ["cargo", "build", "--offline", "--locked", "--features", "oracle-probe",
-               "--bin", name, "--message-format=json"]
+               "--message-format=json"]
+    for name in names:
+        command.extend(("--bin", name))
     if profile == "release":
         command.append("--release")
     result = run(command, cwd=repo, env=env)
-    artifacts = (json.loads(line) for line in result.stdout.splitlines())
-    paths = [item["executable"] for item in artifacts if item.get("reason") == "compiler-artifact"
-             and item.get("target", {}).get("name") == name and item.get("executable")]
-    if len(paths) != 1:
-        raise RuntimeError(f"Expected one Cargo executable for {name}, got {len(paths)}")
-    return Path(paths[0])
+    paths = {}
+    for line in result.stdout.splitlines():
+        item = json.loads(line)
+        if item.get("reason") == "compiler-artifact" and item.get("executable"):
+            name = item["target"]["name"]
+            if name in paths or name not in names or "bin" not in item["target"]["kind"]:
+                raise RuntimeError(f"Unexpected Cargo executable for {name}")
+            paths[name] = Path(item["executable"])
+    if paths.keys() != set(names):
+        raise RuntimeError(f"Missing Cargo binaries: {sorted(set(names) - paths.keys())}")
+    return paths
+
+
+def build_group(drivers, env):
+    """Build each selected probe once per profile in this verification run."""
+    names = [name for driver in drivers for name in PROBES[driver]]
+    build_env = env.copy()
+    set_rust_environment(build_env)
+    artifacts = {}
+    for profile in ("debug", "release"):
+        paths = cargo_binaries(PROJECT, profile, names, build_env)
+        artifacts[profile] = {name: (str(path), sha(path.read_bytes())) for name, path in paths.items()}
+    return artifacts
+
+
+def build_rust(repo, profile, name, env):
+    if BUILT_PROBES not in env:
+        return cargo_binaries(repo, profile, [name], env)[name]
+    try:
+        filename, digest = json.loads(env[BUILT_PROBES])[profile][name]
+        path = Path(filename)
+        target = (repo / env["CARGO_TARGET_DIR"]).resolve()
+    except (KeyError, TypeError, ValueError) as error:
+        raise RuntimeError(f"Invalid Cargo record for {profile} {name}") from error
+    if (not path.resolve().is_relative_to(target) or path.parent.name != profile
+            or path.stem != name or sha(path.read_bytes()) != digest):
+        raise RuntimeError(f"Changed Cargo artifact for {profile} {name}")
+    return path
 
 
 def parse_hex_records(output, cases, *, width):

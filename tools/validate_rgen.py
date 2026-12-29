@@ -178,7 +178,7 @@ def protocol(case):
 
 
 def execute(executable, case, cwd, env, oracle):
-    process = run([executable], cwd, protocol(case), env, check=False)
+    process = run([executable], cwd, case["input_line"], env, check=False)
     words = process.stdout.split()
     if words and words[0] == "ERR" and len(words) == 3:
         record = {"kind":"ERR","code":int(words[1]),"message":bytes.fromhex(words[2]).decode("ascii"),"bits":()}
@@ -192,6 +192,12 @@ def execute(executable, case, cwd, env, oracle):
         raise RuntimeError(f"{case['name']}: expected exit {expected_exit}, got {process.returncode}")
     record["exit_code"] = process.returncode
     return record
+
+
+def execute_cases(executable, cases, env, *, oracle):
+    # Each input has its own process, including calls that stop in the error shim.
+    cwd = executable.parent if oracle else repo
+    return harness.map_cases(lambda case: execute(executable, case, cwd, env, oracle), cases, env)
 
 
 def compare(cases, expected, actual):
@@ -231,7 +237,7 @@ def compare(cases, expected, actual):
         if issues:
             counts["failed_cases"]+=1
             if len(examples)<16:
-                examples.append({"case":case["name"],"op":case["op"],"input":protocol(case).strip(),"issues":issues[:16]})
+                examples.append({"case":case["name"],"op":case["op"],"input":case["input_line"].strip(),"issues":issues[:16]})
     for key in ("failed_cases","metadata_mismatches","length_mismatches","float_mismatches","differing_nan_bits","differing_nan_signs","differing_nan_payloads"):
         counts.setdefault(key,0)
     return {**counts,"max_finite_absolute_error":max_absolute_error,"max_finite_ulp_distance":max_ulp_distance,"failure_examples":examples}
@@ -259,6 +265,8 @@ def main():
             "Default -O0 and -O3 may lower original MATMUL differently. Their strict failures are retained; extra -ffrontend-optimize configurations are reported separately and do not change the original acceptance result.",
         ],
     }
+    # Keep the corpus digest independent of this reusable wire representation.
+    cases = [dict(case, input_line=protocol(case)) for case in cases]
     with tempfile.TemporaryDirectory(prefix="qe-rs-rgen-")as temporary:
         temp=Path(temporary)
         paths = ("Modules/kind.f90", "Modules/sort.f90", "Modules/rgen.f90", "external/lapack/BLAS/SRC/dnrm2.f")
@@ -274,9 +282,10 @@ def main():
                                                (*harness.FORTRAN_FLAGS, *extra), prefix=variant + "-")
             for opt, (executable, flags) in compiled.items():
                 label = f"{variant}-{opt[1:]}"
-                expected[label] = ([execute(executable, case, temp, env, True) for case in cases], flags)
-                assembly = temp / (label + ".s")
-                run([compiler, *flags, "-S", "rgen.f90", "-o", assembly], cwd=temp, env=env)
+                records = execute_cases(executable, cases, env, oracle=True)
+                expected[label] = (records, flags, harness.corpus_hash(records))
+                assembly = executable.parent / (label + ".s")
+                run([compiler, *flags, "-S", "rgen.f90", "-o", assembly], cwd=executable.parent, env=env)
                 report["fortran_matmul_lowering"][label] = {
                     "flags": flags, "runtime_matmul_references": [
                         line.strip() for line in assembly.read_text().splitlines() if "matmul_r8" in line
@@ -289,12 +298,12 @@ def main():
                 if"rust"in issue:issue["fortran_default_O3"]=issue.pop("rust")
         report["original_fortran_O0_vs_O3"]=self_check
         for profile in args.profiles:
-            executable = harness.build_rust(repo, profile, "rgen-probe", env)
-            actual = [execute(executable, case, repo, env, False) for case in cases]
+            executable = harness.build_rust(repo, profile, harness.probe_name(__file__), env)
+            actual = execute_cases(executable, cases, env, oracle=False)
             rust_digest = harness.corpus_hash(actual)
-            for label,(wanted,flags)in expected.items():
+            for label,(wanted,flags,reference_digest)in expected.items():
                 entry=compare(cases,wanted,actual)
-                entry.update(rust_output_sha256=rust_digest, fortran_output_sha256=harness.corpus_hash(wanted))
+                entry.update(rust_output_sha256=rust_digest, fortran_output_sha256=reference_digest)
                 entry.update({"rust_profile":profile,"fortran_flags":flags,"configuration":label})
                 report["explicit_frontend_comparisons"if label.startswith("frontend")else"comparisons"].append(entry)
     report["explicit_frontend_passed"] = all(

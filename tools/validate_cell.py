@@ -434,7 +434,7 @@ def main():
             values, fatal_exits = execute_cases(executable, cases, temp, env, oracle=True)
             expected[optimization] = (values, fatal_exits, flags)
         for profile in args.profiles:
-            executable = harness.build_rust(repo, profile, "cell-probe", env)
+            executable = harness.build_rust(repo, profile, harness.probe_name(__file__), env)
             actual, fatal_exits = execute_cases(executable, cases, repo, env, oracle=False)
             for optimization, (wanted, oracle_fatal_exits, flags) in expected.items():
                 entry = comparison(cases, wanted, actual)

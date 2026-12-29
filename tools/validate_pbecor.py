@@ -239,7 +239,7 @@ def main():
                   scope="Serial CPU, finite scalar arguments, initialized non-null cells and selected aliases",
                   acceptance={"active": "finite, absolute error <= tol * (1 + abs(reference))", "tol": TOL,
                               "zero": "exact bits", "inactive": "exact pre-call bits"}, comparisons=[])
-    harness.compare_batches(args, source, compiler, env, report, name="beef-pbecor-probe",
+    harness.compare_batches(args, source, compiler, env, report, name=harness.probe_name(__file__),
                             sources=("XClib/pbecor.c",), driver=DRIVER, flags=("-std=c11", *harness.FP_FLAGS),
                             language="c", cases=cases, inputs=inputs, parse_output=parse_output, compare=compare)
     return harness.finish(args, report, values="output_values")
