@@ -1,44 +1,32 @@
 //! Standalone validation protocol, never used by production calculations.
 
+#[path = "../../tools/probe_values.rs"]
+pub mod probe_values;
+use probe_values::read_record;
 use qe_rs::upf::splinelib::{
     SplineError, dosplineint_1D, dosplineint_2D, spline, splint, splint_deriv, splint_eq,
 };
-use std::io::{self, BufRead, Write};
+use std::io::Write;
 
-fn values(
-    lines: &mut impl Iterator<Item = io::Result<String>>,
-    n: usize,
-) -> Result<Vec<f64>, Box<dyn std::error::Error>> {
-    let line = lines.next().ok_or("missing value record")??;
-    let values: Result<Vec<_>, _> = line
-        .split_whitespace()
-        .map(|word| u64::from_str_radix(word, 16).map(f64::from_bits))
-        .collect();
-    let values = values?;
-    if values.len() != n {
-        return Err("incorrect value count".into());
-    }
-    Ok(values)
-}
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let stdin = io::stdin();
-    let mut lines = stdin.lock().lines();
-    let mut stdout = io::BufWriter::new(io::stdout().lock());
-    while let Some(header) = lines.next() {
-        let header = header?;
-        let words: Vec<_> = header.split_whitespace().collect();
-        if words.len() != 10 {
-            return Err("expected OP and nine dimensions".into());
-        }
+fn main() -> probe_values::ProbeResult {
+    probe_values::records(|header, lines, stdout| {
+        let words = probe_values::fields::<10>(header).ok_or("expected OP and nine dimensions")?;
         let sizes: Result<Vec<usize>, _> = words[1..].iter().map(|word| word.parse()).collect();
         let sizes = sizes?;
-        let scalars = values(&mut lines, 4)?;
-        let x = values(&mut lines, sizes[4])?;
-        let y = values(&mut lines, sizes[5])?;
-        let mut d2y = values(&mut lines, sizes[6])?;
-        let queries = values(&mut lines, sizes[7])?;
-        let mut output = values(&mut lines, sizes[8])?;
+        let mut values = |n| {
+            read_record(
+                lines,
+                n,
+                || "missing value record".into(),
+                || "incorrect value count".into(),
+            )
+        };
+        let scalars = values(4)?;
+        let x = values(sizes[4])?;
+        let y = values(sizes[5])?;
+        let mut d2y = values(sizes[6])?;
+        let queries = values(sizes[7])?;
+        let mut output = values(sizes[8])?;
         let result = match words[0] {
             "S" => {
                 spline(&x, &y, scalars[0], scalars[1], &mut d2y).map(|()| d2y[..y.len()].to_vec())
@@ -62,22 +50,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match result {
             Ok(values) => {
                 write!(stdout, "OK {}", values.len())?;
-                for value in values {
-                    write!(stdout, " {:016x}", value.to_bits())?;
-                }
-                writeln!(stdout)?;
+                probe_values::write_line(stdout, values)?;
             }
-            Err(SplineError::Upf(error)) => writeln!(
-                stdout,
-                "QE {} {} {}",
-                error.routine, error.code, error.message
-            )?,
+            Err(SplineError::Upf(error)) => probe_values::qe_error(stdout, error)?,
             Err(error @ SplineError::Bounds { .. }) => writeln!(stdout, "BOUNDS {error:?}")?,
             Err(error @ SplineError::UndefinedReferenceDomain { .. }) => {
                 writeln!(stdout, "DOMAIN {error:?}")?
             }
         }
-    }
-    stdout.flush()?;
-    Ok(())
+        Ok(())
+    })
 }

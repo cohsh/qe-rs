@@ -1,6 +1,10 @@
 //! Separate-process caller of the four complex-vector update translations.
 //! Raw-word transport and integer domain checks contain no expected FP results.
 
+pub mod blas_probe;
+pub mod probe_values;
+use blas_probe::{decimal, emit as emit_bank, require};
+use probe_values::invalid;
 use qe_rs::blas::complex_update::{ZAXPY, ZCOPY, ZDSCAL, ZSCAL};
 use qe_rs::fortran::Complex64;
 use std::cell::Cell;
@@ -10,11 +14,7 @@ const MAX_INPUT: u64 = 4 * 1024 * 1024;
 const MAX_CASES: usize = 1024;
 const MAX_STORAGE: usize = 1024;
 
-struct Bank {
-    offset: usize,
-    length: usize,
-    words: Vec<[u64; 2]>,
-}
+type Bank = blas_probe::Bank<[u64; 2]>;
 
 struct Case {
     id: usize,
@@ -27,36 +27,8 @@ struct Case {
     y: Bank,
 }
 
-fn invalid(message: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
-}
-
-fn require(condition: bool, message: &str) -> Result<(), io::Error> {
-    if condition {
-        Ok(())
-    } else {
-        Err(invalid(message))
-    }
-}
-
-fn decimal<T>(text: &str) -> Result<T, io::Error>
-where
-    T: std::str::FromStr + std::fmt::Display,
-{
-    let value: T = text.parse().map_err(|_| invalid("decimal integer"))?;
-    require(value.to_string() == text, "canonical decimal integer")?;
-    Ok(value)
-}
-
-fn word(text: &str) -> Result<u64, io::Error> {
-    require(
-        text.len() == 16
-            && text
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b)),
-        "uppercase16HEX word",
-    )?;
-    u64::from_str_radix(text, 16).map_err(|_| invalid("raw word"))
+fn word(text: &str) -> io::Result<u64> {
+    blas_probe::parse_word(text, "uppercase16HEX word")
 }
 
 fn bank(line: &str, tag: &str, offset: &str, length: &str, count: &str) -> Result<Bank, io::Error> {
@@ -68,15 +40,7 @@ fn bank(line: &str, tag: &str, offset: &str, length: &str, count: &str) -> Resul
         offset < count && offset.checked_add(length).is_some_and(|end| end <= count),
         "argument within guarded bank",
     )?;
-    let fields: Vec<_> = line.split(' ').collect();
-    require(
-        fields.len() == 1 + 2 * count && fields[0] == tag,
-        "complete word bank",
-    )?;
-    let mut words = Vec::with_capacity(count);
-    for pair in fields[1..].chunks_exact(2) {
-        words.push([word(pair[0])?, word(pair[1])?]);
-    }
+    let words = blas_probe::pairs(line, tag, count, "complete word bank", word)?;
     Ok(Bank {
         offset,
         length,
@@ -199,22 +163,8 @@ fn parse(raw: &[u8]) -> Result<Vec<Case>, io::Error> {
 fn storage(bank: &Bank) -> Vec<Cell<Complex64>> {
     bank.words
         .iter()
-        .map(|w| {
-            Cell::new(Complex64 {
-                re: f64::from_bits(w[0]),
-                im: f64::from_bits(w[1]),
-            })
-        })
+        .map(|w| Cell::new(blas_probe::complex(w)))
         .collect()
-}
-
-fn emit_bank(output: &mut impl Write, tag: &str, bank: &[Cell<Complex64>]) -> io::Result<()> {
-    write!(output, "{tag}")?;
-    for cell in bank {
-        let z = cell.get();
-        write!(output, " {:016X} {:016X}", z.re.to_bits(), z.im.to_bits())?;
-    }
-    writeln!(output)
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -303,8 +253,5 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
-    if let Err(error) = run() {
-        eprintln!("HARNESS_ERROR {error}");
-        std::process::exit(2);
-    }
+    blas_probe::finish(run());
 }

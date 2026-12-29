@@ -1,4 +1,6 @@
 //! Separate-process public-interface oracle protocol for the unchanged GTH module.
+pub mod probe_values;
+use probe_values::{pair, parse_values, parse_word};
 use qe_rs::fortran::{FArray, FChar};
 use qe_rs::upf::m_gth::{GthError, GthState};
 use qe_rs::upf::pseudo_types::pseudo_upf;
@@ -219,8 +221,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let op: i32 = w[0].parse()?;
         seq += 1;
         let result: Result<(), GthError> = if op == 1 {
-            let np: i32 = w[1].parse()?;
-            let file: i32 = w[2].parse()?;
+            let (np, file) = pair::<i32>(w[1], w[2])?;
             let path = format!("p{file}.gth");
             let bytes = std::fs::read(path).ok();
             let mut p = pseudo_upf::default();
@@ -250,22 +251,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 );
             }
             let itype: i32 = w[1].parse()?;
-            let ibeta: i32 = w[2].parse()?;
-            let n: i32 = w[3].parse()?;
-            let actual: usize = w[4].parse()?;
-            let output: usize = w[5].parse()?;
-            let f = |s: &str| -> Result<f64, std::num::ParseIntError> {
-                Ok(f64::from_bits(u64::from_str_radix(s, 16)?))
-            };
-            let omega = f(w[6])?;
-            let tpiba = f(w[7])?;
-            let zion = f(w[8])?;
+            let (ibeta, n, actual, output) = probe_values::controls_and_sizes(&w[2..6])?;
+            let omega = parse_word(w[6])?;
+            let tpiba = parse_word(w[7])?;
+            let zion = parse_word(w[8])?;
             let data = lines.next().ok_or("missing input HEX")??;
-            let q: Vec<f64> = data
-                .split_whitespace()
-                .filter(|s| *s != "-")
-                .map(f)
-                .collect::<Result<_, _>>()?;
+            let q = parse_values(data.split_whitespace().filter(|s| *s != "-"))?;
             if q.len() != actual {
                 return Err("input extent mismatch".into());
             }

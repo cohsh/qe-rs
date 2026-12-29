@@ -6,109 +6,19 @@
 //! Domains derive from unchanged Reference BLAS 3.7.0 sources at QE7.6's
 //! LAPACK 12d825396fcef1e0a1b27be9f119f9e554621e55; see licenses/lapack-LICENSE.
 
+pub mod blas_probe;
+pub mod probe_values;
+use blas_probe::{
+    Footprint, RealCase as Case, argument, argument_mut, one_word as one, real_storage as storage,
+    require, zero_word as zero,
+};
+use probe_values::invalid;
 use qe_rs::blas::{DSBMV, DSPMV, DSPR, DSPR2, DSYR, DSYR2};
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 
-const MAX_INPUT: u64 = 4 * 1024 * 1024;
-const MAX_CASES: usize = 4096;
 // Fixed source-only corpus identity; native/numerical validation is separate.
 const EXPECTED_CASES: usize = 3690;
-const MAX_STORAGE: usize = 128;
-const MAX_LINE: usize = 8192;
 
-struct Bank {
-    offset: usize,
-    length: usize,
-    words: Vec<u64>,
-}
-struct Case {
-    id: usize,
-    routine: String,
-    // M,N,K,INCX,INCY,LDA,LDB,LDC,TA,TB; ABC OFF,LEN,COUNT.
-    controls: [i32; 19],
-    coefficients: [u64; 2],
-    banks: [Bank; 3],
-}
-struct Footprint {
-    input: [[bool; MAX_STORAGE]; 3],
-    written: [[bool; MAX_STORAGE]; 3],
-}
-impl Footprint {
-    fn new() -> Self {
-        Self {
-            input: [[false; MAX_STORAGE]; 3],
-            written: [[false; MAX_STORAGE]; 3],
-        }
-    }
-}
-
-fn invalid(message: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
-}
-
-fn require(condition: bool, message: &str) -> io::Result<()> {
-    if condition {
-        Ok(())
-    } else {
-        Err(invalid(message))
-    }
-}
-
-fn decimal<T>(text: &str) -> io::Result<T>
-where
-    T: std::str::FromStr + std::fmt::Display,
-{
-    let value: T = text.parse().map_err(|_| invalid("decimal integer"))?;
-    require(value.to_string() == text, "canonical decimal integer")?;
-    Ok(value)
-}
-
-fn word(text: &str) -> io::Result<u64> {
-    require(
-        text.len() == 16
-            && text
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b)),
-        "uppercase16HEX raw word",
-    )?;
-    u64::from_str_radix(text, 16).map_err(|_| invalid("raw word"))
-}
-
-fn bank(line: &str, tag: &str, controls: &[i32]) -> io::Result<Bank> {
-    let [offset, length, count] = controls else {
-        return Err(invalid("three bank controls"));
-    };
-    require(
-        *offset == 2
-            && *length >= 0
-            && *count >= 4
-            && usize::try_from(*count).is_ok_and(|n| n <= MAX_STORAGE)
-            && i64::from(*offset) + i64::from(*length) + 2 == i64::from(*count),
-        "guarded bounded bank",
-    )?;
-    let count = usize::try_from(*count).map_err(|_| invalid("bank count"))?;
-    let fields: Vec<_> = line.split(' ').collect();
-    require(
-        fields.len() == count + 1 && fields[0] == tag,
-        "flat raw bank",
-    )?;
-    let words = fields[1..]
-        .iter()
-        .map(|s| word(s))
-        .collect::<io::Result<Vec<_>>>()?;
-    Ok(Bank {
-        offset: usize::try_from(*offset).map_err(|_| invalid("bank offset"))?,
-        length: usize::try_from(*length).map_err(|_| invalid("bank length"))?,
-        words,
-    })
-}
-
-fn zero(value: u64) -> bool {
-    value & 0x7fff_ffff_ffff_ffff == 0
-}
-fn one(value: u64) -> bool {
-    value == 0x3ff0_0000_0000_0000
-}
 fn source_i32(value: i64) -> io::Result<i64> {
     require(
         i32::try_from(value).is_ok(),
@@ -459,139 +369,13 @@ fn domain(case: &Case) -> io::Result<Footprint> {
     Ok(fp)
 }
 
-fn parse(raw: &[u8]) -> io::Result<Vec<(Case, Footprint)>> {
-    require(
-        !raw.is_empty() && raw.len() as u64 <= MAX_INPUT && raw.ends_with(b"\n"),
-        "complete bounded LF input",
-    )?;
-    require(
-        raw.iter().all(|b| *b == b'\n' || (b' '..=b'~').contains(b)),
-        "ASCII input",
-    )?;
-    let text = std::str::from_utf8(raw).map_err(|_| invalid("ASCII input"))?;
-    let lines: Vec<_> = text[..text.len() - 1].split('\n').collect();
-    require(
-        lines.iter().all(|s| {
-            !s.is_empty()
-                && s.len() < MAX_LINE
-                && !s.starts_with(' ')
-                && !s.ends_with(' ')
-                && !s.contains("  ")
-        }),
-        "canonical bounded input lines",
-    )?;
-    let h: Vec<_> = lines[0].split(' ').collect();
-    require(
-        h.len() == 2 && h[0] == "REAL_SYMMETRIC_UPDATE_STORAGE_INPUT_V1",
-        "input header",
-    )?;
-    let count = decimal::<usize>(h[1])?;
-    require(
-        count > 0 && count <= MAX_CASES,
-        "bounded prospective case count",
-    )?;
-    require(
-        lines.len() == 2 + 6 * count && lines[lines.len() - 1] == format!("END_INPUT {count}"),
-        "complete input and strict EOF",
-    )?;
-    require(count == EXPECTED_CASES, "fixed final case count")?;
-    let mut out = Vec::with_capacity(count);
-    for id in 0..count {
-        let at = 1 + 6 * id;
-        let h: Vec<_> = lines[at].split(' ').collect();
-        require(
-            h.len() == 22 && h[0] == "CASE" && decimal::<usize>(h[1])? == id,
-            "CASE22 identity",
-        )?;
-        let mut controls = [0_i32; 19];
-        for (v, s) in controls.iter_mut().zip(&h[3..]) {
-            *v = decimal(s)?;
-        }
-        require(
-            (0..=255).contains(&controls[8]) && (0..=255).contains(&controls[9]),
-            "both wire character bytes",
-        )?;
-        let co: Vec<_> = lines[at + 1].split(' ').collect();
-        require(
-            co.len() == 3 && co[0] == "COEFFICIENTS",
-            "two raw real coefficients",
-        )?;
-        let case = Case {
-            id,
-            routine: h[2].to_owned(),
-            controls,
-            coefficients: [word(co[1])?, word(co[2])?],
-            banks: [
-                bank(lines[at + 2], "AWORDS", &controls[10..13])?,
-                bank(lines[at + 3], "BWORDS", &controls[13..16])?,
-                bank(lines[at + 4], "CWORDS", &controls[16..19])?,
-            ],
-        };
-        let fp = domain(&case)?;
-        require(
-            lines[at + 5] == format!("END_CASE {id}"),
-            "END_CASE identity",
-        )?;
-        out.push((case, fp));
-    }
-    Ok(out)
-}
-
-fn storage(bank: &Bank, input: &[bool; MAX_STORAGE], written: &[bool; MAX_STORAGE]) -> Vec<f64> {
-    if !(0..bank.words.len()).any(|i| input[i] || written[i]) {
-        return Vec::new();
-    }
-    bank.words.iter().copied().map(f64::from_bits).collect()
-}
-fn argument<'a>(values: &'a [f64], bank: &Bank) -> &'a [f64] {
-    if values.is_empty() {
-        values
-    } else {
-        &values[bank.offset..bank.offset + bank.length]
-    }
-}
-fn argument_mut<'a>(values: &'a mut [f64], bank: &Bank) -> &'a mut [f64] {
-    if values.is_empty() {
-        values
-    } else {
-        &mut values[bank.offset..bank.offset + bank.length]
-    }
-}
-fn emit_bank(output: &mut impl Write, tag: &str, bank: &Bank, typed: &[f64]) -> io::Result<()> {
-    write!(output, "{tag}")?;
-    for (i, raw) in bank.words.iter().enumerate() {
-        let raw = if typed.is_empty() {
-            *raw
-        } else {
-            typed[i].to_bits()
-        };
-        write!(output, " {raw:016X}")?;
-    }
-    writeln!(output)
-}
-
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    require(
-        cfg!(all(
-            target_os = "linux",
-            target_env = "gnu",
-            target_arch = "x86_64"
-        )) && std::env::args_os().len() == 1,
-        "Linux GNU x86_64 stdin-only",
+    let cases = blas_probe::read_real(
+        "REAL_SYMMETRIC_UPDATE_STORAGE",
+        EXPECTED_CASES,
+        true,
+        domain,
     )?;
-    require(
-        std::mem::size_of::<i32>() == 4
-            && std::mem::size_of::<f32>() == 4
-            && std::mem::size_of::<f64>() == 8
-            && std::mem::size_of::<i64>() == 8,
-        "INTEGER32/defaultREAL32/REAL64/INTEGER64",
-    )?;
-    let mut raw = Vec::new();
-    io::stdin()
-        .lock()
-        .take(MAX_INPUT + 1)
-        .read_to_end(&mut raw)?;
-    let cases = parse(&raw)?;
     let mut err = io::stderr().lock();
     writeln!(
         err,
@@ -683,30 +467,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             )?,
             _ => return Err(invalid("unreachable routine").into()),
         }
-        write!(out, "CASE {} {}", case.id, case.routine)?;
-        for v in case.controls {
-            write!(out, " {v}")?;
-        }
-        writeln!(out)?;
-        writeln!(out, "RESULT VOID")?;
-        writeln!(
-            out,
-            "COEFFICIENTS {:016X} {:016X}",
-            alpha.to_bits(),
-            beta.map_or(case.coefficients[1], f64::to_bits)
-        )?;
-        emit_bank(&mut out, "AWORDS", &case.banks[0], &a)?;
-        emit_bank(&mut out, "BWORDS", &case.banks[1], &b)?;
-        emit_bank(&mut out, "CWORDS", &case.banks[2], &c)?;
-        writeln!(out, "END_CASE {}", case.id)?;
+        blas_probe::emit_symmetric(&mut out, &case, alpha, beta, [&a, &b, &c])?;
     }
     writeln!(out, "END_RESULTS {count}")?;
     out.flush()?;
     Ok(())
 }
 fn main() {
-    if let Err(error) = run() {
-        eprintln!("HARNESS_ERROR {error}");
-        std::process::exit(2);
-    }
+    blas_probe::finish(run());
 }

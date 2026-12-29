@@ -1,58 +1,41 @@
 //! Independent-process quadrature interface; never a production calculation path.
 
+pub mod probe_values;
+use probe_values::{fields, invalid, read_record};
 use qe_rs::upf::quadrature::{QuadratureError, herman_skillman_int, simpson, simpson_cp90};
-use std::io::{self, BufRead, Write};
+use std::io::Write;
 
-fn parse_values(line: &str, n: usize) -> Result<Vec<f64>, Box<dyn std::error::Error>> {
-    let values: Result<Vec<_>, _> = line
-        .split_whitespace()
-        .map(|word| u64::from_str_radix(word, 16).map(f64::from_bits))
-        .collect();
-    let values = values?;
-    if values.len() != n {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "incorrect vector length").into());
-    }
-    Ok(values)
-}
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let stdin = io::stdin();
-    let mut lines = stdin.lock().lines();
-    let mut output = io::BufWriter::new(io::stdout().lock());
-    while let Some(header) = lines.next() {
-        let header = header?;
-        let words: Vec<_> = header.split_whitespace().collect();
-        if words.len() != 3 {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "expected OP MESH N").into());
-        }
-        let mesh: i32 = words[1].parse()?;
-        let n: usize = words[2].parse()?;
-        let mut func = parse_values(&lines.next().ok_or("missing func")??, n)?;
-        let rab = parse_values(&lines.next().ok_or("missing rab")??, n)?;
-        let result = match words[0] {
+fn main() -> probe_values::ProbeResult {
+    probe_values::records(|header, lines, output| {
+        let [op, mesh, n] = fields(header).ok_or_else(|| invalid("expected OP MESH N"))?;
+        let mesh: i32 = mesh.parse()?;
+        let n: usize = n.parse()?;
+        let mut read_vector = |missing: &'static str| {
+            read_record(
+                lines,
+                n,
+                || missing.into(),
+                || invalid("incorrect vector length").into(),
+            )
+        };
+        let mut func = read_vector("missing func")?;
+        let rab = read_vector("missing rab")?;
+        let result = match op {
             "S" => simpson(mesh, &func, &rab),
             "C" => simpson_cp90(mesh, &func, &rab),
             "H" => herman_skillman_int(mesh, &mut func, &rab),
             _ => {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "unknown operation").into());
+                return Err(invalid("unknown operation").into());
             }
         };
         match result {
             Ok(asum) => {
                 write!(output, "OK {:016x} {n}", asum.to_bits())?;
-                for value in func {
-                    write!(output, " {:016x}", value.to_bits())?;
-                }
-                writeln!(output)?;
+                probe_values::write_line(output, func)?;
             }
-            Err(QuadratureError::Qe(error)) => writeln!(
-                output,
-                "QE {} {} {}",
-                error.routine, error.code, error.message
-            )?,
+            Err(QuadratureError::Qe(error)) => probe_values::qe_error(output, error)?,
             Err(error) => writeln!(output, "BOUNDS {error:?}")?,
         }
-    }
-    output.flush()?;
-    Ok(())
+        Ok(())
+    })
 }

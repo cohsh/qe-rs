@@ -2,51 +2,33 @@
 //! Each case has a mode/n/l/q_bits/length header followed by r, jl and output
 //! bit-word lines. Modes 0/1/2 select sph_bes/sph_dbes/semifact.
 
+pub mod probe_values;
+use probe_values::{fields, invalid, parse_word, read_record};
 use qe_rs::upf::spherical_bessel::{BesselError, semifact, sph_bes, sph_dbes};
-use std::io::{self, BufRead, Write};
+use std::io::Write;
 
-fn invalid(message: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
-}
-
-fn read_values(
-    lines: &mut impl Iterator<Item = Result<String, io::Error>>,
-    count: usize,
-) -> Result<Vec<f64>, Box<dyn std::error::Error>> {
-    let line = lines
-        .next()
-        .ok_or_else(|| invalid("missing array record"))??;
-    let result: Vec<_> = line
-        .split_whitespace()
-        .map(|word| u64::from_str_radix(word, 16).map(f64::from_bits))
-        .collect::<Result<_, _>>()?;
-    if result.len() != count {
-        return Err(invalid("array count mismatch").into());
-    }
-    Ok(result)
-}
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let stdin = io::stdin();
-    let mut lines = stdin.lock().lines();
-    let mut stdout = io::BufWriter::new(io::stdout().lock());
-    while let Some(header) = lines.next() {
-        let header = header?;
-        let words: Vec<_> = header.split_whitespace().collect();
-        if words.len() != 5 {
-            return Err(invalid("expected mode n l q_bits length").into());
-        }
+fn main() -> probe_values::ProbeResult {
+    probe_values::records(|header, lines, stdout| {
+        let words =
+            fields::<5>(header).ok_or_else(|| invalid("expected mode n l q_bits length"))?;
         let mode: u8 = words[0].parse()?;
-        let n: i32 = words[1].parse()?;
-        let l: i32 = words[2].parse()?;
-        let q = f64::from_bits(u64::from_str_radix(words[3], 16)?);
+        let (n, l) = probe_values::pair::<i32>(words[1], words[2])?;
+        let q = parse_word(words[3])?;
         let count: usize = words[4].parse()?;
-        let r = read_values(&mut lines, count)?;
-        let jl = read_values(&mut lines, count)?;
-        let mut out = read_values(&mut lines, count)?;
+        let mut read_array = || {
+            read_record(
+                lines,
+                count,
+                || invalid("missing array record").into(),
+                || invalid("array count mismatch").into(),
+            )
+        };
+        let r = read_array()?;
+        let jl = read_array()?;
+        let mut out = read_array()?;
         if mode == 2 {
             writeln!(stdout, "integer {}", semifact(n))?;
-            continue;
+            return Ok(());
         }
         let result = match mode {
             0 => sph_bes(n, &r, q, l, &mut out),
@@ -57,41 +39,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(()) => write!(stdout, "ok")?,
             Err(BesselError::Stop(reason)) => {
                 writeln!(stdout, "stop|{reason:?}")?;
-                continue;
+                return Ok(());
             }
-            Err(BesselError::Upf(error)) => {
-                writeln!(
-                    stdout,
-                    "fatal|{}|{}|{}",
-                    error.code, error.routine, error.message
-                )?;
-                continue;
-            }
+            Err(BesselError::Upf(error)) => return probe_values::fatal(stdout, error),
             Err(BesselError::Bounds { .. }) => {
                 writeln!(stdout, "bounds")?;
-                continue;
+                return Ok(());
             }
         }
-        for value in out {
-            write!(stdout, " {:016x}", value.to_bits())?;
-        }
+        probe_values::write_values(stdout, out)?;
         write!(stdout, " |")?;
         for radius in r.iter().take(usize::try_from(n).unwrap_or(0)) {
             let x = q * radius;
-            for value in [
-                x.sin(),
-                x.cos(),
-                x.powi(2),
-                x.powi(3),
-                x.powi(4),
-                x.powi(5),
-                x.powi(6),
-            ] {
-                write!(stdout, " {:016x}", value.to_bits())?;
-            }
+            probe_values::write_values(
+                stdout,
+                [
+                    x.sin(),
+                    x.cos(),
+                    x.powi(2),
+                    x.powi(3),
+                    x.powi(4),
+                    x.powi(5),
+                    x.powi(6),
+                ],
+            )?;
         }
         writeln!(stdout)?;
-    }
-    stdout.flush()?;
-    Ok(())
+        Ok(())
+    })
 }

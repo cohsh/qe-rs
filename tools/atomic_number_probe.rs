@@ -1,17 +1,12 @@
 //! Separate-process exact-byte protocol, including original PRINT messages.
+pub mod probe_values;
 use qe_rs::upf::atomic_number::{atom_name, atomic_number};
-use std::io::{self, BufRead, Write};
+use std::io::Write;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let input = io::stdin();
-    let mut lines = input.lock().lines();
-    let mut output = io::BufWriter::new(io::stdout().lock());
-    while let Some(header) = lines.next() {
-        let header = header?;
-        let words: Vec<_> = header.split_whitespace().collect();
-        if words.len() != 3 {
-            return Err("expected op byte-length atomic-number".into());
-        }
+fn main() -> probe_values::ProbeResult {
+    probe_values::records(|header, lines, output| {
+        let words =
+            probe_values::fields::<3>(header).ok_or("expected op byte-length atomic-number")?;
         let op: i32 = words[0].parse()?;
         let len: usize = words[1].parse()?;
         let z: i32 = words[2].parse()?;
@@ -45,6 +40,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             return Err("unknown operation".into());
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }

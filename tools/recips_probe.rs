@@ -1,37 +1,21 @@
 //! Separate-process validation interface. Never used by production calculations.
 
+pub mod probe_values;
+use probe_values::{fields, invalid, parse_values};
 use qe_rs::lattice::recips;
-use std::io::{self, BufRead, Write};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let stdin = io::stdin();
-    let mut stdout = io::BufWriter::new(io::stdout().lock());
-    for (line_number, line) in stdin.lock().lines().enumerate() {
-        let line = line?;
-        let words: Vec<_> = line.split_whitespace().collect();
-        if words.len() != 9 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!(
-                    "line {}: expected nine hexadecimal f64 words",
-                    line_number + 1
-                ),
-            )
-            .into());
-        }
-        let mut a = [0.0; 9];
-        for (value, word) in a.iter_mut().zip(words) {
-            *value = f64::from_bits(u64::from_str_radix(word, 16)?);
-        }
-        let b = recips([a[0], a[1], a[2]], [a[3], a[4], a[5]], [a[6], a[7], a[8]]);
-        for (index, value) in b.into_iter().flatten().enumerate() {
-            if index != 0 {
-                write!(stdout, " ")?;
-            }
-            write!(stdout, "{:016x}", value.to_bits())?;
-        }
-        writeln!(stdout)?;
-    }
-    stdout.flush()?;
-    Ok(())
+fn main() -> probe_values::ProbeResult {
+    let mut line_number = 0usize;
+    probe_values::records(|line, _, stdout| {
+        line_number += 1;
+        let words = fields::<9>(line).ok_or_else(|| {
+            invalid(&format!(
+                "line {line_number}: expected nine hexadecimal f64 words"
+            ))
+        })?;
+        let [a1, a2, a3] = probe_values::vectors(&parse_values(words)?, 0);
+        let b = recips(a1, a2, a3);
+        probe_values::word_record(stdout, b.into_iter().flatten())?;
+        Ok(())
+    })
 }

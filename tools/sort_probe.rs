@@ -4,28 +4,28 @@
 //! value words, and decimal indices. Modes 0/1/2 select eps/real/integer sort.
 //! Real words are 16 hexadecimal digits; integer values are signed decimal.
 
-use qe_rs::sort::{hpsort, hpsort_eps, ihpsort};
-use std::io::{self, BufRead, Write};
+pub mod probe_values;
+use probe_values::{fields, invalid, parse_values, parse_word};
+use qe_rs::sort::{SortBoundsError, hpsort, hpsort_eps, ihpsort};
+use std::io::Write;
 
-fn invalid(message: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
+fn bounds(stdout: &mut impl Write, error: SortBoundsError) -> probe_values::ProbeResult {
+    writeln!(
+        stdout,
+        "bounds {} {}",
+        error.required_values, error.required_indices
+    )?;
+    Ok(())
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let stdin = io::stdin();
-    let mut lines = stdin.lock().lines();
-    let mut stdout = io::BufWriter::new(io::stdout().lock());
-    while let Some(header) = lines.next() {
-        let header = header?;
-        let words: Vec<_> = header.split_whitespace().collect();
-        if words.len() != 5 {
-            return Err(invalid("expected mode, n, values_len, indices_len, eps_bits").into());
-        }
+fn main() -> probe_values::ProbeResult {
+    probe_values::records(|header, lines, stdout| {
+        let words = fields::<5>(header)
+            .ok_or_else(|| invalid("expected mode, n, values_len, indices_len, eps_bits"))?;
         let mode: u8 = words[0].parse()?;
         let n: i32 = words[1].parse()?;
-        let nv: usize = words[2].parse()?;
-        let ni: usize = words[3].parse()?;
-        let eps = f64::from_bits(u64::from_str_radix(words[4], 16)?);
+        let (nv, ni) = probe_values::pair::<usize>(words[2], words[3])?;
+        let eps = parse_word(words[4])?;
         let values = lines
             .next()
             .ok_or_else(|| invalid("missing value record"))??;
@@ -52,20 +52,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         write!(stdout, " {value}")?;
                     }
                 }
-                Err(error) => {
-                    writeln!(
-                        stdout,
-                        "bounds {} {}",
-                        error.required_values, error.required_indices
-                    )?;
-                    continue;
-                }
+                Err(error) => return bounds(stdout, error),
             }
         } else if mode <= 1 {
-            let mut values: Vec<f64> = values
-                .into_iter()
-                .map(|word| u64::from_str_radix(word, 16).map(f64::from_bits))
-                .collect::<Result<_, _>>()?;
+            let mut values = parse_values(values)?;
             let result = if mode == 0 {
                 hpsort_eps(n, &mut values, &mut indices, eps)
             } else {
@@ -74,18 +64,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             match result {
                 Ok(()) => {
                     write!(stdout, "ok")?;
-                    for value in values {
-                        write!(stdout, " {:016x}", value.to_bits())?;
-                    }
+                    probe_values::write_values(stdout, values)?;
                 }
-                Err(error) => {
-                    writeln!(
-                        stdout,
-                        "bounds {} {}",
-                        error.required_values, error.required_indices
-                    )?;
-                    continue;
-                }
+                Err(error) => return bounds(stdout, error),
             }
         } else {
             return Err(invalid("mode must be 0, 1, or 2").into());
@@ -94,7 +75,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             write!(stdout, " {index}")?;
         }
         writeln!(stdout)?;
-    }
-    stdout.flush()?;
-    Ok(())
+        Ok(())
+    })
 }
