@@ -1,0 +1,4 @@
+interface:
+  display_name: "Update QE porting status"
+  short_description: "Refresh the source mappings and the progress chart"
+  default_prompt: "Use $qe-rs-progress to update the supported mappings from the available evidence and check the generated status."

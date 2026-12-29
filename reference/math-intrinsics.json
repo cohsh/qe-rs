@@ -1,0 +1,22 @@
+{
+  "changes": [
+    "The erfc implementation uses compensated arithmetic on [0.84375, 1.25) to reduce rounding error while preserving the piecewise coefficients.",
+    "Safe f64 bit operations replace high/low word helpers.",
+    "Constants written from source IEEE bit patterns.",
+    "Standard Rust f64::exp is the elementary exponential, rather than libm crate exp.",
+    "No external crate, unsafe block, explicit FFI, or reference subprocess.",
+    "Private bounded-interval two_sum, Dekker two_product and compensated Horner/quotient helpers preserve the original coefficient rational with reduced rounding; no FMA, external library or input-specific case is used."
+  ],
+  "commit": "8f7436d260f000f054042545bb6e4c0d99fe35b2",
+  "license_copy": "licenses/libm-LICENSE.txt",
+  "license_sha256": "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7",
+  "license_source_path": "LICENSE.txt",
+  "purpose": "Implement the Fortran ERF and ERFC intrinsics used by QE calculations without FFI calls or external crates. Not a translated QE source file.",
+  "rust_paths": [
+    "src/math.rs"
+  ],
+  "schema": 1,
+  "source_path": "libm/src/math/erf.rs",
+  "source_sha256": "904a4add331e07017aa1414ced783b1ad6dcadd4cc5fee7af873ee0fc4e8fd02",
+  "upstream_repository": "https://github.com/rust-lang/libm"
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Port a QE routine"
+  short_description: "Preserve QE semantics in a Rust translation"
+  default_prompt: "Use $qe-rs-port to translate the selected original routine and integrate it with its existing Rust callers."

@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""Check original declaration spelling in the finite implemented source subset.
+
+This is a lexical gate for procedures, modules, original derived types and
+constant-only modules. Argument/local mappings are retained as review candidates:
+OUT results, grouped storage and Rust safety helpers require semantic review.
+No compilation or scientific calculation is performed.
+"""
+
+import argparse
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_REFERENCE = ROOT.parent / "q-e-7.6"
+LEXER = ROOT / "tools/name_lexer.py"
+LEXER_SHA = "dbf1c5aae283aa5731f93fadbd36d64302e025441fa253529ac1a82ac74b39ff"
+BEEF_GENERATED_HELPER = ROOT / "tools/beef_generated_names.py"
+BEEF_GENERATED_HELPER_SHA = "1ed51b11f92b38622919c06757d0d5457db2801c49bf185a939d5c45f1cccb5a"
+BEEF_GENERATED_SOURCE = "XClib/beefleg.h"
+BEEF_RNG_MACROS = {"unirandinc0": 632, "unirandex0": 635, "normrand": 638}
+BEEF_HEADER_SHA = "bf58033b3e2cb352e56099466227feebad596e21af6684fccb1e79177b4a3548"
+BEEF_INTERFACE_HELPER = ROOT / "tools/beef_interface_names.py"
+BEEF_INTERFACE_HELPER_SHA = "453d055440801bc333305e32b93a2c918f1bee8945a3292f44cdd795841c6441"
+BEEF_INTERFACE_SOURCE = "XClib/xc_beef_interface.f90"
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def load_helper(path, expected):
+    """Import the checked bytes and keep the module available to dataclasses."""
+    raw = path.read_bytes()
+    if sha(raw) != expected:
+        raise ValueError(f"Changed declaration helper {path.name}")
+    name = "qe_fixed_" + path.stem
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(path.name)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    exec(compile(raw, str(path), "exec"), module.__dict__)
+    return module, raw
+
+
+def beef_rng_macro_declarations(original_bytes, helper):
+    """Name the three original callable macros; do not evaluate their bodies."""
+    assert sha(original_bytes) == BEEF_HEADER_SHA, "RNG macro source changed"
+    lines = {}
+    for token in helper.lex(original_bytes):
+        lines.setdefault(token.logical_line, []).append(token)
+    declarations = []
+    for tokens in lines.values():
+        words = helper.words(tokens)
+        if len(words) < 3 or words[:2] != ["#", "define"] or words[2] not in BEEF_RNG_MACROS:
+            continue
+        name = words[2]
+        assert words[:5] == ["#", "define", name, "(", ")"]
+        assert tokens[2].end == tokens[3].start, "object-like macro is not callable"
+        assert tokens[0].source_line == BEEF_RNG_MACROS[name]
+        body = words[5:]
+        assert body, "empty RNG macro body"
+        declarations.append({
+            "name": name, "source": BEEF_GENERATED_SOURCE,
+            "source_kind": "function_like_macro", "original_parameters": [],
+            "source_linkage": "macro_expansion", "source_sha256": sha(original_bytes),
+            "definition_line": tokens[0].source_line,
+            "definition_end_line": tokens[-1].source_line,
+            "body_tokens": body,
+            "body_token_sha256": sha(json.dumps(body, separators=(",", ":")).encode()),
+        })
+    assert [row["name"] for row in declarations] == list(BEEF_RNG_MACROS)
+    return declarations
+
+
+def c_original_declaration(original, translated, generated=(), callable_macros=()):
+    """Preserve direct/generated C rules and separately identify callable macros."""
+    c_source = re.sub(r"/\*.*?\*/|//[^\n]*", " ", original, flags=re.S)
+    direct = re.findall(r"\b(" + re.escape(translated) + r")\s*\([^;{}]*\)\s*\{", c_source, flags=re.I)
+    expanded = [row for row in (*generated, *callable_macros) if row["name"].lower() == translated.lower()]
+    assert len(direct) + len(expanded) == 1, (translated, direct, expanded)
+    if expanded:
+        return expanded[0]["name"], expanded[0]
+    return direct[0], None
+
+
+def main():
+    if not __debug__:
+        raise RuntimeError("Run with Python assertions enabled")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reference", type=Path, default=DEFAULT_REFERENCE)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    reference = args.reference.resolve()
+    args.output.mkdir(parents=True, exist_ok=False, mode=0o700)
+    sys.dont_write_bytecode = True
+    lexer, lexer_bytes = load_helper(LEXER, LEXER_SHA)
+    beef_generated, beef_helper_bytes = load_helper(BEEF_GENERATED_HELPER, BEEF_GENERATED_HELPER_SHA)
+    beef_interface, interface_helper_bytes = load_helper(BEEF_INTERFACE_HELPER, BEEF_INTERFACE_HELPER_SHA)
+    port_bytes = (ROOT / "reference/port-map.json").read_bytes()
+    port = json.loads(port_bytes)
+    naming_bytes = (ROOT / "reference/upstream-names.json").read_bytes()
+    expected_counts = json.loads(naming_bytes)["expected_implemented_subset_counts"]
+    assert subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=reference, text=True).strip() == port["upstream_commit"]
+    assert subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=reference / "external/lapack", text=True).strip() == "12d825396fcef1e0a1b27be9f119f9e554621e55"
+    entries = port["entries"]
+    rows, module_rows, type_rows, constant_rows, candidates, source_hashes = [], [], [], [], [], {}
+    module_parent_hashes, module_reads_consistent = {}, True
+    generated_reports = {}
+    interface_reports = {}
+    for entry in entries:
+        source_path = entry["source_path"]
+        source = reference / source_path
+        if source_path.startswith("external/lapack/"):
+            repo, local_path = reference / "external/lapack", source_path[len("external/lapack/"):]
+        else:
+            repo, local_path = reference, source_path
+        original_bytes = subprocess.check_output(["git", "show", "HEAD:" + local_path], cwd=repo)
+        assert source.read_bytes() == original_bytes, source_path
+        assert subprocess.check_output(["git", "rev-parse", "HEAD:" + local_path], cwd=repo, text=True).strip() == entry["source_blob"], source_path
+        original = original_bytes.decode("utf-8", errors="replace")
+        rust_paths = entry.get("rust_paths", [])
+        rust = {p: (ROOT / p).read_bytes() for p in rust_paths}
+        source_hashes[source_path] = {"sha256": sha(original_bytes), "rust": {p: sha(b) for p, b in rust.items()}}
+        rust_functions = [dict(r, path=p) for p, b in rust.items() for r in lexer.rust_functions(b)]
+        is_fortran = source.suffix.lower() in {".f", ".f90"}
+        if source_path == BEEF_INTERFACE_SOURCE:
+            assert is_fortran and rust_paths == ["src/xc/beef_interface.rs"]
+            report = beef_interface.inspect_source(original_bytes, source_path, lexer, lexer_bytes)
+            assert report["pinned_QE_commit"] == port["upstream_commit"]
+            assert report["source_git_blob_computed_from_bytes"] == entry["source_blob"]
+            assert entry["translated_routines"] == [row["name"] for row in report["declarations"]]
+            report["Rust_original_binding_checks"] = beef_interface.check_rust_bindings(
+                report, rust[rust_paths[0]], lexer)
+            modules, definitions = report["modules"], report["declarations"]
+            interface_reports[source_path] = report
+        else:
+            modules, definitions = lexer.fortran_declarations(original_bytes, source_path) if is_fortran else ([], [])
+        generated, callable_macros = [], []
+        if source_path == BEEF_GENERATED_SOURCE:
+            report = beef_generated.inspect_header(original_bytes, source_path)
+            assert report["fixed_source_verified"] is True
+            assert report["pinned_QE_commit"] == port["upstream_commit"]
+            assert report["source_git_blob_computed_from_bytes"] == entry["source_blob"]
+            assert report["source_sha256"] == sha(original_bytes)
+            generated = report["generated_declarations"]
+            assert report["generated_count"] == len(generated) == 56
+            callable_macros = beef_rng_macro_declarations(original_bytes, beef_generated)
+            report["callable_RNG_macro_declarations"] = callable_macros
+            translated = entry.get("translated_routines", [])
+            assert len(translated) == len(set(translated)) == 66
+            assert {row["name"] for row in generated} <= set(translated)
+            assert set(BEEF_RNG_MACROS) <= set(translated)
+            generated_reports[source_path] = report
+        for translated in entry.get("translated_routines", []):
+            declared = [d for d in definitions if d["name"].lower() == translated.lower()]
+            generated_provenance = None
+            if is_fortran:
+                assert len(declared) == 1, (source_path, translated)
+                name = declared[0]["name"]
+            else:
+                name, generated_provenance = c_original_declaration(original, translated, generated, callable_macros)
+            matches = [r for r in rust_functions if r["name"] == name]
+            row = {"source": source_path, "declared_name": name, "exact_definition_count": len(matches), "passed": bool(matches)}
+            if generated_provenance is not None:
+                if generated_provenance.get("source_kind") == "function_like_macro":
+                    row["function_like_C_macro"] = generated_provenance
+                else:
+                    row["generated_C_declaration"] = generated_provenance
+            if source_path == BEEF_INTERFACE_SOURCE:
+                row["Fortran_CPP_declaration_provenance"] = declared[0]
+                row["passed"] = len(matches) == 1
+            rows.append(row)
+            if declared:
+                for match in matches:
+                    missing = [d["name"] for d in declared[0]["declarations"] if d["name"] not in match["bindings"]]
+                    candidates.append({"source": source_path, "routine": name, "rust_path": match["path"], "source_names_without_exact_lexical_binding": missing})
+        # A file such as pwcom.f90 contains independently ported modules.
+        # Require an exhaustive partition and keep every omitted name visible.
+        if "translated_modules" in entry:
+            chosen = entry["translated_modules"]
+            pending = entry["unimplemented_modules"]
+            assert chosen and pending and entry["whole_source_implemented"] is False
+            assert len(set(chosen + pending)) == len(chosen) + len(pending)
+            assert sorted(chosen + pending) == sorted(m["name"] for m in modules), source_path
+            for procedure in definitions:
+                if procedure["name"] in entry["translated_routines"]:
+                    owner = max((m for m in modules if m["line"] < procedure["line"]),
+                                key=lambda m: m["line"])
+                    assert owner["name"] in chosen, (source_path, procedure["name"])
+            modules = [m for m in modules if m["name"] in chosen]
+        for module in modules:
+            expected = module["name"]
+            found = []
+            for path in rust_paths:
+                p = ROOT / path
+                parents = [p.parent / "mod.rs", ROOT / "src/lib.rs"]
+                for parent in parents:
+                    if not parent.exists():
+                        continue
+                    parent_bytes = parent.read_bytes()
+                    parent_key = str(parent.relative_to(ROOT))
+                    observed_hash = sha(parent_bytes)
+                    module_reads_consistent &= module_parent_hashes.setdefault(parent_key, observed_hash) == observed_hash
+                    text = parent_bytes.decode()
+                    code = lexer.mask_rust(text)
+                    pattern = r'(?:#\[path\s*=\s*"([^\"]+)"\]\s*)?\b(?:pub\s+)?mod\s+(\w+)\s*;'
+                    for declaration in re.finditer(pattern, text):
+                        if declaration[2] != expected:
+                            continue
+                        if not re.search(r"\bmod\s+" + re.escape(expected) + r"\s*;", code[declaration.start():declaration.end()]):
+                            continue
+                        path_attribute = declaration[1] if code[declaration.start():].startswith("#[path") else None
+                        actual_path = parent.parent / (path_attribute or (expected + ".rs"))
+                        if actual_path.resolve() == p.resolve():
+                            found.append(str(parent.relative_to(ROOT)))
+            module_rows.append({"source": source_path, "declared_name": expected, "declaration_files": sorted(set(found)), "passed": bool(found)})
+        if is_fortran:
+            types = re.findall(r"(?im)^\s*TYPE(?:(?:\s*,\s*(?:PUBLIC|PRIVATE))?\s*::\s*|\s+)([A-Za-z_]\w*)\s*(?:!.*)?$", original)
+            kind = "enum"
+        elif source_path == "UtilXlib/md5.h":
+            types = ["md5_byte_t", "md5_word_t", "md5_state_s", "md5_state_t"]
+            kind = "type"
+        else:
+            types = []
+        for name in types:
+            pattern = re.compile(r"\b(?:struct|" + kind + r")\s+" + re.escape(name) + r"\b")
+            found = [p for p, b in rust.items() if pattern.search(lexer.mask_rust(b.decode()))]
+            type_rows.append({"source": source_path, "declared_name": name, "definitions": found, "passed": bool(found)})
+        if source_path in {"Modules/constants.f90", "XClib/qe_constants.f90", "upflib/upf_const.f90"}:
+            names = re.findall(r"(?im)^\s*REAL\(DP\),\s*PARAMETER\s*::\s*(\w+)", original)
+            for name in names:
+                found = [p for p, b in rust.items() if re.search(r"\bconst\s+" + re.escape(name) + r"\s*:", lexer.mask_rust(b.decode()))]
+                constant_rows.append({"source": source_path, "declared_name": name, "passed": bool(found)})
+    result = {
+        "schema": 1,
+        "recorded_ns": time.time_ns(),
+        "checker_sha256": sha(Path(__file__).read_bytes()),
+        "lexer_sha256": LEXER_SHA,
+        "port_map_sha256": sha(port_bytes),
+        "naming_policy_sha256": sha(naming_bytes),
+        "scope": "Finite implemented source subset; exact procedure/module/type/constant declaration spelling. Local omissions are review candidates, not a completeness proof.",
+        "procedures": rows,
+        "modules": module_rows,
+        "derived_types": type_rows,
+        "constants": constant_rows,
+        "local_name_review_candidates": candidates,
+        "source_hashes": source_hashes,
+        "module_parent_hashes": module_parent_hashes,
+        "generated_C_declaration_helper": {
+            "path": str(BEEF_GENERATED_HELPER.relative_to(ROOT)),
+            "bytes": len(beef_helper_bytes), "sha256": BEEF_GENERATED_HELPER_SHA,
+            "executed_pinned_bytes": True, "CLI_or_C_preprocessor_executed": False,
+        },
+        "generated_C_sources": generated_reports,
+        "Fortran_interface_declaration_helper": {
+            "path": str(BEEF_INTERFACE_HELPER.relative_to(ROOT)),
+            "bytes": len(interface_helper_bytes), "sha256": BEEF_INTERFACE_HELPER_SHA,
+            "executed_pinned_bytes": True, "CLI_preprocessor_or_native_executed": False,
+        },
+        "Fortran_CPP_interface_sources": interface_reports,
+        "scientific_execution": False,
+        "whole_project_complete": False,
+    }
+    actual_counts = {"artifacts": len(entries), "procedures": len(rows), "modules": len(module_rows), "derived_types": len(type_rows), "constants": len(constant_rows)}
+    result["coverage"] = {"expected": expected_counts, "actual": actual_counts, "passed": actual_counts == expected_counts and all(n > 0 for n in actual_counts.values()) and len(rows) == port["standalone_translated_routine_count"]}
+    result["source_identity_retained"] = module_reads_consistent and all(sha((ROOT / p).read_bytes()) == digest for p, digest in module_parent_hashes.items()) and all(sha((ROOT / p).read_bytes()) == digest for row in source_hashes.values() for p, digest in row["rust"].items()) and (ROOT / "reference/port-map.json").read_bytes() == port_bytes and (ROOT / "reference/upstream-names.json").read_bytes() == naming_bytes and BEEF_GENERATED_HELPER.read_bytes() == beef_helper_bytes and all(sha((reference / p).read_bytes()) == report["source_sha256"] for p, report in generated_reports.items()) and BEEF_INTERFACE_HELPER.read_bytes() == interface_helper_bytes and sha(LEXER.read_bytes()) == LEXER_SHA and all(sha((reference / p).read_bytes()) == report["source_sha256"] for p, report in interface_reports.items())
+    result["passed"] = result["coverage"]["passed"] and result["source_identity_retained"] and all(r["passed"] for group in [rows, module_rows, type_rows, constant_rows] for r in group)
+    (args.output / "report.json").write_text(json.dumps(result, indent=2) + "\n")
+    print(json.dumps({"passed": result["passed"], "procedures": len(rows), "modules": len(module_rows), "derived_types": len(type_rows), "constants": len(constant_rows)}))
+    return 0 if result["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

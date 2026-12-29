@@ -1,0 +1,47 @@
+{
+  "reference_commit": "9f93ddec427d2b9a45bb72d828c6d324f62fcabd",
+  "entries": [
+    {
+      "source_path": "pseudo/C.UPF",
+      "source_blob": "45b05499661f86ef1cefc89b0590294e89a0beb4",
+      "path": "tests/fixtures/upf/C.UPF",
+      "bytes": 78550,
+      "sha256": "9c06aa642d22981491b32a18ec129086fe8366164984930389e4fc071c978639"
+    },
+    {
+      "source_path": "pseudo/Rh.pbe-rrkjus_lb.UPF",
+      "source_blob": "a05bc6ec2cadfff4978b7eebaaefea7d61f45429",
+      "path": "tests/fixtures/upf/Rh.pbe-rrkjus_lb.UPF",
+      "bytes": 414909,
+      "sha256": "e7cce9da4fb61f46f300ad405fde12121f64f7ee3dea78c225636c0ec570dd3b"
+    },
+    {
+      "source_path": "QEHeat/examples/pseudo/Ar_ONCV_PBE-1.0.upf",
+      "source_blob": "4a97a350d3f24766b2987919d0b7cdefd868c031",
+      "path": "tests/fixtures/upf/Ar_ONCV_PBE-1.0.upf",
+      "bytes": 90022,
+      "sha256": "f6fbd15b0079a569938bb03599e3721b847930e358aa959e5a8d460e22df4cea"
+    },
+    {
+      "source_path": "pseudo/Au.pz-rrkjus_aewfc.UPF",
+      "source_blob": "0a139353bb9aea792cd65ee3194b73c407aad922",
+      "path": "tests/fixtures/upf/Au.pz-rrkjus_aewfc.UPF",
+      "bytes": 688330,
+      "sha256": "6ea667ca8cae8f281793cc7545adb64b54d3c90b1a3afdfe0d6e788a90605ab2"
+    },
+    {
+      "source_path": "PP/simple_transport/examples/scf/As.pbe-n-kjpaw_psl.0.2.upf",
+      "source_blob": "4c28e05c15bf2446bdd132e1432665257e384924",
+      "path": "tests/fixtures/upf/As.pbe-n-kjpaw_psl.0.2.upf",
+      "bytes": 1184298,
+      "sha256": "b98e3faf0777acc7a579e08ad4a77885c3e742fc4aa7455b56ff1f0abd4994f1"
+    },
+    {
+      "source_path": "pseudo/Au_ONCV_PBE_FR_.upf",
+      "source_blob": "b4e6a80ade5ab78d37a0850466b89faf03a842a8",
+      "path": "tests/fixtures/upf/Au_ONCV_PBE_FR_.upf",
+      "bytes": 351789,
+      "sha256": "e8b3f78ea65c0d38201671b0e3fa62cb6df5eea96dcb6f68ca7c096b18e9d39c"
+    }
+  ]
+}

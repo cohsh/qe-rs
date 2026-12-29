@@ -1,0 +1,362 @@
+[package]
+name = "qe-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "GPL-3.0-only"
+description = "Work in progress: a Rust port of the pinned Quantum ESPRESSO 7.6 source"
+publish = false
+
+[features]
+oracle-probe = []
+
+[[bin]]
+name = "recips-probe"
+path = "tools/recips_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "cell-probe"
+path = "tools/cell_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "cell-wrapper-probe"
+path = "tools/cell_wrapper_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "sort-probe"
+path = "tools/sort_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "quadrature-probe"
+path = "tools/quadrature_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "ylmr2-probe"
+path = "tools/ylmr2_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "sph-bes-probe"
+path = "tools/sph_bes_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "spline-probe"
+path = "src/bin/spline_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "rgen-probe"
+path = "src/bin/rgen_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "blas-vector-probe"
+path = "tools/blas_vector_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "upf-types-probe"
+path = "src/bin/upf_types_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "upf-utils-probe"
+path = "src/bin/upf_utils_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "fortran-input-probe"
+path = "tools/fortran_input_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "xml-probe"
+path = "tools/xml_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "upf-probe"
+path = "src/bin/upf_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "upf-v1-probe"
+path = "src/bin/upf_v1_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "upf-norm-probe"
+path = "tools/upf_norm_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "lapack-probe"
+path = "tools/lapack_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "upf-internal-probe"
+path = "tools/upf_internal_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "radial-probe"
+path = "tools/radial_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "upf-v1-compat-probe"
+path = "tools/upf_v1_compat_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "read-ncpp-probe"
+path = "tools/read_ncpp_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "read-psml-probe"
+path = "tools/read_psml_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "blas-matrix-probe"
+path = "tools/blas_matrix_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "erf-probe"
+path = "tools/erf_probe.rs"
+required-features = ["oracle-probe"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[[bin]]
+name = "blas-triangular-probe"
+path = "tools/blas_triangular_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "lapack-lu-probe"
+path = "tools/lapack_lu_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "lapack-inverse-probe"
+path = "tools/lapack_inverse_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "upf-invmat-probe"
+path = "tools/upf_invmat_probe.rs"
+required-features = ["oracle-probe"]
+
+[lints.clippy]
+all = "warn"
+
+[[bin]]
+name = "fortran-formatted-write-probe"
+path = "tools/fortran_formatted_write_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "fortran-formatted-read-probe"
+path = "tools/fortran_formatted_read_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "read-uspp-probe"
+path = "tools/read_uspp_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "atomic-number-probe"
+path = "tools/atomic_number_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "fortran-counted-read-probe"
+path = "tools/fortran_counted_read_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "gth-probe"
+path = "tools/gth_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "read-ps-probe"
+path = "tools/read_ps_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "md5-probe"
+path = "tools/md5_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "xc-dft-list-probe"
+path = "tools/xc_dft_list_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "xc-error-probe"
+path = "tools/xc_error_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "xc-settings-probe"
+path = "tools/xc_settings_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "xc-exch-lda-probe"
+path = "tools/xc_exch_lda_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "xc-corr-lda-probe"
+path = "tools/xc_corr_lda_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "xc-lda-drivers-probe"
+path = "tools/xc_lda_drivers_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "xc-lda-wrapper-probe"
+path = "tools/xc_lda_wrapper_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "xc-lda-derivatives-probe"
+path = "tools/xc_lda_derivatives_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "erfc-probe"
+path = "tools/erfc_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "xc-gga-first-kernels-probe"
+path = "tools/xc_gga_first_kernels_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "corr-gga-probe"
+path = "tools/corr_gga_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "beef-pbecor-probe"
+path = "tools/beef_pbecor_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "beef-legendre-probe"
+path = "tools/beef_legendre_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "beefun-artifact-keep"
+path = "tools/beefun_artifact_keep.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "beefun-numeric-probe"
+path = "tools/beefun_numeric_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "beef-interface-probe"
+path = "tools/beef_interface_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "beefun-rng-probe"
+path = "tools/beefun_rng_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "complex-vector-probe"
+path = "tools/complex_vector_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "complex-update-probe"
+path = "tools/complex_update_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "complex-linear-probe"
+path = "tools/complex_linear_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "complex-hermitian-rank-probe"
+path = "tools/complex_hermitian_rank_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "complex-hermitian-extra-probe"
+path = "tools/complex_hermitian_extra_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "complex-hermitian-storage-probe"
+path = "tools/complex_hermitian_storage_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "complex-hermitian-level3-probe"
+path = "tools/complex_hermitian_level3_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "complex-triangular-probe"
+path = "tools/complex_triangular_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "complex_symmetric_probe"
+path = "tools/complex_symmetric_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "real_symmetric_probe"
+path = "tools/real_symmetric_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "real_symmetric_update_storage_probe"
+path = "tools/real_symmetric_update_storage_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "triangular_solve_probe"
+path = "tools/triangular_solve_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "triangular_storage_mv_probe"
+path = "tools/triangular_storage_mv_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "complex_triangular_storage_mv_probe"
+path = "tools/complex_triangular_storage_mv_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "pw-initialization-probe"
+path = "tools/pw_initialization_probe.rs"
+required-features = ["oracle-probe"]

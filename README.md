@@ -1,0 +1,75 @@
+# qe-rs
+
+An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/tree/qe-7.6). The library implements parts of the plane-wave startup sequence, lattice calculations, pseudopotential readers, exchange and correlation, and linear algebra.
+
+**Early development.** The Rust library and its test probes are available. The port cannot yet run a complete density functional theory calculation or replace a Quantum ESPRESSO executable.
+
+## Porting status
+
+<!-- port-status:start -->
+
+**143 / 9,988 source files (1.43%)** have Rust mappings covering 463 routines.
+
+![Source mappings by component and dependency](porting-progress.svg)
+
+| Selected target | Upstream entry point | Entry mapped | Rust workflow available |
+| --- | --- | --- | --- |
+| `pw.x` | `PW/src/pwscf.f90` | No | No |
+| `ph.x` | `PHonon/PH/phonon.f90` | No | No |
+| `pp.x` | `PP/src/postproc.f90` | No | No |
+| `pw2wannier90.x` | `PP/src/pw2wannier90.f90` | No | No |
+| `epw.x` | `EPW/src/epw.f90` | No | No |
+| `libwannier.a` | `external/wannier90/src/wannier_lib.F90` | No | No |
+| `wannier90.x` | `external/wannier90/src/wannier_prog.F90` | No | No |
+| `postw90.x` | `external/wannier90/src/postw90/postw90.F90` | No | No |
+| `cp.x` | `CPV/src/cprstart.f90` | No | No |
+| `neb.x` | `NEB/src/neb.f90` | No | No |
+
+Of the mapped files, 56 have numerical comparisons for the mapped scope, 22 have partial checks and 65 have implementation records only.
+
+<!-- port-status:end -->
+
+A mapping means that at least part of a source file has a Rust counterpart. The denominator counts source files, headers and source templates in the [pinned inventory](reference/inventory.json), including the eight submodules. It excludes build scripts and data. Each path counts once. Shared libraries appear separately from program directories.
+
+The bars measure coverage of the [source map](reference/port-map.json). A mapped file can contain untranslated branches. Numerical checks cover particular routines, inputs and configurations. The table distinguishes a mapped entry point from a usable workflow. See [all source groups](TARGETS.md), including the pinned dependencies.
+
+## EPW and Wannier90
+
+The port includes [EPW](https://gitlab.com/QEF/q-e/-/tree/qe-7.6/EPW) and the [pinned Wannier90 source](https://github.com/wannier-developers/wannier90/tree/1d6b187374a2d50b509e5e79e2cab01a79ff7ce1) in its scope. The [EPW build](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/CMakeLists.txt) links the Wannier90 library. Track that interface separately from the standalone Wannier90 executables and the `pw2wannier90.x` converter in QE's PP directory.
+
+## Build and test
+
+Use Rust 1.85 or later with Cargo. Run these commands from the repository root.
+
+```sh
+cargo build --locked --offline --lib
+cargo test --locked --offline --all-features
+```
+
+The crate has no external Cargo dependencies. The `oracle-probe` feature enables standalone test drivers. The [verification guide](VERIFY.md) explains how to compare them with independently compiled upstream programs.
+
+## Find a routine
+
+With Python 3.10 or later, look up a routine by its original name, upstream path or Rust path.
+
+```sh
+python3 -IB tools/port_status.py --find recips
+python3 -IB tools/port_status.py --check
+```
+
+For example, [PW startup](src/pw/init_run.rs) implements `pre_init` from `PW/src/init_run.f90`. The enclosing `init_run` procedure is still pending. The [PW module](src/pw/mod.rs) shows how the routines are exposed.
+
+## Development guides
+
+The optional skills use the same commands as the rest of the project. Each guide can be read directly.
+
+| Task | Guide |
+| --- | --- |
+| Trace a missing calculation to the next upstream routine | [Plan](skills/qe-rs-plan/SKILL.md) |
+| Translate a routine and preserve Fortran and C semantics | [Port](skills/qe-rs-port/SKILL.md) |
+| Check declarations and compare numerical results | [Verify](skills/qe-rs-verify/SKILL.md) |
+| Update the source map, program table and chart | [Progress](skills/qe-rs-progress/SKILL.md) |
+
+## License and attribution
+
+The combined port is distributed under the [GNU General Public License, version 3](LICENSE) (`GPL-3.0-only`). The upstream code and separately licensed components retain their original notices and license options. See [NOTICE](NOTICE), [component licenses](licenses/) and [changes from upstream](CHANGES.md). This project is independent of the Quantum ESPRESSO Foundation.

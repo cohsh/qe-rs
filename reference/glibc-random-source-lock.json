@@ -1,0 +1,84 @@
+{
+  "license": {
+    "SPDX_expression": "LGPL-2.1-or-later AND BSD-3-Clause",
+    "authors": [
+      "Berkeley random source lineage",
+      "Roland McGrath: GNU reworking",
+      "Ulrich Drepper: reentrant rewrite"
+    ],
+    "copyright_holders": [
+      "Free Software Foundation, Inc. (1995-2024)",
+      "Regents of the University of California (1983)",
+      "Free Software Foundation, Inc. (1991-2024; rand.c)"
+    ],
+    "preserved_file": {
+      "bytes": 29649,
+      "path": "licenses/glibc-random-NOTICES.txt",
+      "sha256": "c8025c35f7483bb153fe1c6d2ca08f075daee3fe6573c2a8afa47addbf6662a1"
+    },
+    "segments": [
+      {
+        "bytes": 26530,
+        "local_offset": 0,
+        "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+        "source": "COPYING.LIB",
+        "source_offset": 0
+      },
+      {
+        "bytes": 2329,
+        "local_offset": 26530,
+        "sha256": "377f4cd8f199c6c5013509ee5d584466735e1b8ecc13448284a6db8f9382805c",
+        "source": "stdlib/random_r.c",
+        "source_offset": 0
+      },
+      {
+        "bytes": 790,
+        "local_offset": 28859,
+        "sha256": "ec6bebb71f78d676c5e7534564f33c737c1fe2332bbbe81bdc23c40f8b275a35",
+        "source": "stdlib/rand.c",
+        "source_offset": 0
+      }
+    ],
+    "segments_are_exact_official_bytes": true,
+    "source_function_bodies_copied_to_license_file": false
+  },
+  "official_repository": "https://sourceware.org/git/glibc.git",
+  "sources": {
+    "COPYING.LIB": {
+      "bytes": 26530,
+      "git_blob": "4362b49151d7b34ef83b3067a8f9c9f877d72a0e",
+      "resolved_tag_commit": "ef321e23c20eebc6d6fb4044425c00e6df27b05f",
+      "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551"
+    },
+    "LICENSES": {
+      "bytes": 20004,
+      "git_blob": "f4b24c1a41b34efb1c2e68565dcce00139250815",
+      "resolved_tag_commit": "ef321e23c20eebc6d6fb4044425c00e6df27b05f",
+      "sha256": "bba29819a3e938fae92674d6a88533e10605e389da8b51cdcba0a94f6221c5bc"
+    },
+    "stdlib/rand.c": {
+      "bytes": 928,
+      "git_blob": "30caa49e21cc6644bba68ef63b51b68813a4b1ff",
+      "resolved_tag_commit": "ef321e23c20eebc6d6fb4044425c00e6df27b05f",
+      "sha256": "f164be9868c013335c0dc30a6f4fb511f7fca930f6e07b0c43f20743192d5729"
+    },
+    "stdlib/random.c": {
+      "bytes": 12325,
+      "git_blob": "6da39d45a347ca90078da85582e9a231378e79cd",
+      "resolved_tag_commit": "ef321e23c20eebc6d6fb4044425c00e6df27b05f",
+      "sha256": "292f5338214ffc1d7ca6adb295e23db51c7040b266011521ce7de6903ee5e915"
+    },
+    "stdlib/random_r.c": {
+      "bytes": 13026,
+      "git_blob": "b6297fe099af9af238caaebb9c21764e9360812b",
+      "resolved_tag_commit": "ef321e23c20eebc6d6fb4044425c00e6df27b05f",
+      "sha256": "2641355ebb8c09b321ef1f538e81a1b8a1fd6c9630d8ede29263f30001f94b48"
+    },
+    "stdlib/stdlib.h": {
+      "bytes": 41032,
+      "git_blob": "414c49d731c5bcd74ae5cdcd5f23389431f444cb",
+      "resolved_tag_commit": "ef321e23c20eebc6d6fb4044425c00e6df27b05f",
+      "sha256": "21500d5cb6062df47d6507baef6111cc951ceece4e2df26289a420fcf05ebec4"
+    }
+  }
+}

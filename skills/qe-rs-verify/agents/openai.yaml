@@ -1,0 +1,4 @@
+interface:
+  display_name: "Verify the QE port"
+  short_description: "Compare Rust routines with pinned upstream calculations"
+  default_prompt: "Use $qe-rs-verify to check the selected Rust path against the corresponding upstream implementation and report its scope."

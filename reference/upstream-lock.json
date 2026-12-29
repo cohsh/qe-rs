@@ -1,0 +1,143 @@
+{
+  "commit": "9f93ddec427d2b9a45bb72d828c6d324f62fcabd",
+  "dependency_closure_complete": false,
+  "dependency_note": "Vendored Git objects are pinned. Optional and system providers, toolchains, plugins, and source archives still require an explicit supported-configuration lock and audit.",
+  "external_dependencies": [
+    {
+      "commit_or_version": null,
+      "name": "MPI",
+      "selection": "QE_ENABLE_MPI",
+      "status": "unlocked"
+    },
+    {
+      "commit_or_version": null,
+      "name": "OpenMP",
+      "selection": "QE_ENABLE_OPENMP",
+      "status": "unlocked"
+    },
+    {
+      "commit_or_version": null,
+      "name": "BLAS provider",
+      "selection": "LAPACK discovery / vendor selection",
+      "status": "unlocked"
+    },
+    {
+      "commit_or_version": null,
+      "name": "LAPACK provider (when external)",
+      "selection": "QE_LAPACK_INTERNAL=OFF",
+      "status": "unlocked"
+    },
+    {
+      "commit_or_version": null,
+      "name": "FFTW / vendor FFT provider",
+      "selection": "QE_FFTW_VENDOR",
+      "status": "unlocked"
+    },
+    {
+      "commit_or_version": null,
+      "name": "ScaLAPACK",
+      "selection": "QE_ENABLE_SCALAPACK",
+      "status": "unlocked"
+    },
+    {
+      "commit_or_version": null,
+      "name": "ELPA",
+      "selection": "QE_ENABLE_ELPA",
+      "status": "unlocked"
+    },
+    {
+      "commit_or_version": null,
+      "name": "Libxc",
+      "selection": "QE_ENABLE_LIBXC",
+      "status": "unlocked"
+    },
+    {
+      "commit_or_version": null,
+      "name": "HDF5",
+      "selection": "QE_ENABLE_HDF5",
+      "status": "unlocked"
+    },
+    {
+      "commit_or_version": null,
+      "name": "CUDA toolkit / libraries",
+      "selection": "QE_GPU",
+      "status": "unlocked"
+    },
+    {
+      "commit_or_version": null,
+      "name": "ROCm / HIP libraries",
+      "selection": "QE_GPU",
+      "status": "unlocked"
+    },
+    {
+      "commit_or_version": null,
+      "name": "oneAPI / GPU offload toolchain",
+      "selection": "QE_GPU",
+      "status": "unlocked"
+    },
+    {
+      "commit_or_version": null,
+      "name": "Environ",
+      "selection": "QE_ENABLE_ENVIRON",
+      "status": "unlocked"
+    },
+    {
+      "commit_or_version": null,
+      "name": "Additional QE plugins",
+      "selection": "QE_ENABLE_PLUGINS",
+      "status": "unlocked"
+    },
+    {
+      "commit_or_version": null,
+      "name": "Externally selected replacements for vendored libraries",
+      "selection": "*_ROOT options",
+      "status": "unlocked"
+    }
+  ],
+  "name": "Quantum ESPRESSO",
+  "schema_version": 1,
+  "submodules": [
+    {
+      "commit": "6e5f97816af439702196c248ec2ad0092c561b89",
+      "path": "external/d3q",
+      "url": "https://github.com/anharmonic/d3q.git"
+    },
+    {
+      "commit": "a6b89ef77b1ceda48e967921f1f5488d2df9226d",
+      "path": "external/devxlib",
+      "url": "https://gitlab.com/max-centre/components/devicexlib.git"
+    },
+    {
+      "commit": "3453648e6837658b747b895bb7bef4b1ed2eac40",
+      "path": "external/fox",
+      "url": "https://github.com/pietrodelugas/fox.git"
+    },
+    {
+      "commit": "12d825396fcef1e0a1b27be9f119f9e554621e55",
+      "path": "external/lapack",
+      "url": "https://github.com/Reference-LAPACK/lapack.git"
+    },
+    {
+      "commit": "89a3cc199c0a200c9f0f688c3229ef6b9a8d63bd",
+      "path": "external/mbd",
+      "url": "https://github.com/libmbd/libmbd.git"
+    },
+    {
+      "commit": "f72ab25fa4ea755c1b4b230ae8074b47d5509c70",
+      "path": "external/pw2qmcpack",
+      "url": "https://github.com/QMCPACK/pw2qmcpack.git"
+    },
+    {
+      "commit": "717e55c36f28c512d232321adb10d5a66d3e1072",
+      "path": "external/qe-gipaw",
+      "url": "https://github.com/dceresoli/qe-gipaw"
+    },
+    {
+      "commit": "1d6b187374a2d50b509e5e79e2cab01a79ff7ce1",
+      "path": "external/wannier90",
+      "url": "https://github.com/wannier-developers/wannier90.git"
+    }
+  ],
+  "tag": "qe-7.6",
+  "url": "https://gitlab.com/QEF/q-e.git"
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Plan a QE port"
+  short_description: "Trace the next missing Quantum ESPRESSO calculation"
+  default_prompt: "Use $qe-rs-plan to identify the next missing upstream routine for the requested calculation and specify its acceptance test."

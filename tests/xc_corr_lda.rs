@@ -1,0 +1,318 @@
+use qe_rs::xc::corr_lda::{
+    CorrLdaIndexError, gl, hl, lsd_lyp, lyp, padefit_ParSet1, padefit_ParSet2, pw, pw_spin, pz,
+    pz_polarized, pz_spin, pzKZK, vwn, vwn_spin, vwn1_rpa, vwn1_rpa_spin, wignerc,
+};
+
+type IndexedKernel = fn(f64, i32) -> Result<(f64, f64), CorrLdaIndexError>;
+type PadeKernel = fn(&mut f64, &mut i32) -> Result<(f64, f64), CorrLdaIndexError>;
+type SpinKernel = fn(f64, f64) -> Result<(f64, f64, f64), CorrLdaIndexError>;
+
+fn close(actual: f64, expected: f64) {
+    assert!(actual.is_finite() && expected.is_finite());
+    assert!(
+        (actual - expected).abs() <= 2.0e-13 + 2.0e-13 * expected.abs(),
+        "actual={actual:.17e} expected={expected:.17e}"
+    );
+}
+
+fn close_pair(actual: (f64, f64), expected: (f64, f64)) {
+    close(actual.0, expected.0);
+    close(actual.1, expected.1);
+}
+
+#[test]
+fn scalar_physical_states_have_finite_negative_energy_and_potential() {
+    for rs in [0.2, 1.0, 5.0] {
+        for kernel in [vwn, vwn1_rpa, lyp, wignerc, hl, gl, pz_polarized] {
+            let (ec, vc) = kernel(rs);
+            assert!(ec.is_finite() && ec < 0.0);
+            assert!(vc.is_finite() && vc < 0.0);
+        }
+        for kernel in [pz, pw] {
+            for iflag in [1, 2] {
+                let (ec, vc) = kernel(rs, iflag).unwrap();
+                assert!(ec.is_finite() && ec < 0.0);
+                assert!(vc.is_finite() && vc < 0.0);
+            }
+        }
+    }
+}
+
+#[test]
+fn scalar_tables_reject_invalid_indices_before_integer_conversion() {
+    let kernels: [(&str, IndexedKernel); 2] = [("pz", pz), ("pw", pw)];
+    for (routine, kernel) in kernels {
+        for rs in [-1.0, 0.5, 1.0, 500.0, f64::NAN] {
+            for iflag in [i32::MIN, -1, 0, 3, i32::MAX] {
+                assert_eq!(
+                    kernel(rs, iflag),
+                    Err(CorrLdaIndexError {
+                        routine,
+                        argument: "iflag",
+                        value: iflag,
+                        lower: 1,
+                        upper: 2,
+                    })
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn pade_errors_have_no_output_and_preserve_input_storage() {
+    let kernels: [(&str, PadeKernel); 2] = [
+        ("padefit_ParSet1", padefit_ParSet1),
+        ("padefit_ParSet2", padefit_ParSet2),
+    ];
+    for (routine, kernel) in kernels {
+        for index in [i32::MIN, -1, 0, 4, i32::MAX] {
+            let mut i = index;
+            let bits = 0x7ff8_0000_0000_1357;
+            let mut x = f64::from_bits(bits);
+            assert_eq!(
+                kernel(&mut x, &mut i),
+                Err(CorrLdaIndexError {
+                    routine,
+                    argument: "i",
+                    value: index,
+                    lower: 1,
+                    upper: 3,
+                })
+            );
+            assert_eq!(x.to_bits(), bits);
+            assert_eq!(i, index);
+        }
+    }
+}
+
+#[test]
+fn pade_valid_calls_preserve_every_no_intent_input_bit() {
+    for kernel in [padefit_ParSet1, padefit_ParSet2] {
+        for index in [1, 2, 3] {
+            for bits in [
+                1.0_f64.to_bits(),
+                (-1.0_f64).to_bits(),
+                0.0_f64.to_bits(),
+                (-0.0_f64).to_bits(),
+                f64::INFINITY.to_bits(),
+                0x7ff8_0000_0000_1357,
+                0xfff8_0000_0000_2468,
+            ] {
+                let mut x = f64::from_bits(bits);
+                let mut i = index;
+                let _ = kernel(&mut x, &mut i).unwrap();
+                assert_eq!(x.to_bits(), bits);
+                assert_eq!(i, index);
+            }
+        }
+    }
+}
+
+#[test]
+fn all_three_pade_channels_and_both_parameter_sets_remain_distinct() {
+    for kernel in [padefit_ParSet1, padefit_ParSet2] {
+        let one = kernel(&mut 1.0, &mut 1).unwrap();
+        let two = kernel(&mut 1.0, &mut 2).unwrap();
+        let three = kernel(&mut 1.0, &mut 3).unwrap();
+        assert_ne!(one, two);
+        assert_ne!(one, three);
+        assert_ne!(two, three);
+        assert!(one.0 < 0.0 && two.0 < 0.0 && three.0 > 0.0);
+        assert_ne!(one.0, one.1);
+    }
+    assert_ne!(
+        padefit_ParSet1(&mut 1.0, &mut 1).unwrap(),
+        padefit_ParSet2(&mut 1.0, &mut 1).unwrap()
+    );
+}
+
+#[test]
+fn pz_unpolarized_spin_recovers_scalar_pz() {
+    for rs in [0.2, 1.0, 5.0] {
+        let scalar = pz(rs, 1).unwrap();
+        let spin = pz_spin(rs, 0.0).unwrap();
+        assert_eq!(spin.0, scalar.0);
+        assert_eq!(spin.1, scalar.1);
+        assert_eq!(spin.2, scalar.1);
+    }
+}
+
+#[test]
+fn pw_unpolarized_spin_keeps_interpolation_for_all_radii() {
+    for rs in [0.2, 1.0, 5.0, 200.0] {
+        let scalar = pw(rs, 1).unwrap();
+        let spin = pw_spin(rs, 0.0);
+        close_pair((spin.0, spin.1), scalar);
+        assert_eq!(spin.1, spin.2);
+    }
+}
+
+#[test]
+fn pw_ortiz_ballone_selector_reaches_both_asymptotic_branches() {
+    // Previously retained whole-original Fortran O0/O3 results, not values
+    // generated by the Rust implementation: xc-corr-lda-final-streams,
+    // case00285 (rs=0.5) and case00681 (rs=200), both iflag=2.
+    for (rs, ec, vc) in [
+        (0.5, 0xbfb3_61c9_ea52_b33a, 0xbfb5_ad50_442a_62f1),
+        (200.0, 0xbf5b_2a93_9d0c_a712, 0xbf61_6a56_17d8_661e),
+    ] {
+        close_pair(pw(rs, 2).unwrap(), (f64::from_bits(ec), f64::from_bits(vc)));
+    }
+}
+
+#[test]
+fn vwn_unpolarized_spin_recovers_its_public_pade_channel() {
+    let kernels: [(SpinKernel, PadeKernel); 2] = [
+        (vwn_spin, padefit_ParSet1),
+        (vwn1_rpa_spin, padefit_ParSet2),
+    ];
+    for (spin, pade) in kernels {
+        for rs in [0.2_f64, 1.0, 5.0] {
+            let scalar = pade(&mut rs.sqrt(), &mut 1).unwrap();
+            let polarized = spin(rs, 0.0).unwrap();
+            assert_eq!(polarized.0, scalar.0);
+            assert_eq!(polarized.1, scalar.1);
+            assert_eq!(polarized.2, scalar.1);
+        }
+    }
+}
+
+#[test]
+fn spin_reversal_swaps_potentials_and_preserves_energy() {
+    for kernel in [pz_spin, vwn_spin, vwn1_rpa_spin] {
+        for zeta in [0.0, 0.25, 0.8, 1.0] {
+            let a = kernel(1.0, zeta).unwrap();
+            let b = kernel(1.0, -zeta).unwrap();
+            close(a.0, b.0);
+            close(a.1, b.2);
+            close(a.2, b.1);
+        }
+    }
+    for kernel in [pw_spin, lsd_lyp] {
+        for zeta in [0.0, 0.25, 0.8, 1.0] {
+            let a = kernel(1.0, zeta);
+            let b = kernel(1.0, -zeta);
+            close(a.0, b.0);
+            close(a.1, b.2);
+            close(a.2, b.1);
+        }
+    }
+}
+
+#[test]
+fn pz_full_polarization_recovers_polarized_energy_and_majority_potential() {
+    for rs in [0.2, 1.0, 5.0] {
+        let polarized = pz_polarized(rs);
+        let up = pz_spin(rs, 1.0).unwrap();
+        let down = pz_spin(rs, -1.0).unwrap();
+        close_pair((up.0, up.1), polarized);
+        close_pair((down.0, down.2), polarized);
+    }
+}
+
+#[test]
+fn spin_power_kernels_do_not_clamp_out_of_range_polarization() {
+    for kernel in [pz_spin, vwn_spin, vwn1_rpa_spin] {
+        let result = kernel(1.0, 2.0).unwrap();
+        assert!(result.0.is_nan() && result.1.is_nan() && result.2.is_nan());
+    }
+    let result = pw_spin(1.0, 2.0);
+    assert!(result.0.is_nan() && result.1.is_nan() && result.2.is_nan());
+}
+
+#[test]
+fn lsd_lyp_floors_partial_densities_without_clamping_polarization() {
+    let fully_polarized = lsd_lyp(1.0, 1.0);
+    assert!(fully_polarized.0.is_finite() && fully_polarized.0 != 0.0);
+    assert!(fully_polarized.1.is_finite() && fully_polarized.2.is_finite());
+    let beyond_endpoint = lsd_lyp(1.0, 2.0);
+    assert!(beyond_endpoint.0.is_finite() && beyond_endpoint.0 != 0.0);
+    assert!(beyond_endpoint.1.is_finite() && beyond_endpoint.2.is_finite());
+    assert_ne!(fully_polarized, beyond_endpoint);
+}
+
+#[test]
+fn lsd_lyp_does_not_repair_zero_or_negative_total_density() {
+    for rho in [0.0, -0.0, -1.0] {
+        let result = lsd_lyp(rho, 0.0);
+        assert!(result.0.is_nan());
+        assert!(result.1.is_nan());
+        assert!(result.2.is_nan());
+    }
+}
+
+#[test]
+fn kzk_in_large_volume_keeps_the_entire_pz_base_in_hartree() {
+    let mut volume = 1.0e90;
+    for rs in [0.2, 1.0, 5.0] {
+        assert_eq!(pzKZK(rs, &mut volume), pz(rs, 1).unwrap());
+    }
+}
+
+#[test]
+fn kzk_final_large_radius_branch_assigns_positive_zero() {
+    let mut volume = 8.0;
+    let result = pzKZK(100.0, &mut volume);
+    assert_eq!(result.0.to_bits(), 0);
+    assert_eq!(result.1.to_bits(), 0);
+}
+
+#[test]
+fn kzk_no_intent_volume_retains_special_input_bits() {
+    for bits in [
+        8.0_f64.to_bits(),
+        (-8.0_f64).to_bits(),
+        0.0_f64.to_bits(),
+        (-0.0_f64).to_bits(),
+        f64::INFINITY.to_bits(),
+        0x7ff8_0000_0000_1357,
+        0xfff8_0000_0000_2468,
+    ] {
+        let mut volume = f64::from_bits(bits);
+        let _ = pzKZK(1.0, &mut volume);
+        assert_eq!(volume.to_bits(), bits);
+    }
+}
+
+#[test]
+fn kzk_unordered_final_comparisons_follow_the_source_zero_branch() {
+    // These are nontrapping IEEE observations, not physical-domain successes.
+    let result = pzKZK(f64::NAN, &mut 8.0);
+    assert_eq!(result.0.to_bits(), 0);
+    assert_eq!(result.1.to_bits(), 0);
+    let result = pzKZK(1.0, &mut -8.0);
+    assert_eq!(result.0.to_bits(), 0);
+    assert_eq!(result.1.to_bits(), 0);
+}
+
+#[test]
+fn pz_radius_one_uses_interpolation_instead_of_the_high_density_branch() {
+    let radius_one = pz(1.0, 1).unwrap();
+    assert_eq!(radius_one.0, -0.1423 / (1.0 + 1.0529 + 0.3334));
+    let below = pz(f64::from_bits(1.0_f64.to_bits() - 1), 1).unwrap();
+    assert!((below.0 - radius_one.0).abs() > 1.0e-6);
+}
+
+#[test]
+fn scalar_log_and_sqrt_domains_are_not_guarded_with_zero() {
+    for kernel in [vwn, vwn1_rpa, pz_polarized] {
+        let result = kernel(-1.0);
+        assert!(result.0.is_nan() && result.1.is_nan());
+    }
+    for kernel in [pz, pw] {
+        for iflag in [1, 2] {
+            let result = kernel(-1.0, iflag).unwrap();
+            assert!(result.0.is_nan() && result.1.is_nan());
+        }
+    }
+}
+
+#[test]
+fn hl_and_gl_retain_the_original_large_radius_cancellation() {
+    for kernel in [hl, gl] {
+        let result = kernel(1.0e100);
+        assert!(result.0 > 1.0e190);
+        assert_eq!(result.1.to_bits(), (-0.0_f64).to_bits());
+    }
+}

@@ -1,0 +1,294 @@
+Source distribution, 2026-12-29
+
+The combined Rust port is licensed under the GNU General Public License,
+version 3 only (LICENSE). The Quantum ESPRESSO 7.6 distribution permits
+GPL version 2 or later. Component notices, permissions and disclaimers
+remain in force. See CHANGES.md for this revision and the original source
+identifiers in reference/upstream-lock.json and reference/port-map.json.
+
+The BEEF functions, interface, Legendre polynomials and related correlation
+code retain the notices and GNU LGPL version 3 terms from XClib/README.BEEF
+in licenses/QE-XClib-README.BEEF.txt. The GNU libc random number support
+in src/xc/glibc_random.rs adapts the TYPE_3 path in GNU libc 2.39.
+See licenses/glibc-random-NOTICES.txt and reference/glibc-random-source-lock.json
+for its LGPL and Berkeley notices. No system library binaries are included.
+
+The UPF inputs are separate, unchanged test fixtures. The file
+tests/fixtures/upf/Ar_ONCV_PBE-1.0.upf credits Martin Schlipf and Francois
+Gygi, Copyright 2015 The Regents of the University of California.
+It retains its Creative Commons Attribution-ShareAlike 4.0 International
+license (https://creativecommons.org/licenses/by-sa/4.0/). See the file
+headers and reference/upf-fixtures.json for all six sources and hashes.
+
+qe-rs is an incomplete Rust translation project based on Quantum ESPRESSO 7.6.
+
+Additional translations (2026-10-24):
+  XClib/pbecor.c and pbecor.h -> src/xc/pbecor.rs
+  All 3 original C bodies, including private gcor2, and 26 numeric macros;
+  source registration, compilation and numerical acceptance are separate.
+  Original PBE correlation source: K. Burke (1996), translated by f2c 20090411,
+  with the derivative with respect to absolute gradient divided by its magnitude.
+  Bundled BEEF library authors: Johannes Voss and Chris P. O'Grady.
+  License material: XClib/README.BEEF in the pinned reference, containing the
+  GNU Lesser General Public License, version 3. Source identities are recorded in
+  reference/port-map.json and reference/inventory.json.
+  XClib/qe_funct_corr_gga.f90 -> src/xc/{corr_gga,corr_gga_spin}.rs
+  All 9 original bodies in the original corr_gga module; source translation,
+  compilation and numerical acceptance are recorded separately.
+  Copyright (C) 2020 Quantum ESPRESSO group.
+  GNU General Public License; see License and the reference distribution.
+  XClib/qe_funct_exch_gga.f90 -> src/xc/{exch_gga,exch_gga_screened}.rs
+  All 24 original bodies in the original exch_gga module; numerical acceptance
+  is recorded separately for each implemented subset and configuration.
+  Copyright (C) 2020 Quantum ESPRESSO group.
+  wggax_analy_erfc: Copyright Per Hyldgaard, GPL, No warranty, 2016-.
+  axsr: Per Hyldgaard, No warranties; adapted from the original pbesrx version.
+  cx13: K. Berland and P. Hyldgaard, Phys. Rev. B 89, 035412 (2014).
+  GNU General Public License; see License and the reference distribution.
+
+Reference source:
+  https://gitlab.com/QEF/q-e
+  tag qe-7.6
+  commit 9f93ddec427d2b9a45bb72d828c6d324f62fcabd
+
+Initial translation:
+  Modules/recips.f90 -> src/lattice.rs
+  Copyright (C) 2001 PWSCF group
+
+Additional translations (2026-10-23):
+  Modules/constants.f90 -> src/constants.rs
+  Copyright (C) 2002-2006 Quantum ESPRESSO group
+  Modules/latgen.f90 -> src/cell/{generation,conversions,bravais,wrappers}.rs
+  Copyright (C) 2001-2011 Quantum ESPRESSO group
+  Modules/volume.f90 -> src/cell/volume.rs
+  Copyright (C) 2017 Quantum ESPRESSO Foundation
+  Modules/sort.f90 -> src/sort.rs
+  Copyright (C) 2001-2022 Quantum ESPRESSO Foundation
+  upflib/simpsn.f90 -> src/upf/quadrature.rs
+  Copyright (C) 2001-2012 Quantum ESPRESSO group
+  upflib/ylmr2.f90 -> src/upf/spherical.rs (serial CPU path)
+  Copyright (C) 2001-2024 Quantum ESPRESSO Foundation
+
+The upstream license text is retained in licenses/QE-GPL-2.0.txt. Per-file attribution and
+the pinned reference remain authoritative for each translated component.
+External dependency licenses must be tracked when their code is translated.
+
+Further translations (2026-10-23):
+  Modules/rgen.f90 -> src/lattice/rgen.rs
+  Copyright (C) 2001-2010 Quantum ESPRESSO group
+  upflib/splinelib.f90 -> src/upf/spline.rs
+  Copyright (C) 2004-2006 Quantum ESPRESSO group
+  upflib/sph_bes.f90 -> src/upf/spherical_bessel.rs (scalar CPU path)
+  Copyright (C) 2001-2007 Quantum ESPRESSO group
+
+  external/lapack/BLAS/SRC/dnrm2.f -> src/blas.rs
+  external/lapack/BLAS/SRC/{dasum,daxpy,dcopy,ddot,dscal,dswap,idamax}.f
+    -> src/blas/vector.rs
+  Reference BLAS 3.8.0, pinned LAPACK gitlink:
+  12d825396fcef1e0a1b27be9f119f9e554621e55
+  Authors: University of Tennessee, University of California Berkeley,
+  University of Colorado Denver, and NAG Ltd.
+  Copyright (c) 1992-2017 The University of Tennessee and The University
+    of Tennessee Research Foundation. All rights reserved.
+  Copyright (c) 2000-2017 The University of California Berkeley.
+    All rights reserved.
+  Copyright (c) 2006-2017 The University of Colorado Denver.
+    All rights reserved.
+  The complete redistribution conditions and disclaimer are retained,
+  verbatim from the fixed upstream commit, in licenses/lapack-LICENSE.
+
+UPF translations (2026-10-23):
+  upflib/pseudo_types.f90 -> src/upf/types.rs
+  Copyright (C) 2002-2023 Quantum ESPRESSO Foundation
+  upflib/upf_utils.f90 -> src/upf/utils.rs
+  Copyright (C) 2020-2026 Quantum ESPRESSO Foundation
+  upflib/xmltools.f90 -> src/upf/xml.rs
+  Copyright (C) 2020-2021 Quantum ESPRESSO group
+  upflib/read_upf_new.f90 -> src/upf/read_new.rs
+  Copyright (C) 2020 Quantum ESPRESSO group
+  upflib/read_upf_v1.f90 -> src/upf/read_v1.rs
+  Copyright (C) 2002-2008 Quantum ESPRESSO group
+  upflib/upf_auxtools.f90 -> src/upf/auxiliary.rs
+  Copyright (C) 2020-2020 Quantum ESPRESSO group
+
+  tests/fixtures/upf/ contains six unmodified pseudopotential inputs from
+  the fixed QE commit. Their original headers and attribution are retained.
+  reference/upf-fixtures.json records each source path, Git blob, SHA-256
+  and size. Schema roundtrip inputs used by validators are generated by
+  the unmodified original writer and recorded separately as generated data.
+
+  src/fortran/ is independently authored Rust support for fixed-width bytes,
+  column-major arrays, definedness and the measured list-directed I/O subset.
+  It does not embed or link a Fortran runtime. The GNU runtime is used only
+  in separate oracle processes; no libgfortran source is incorporated.
+
+Radial-grid and internal-UPF translations (2026-10-23):
+  upflib/radial_grids.f90 -> src/upf/radial.rs
+  Copyright (C) 2004 PWSCF group
+  upflib/upf_to_internal.f90 -> src/upf/internal.rs
+  Copyright (C) 2004-2007 Quantum ESPRESSO group
+
+  external/lapack/SRC/{dptsv,dpttrf,dpttrs,dptts2,ilaenv,ieeeck,iparmq,xerbla}.f
+    -> src/lapack.rs
+  The same fixed LAPACK commit, copyright notices, redistribution conditions,
+  and disclaimer above and in licenses/lapack-LICENSE apply.
+  The existing src/blas/vector.rs DSCAL implementation is reused.
+
+  src/fortran/pointer.rs is independently authored safe Rust support for
+  whole-array pointer association and target lifetime. Explicit GNU reference
+  observation APIs and the optional v1 PP_INFO recovery retain provenance;
+  they do not incorporate GNU runtime source.
+
+Special-function support (2026-10-23, 2026-10-24):
+  src/math.rs adapts erf, erfc and their private helpers from
+  rust-lang/libm libm/src/math/erf.rs, commit
+  8f7436d260f000f054042545bb6e4c0d99fe35b2.
+  Copyright (C) 1993 Sun Microsystems, Inc.; Rust port copyright
+  (c) 2018 Jorge Aparicio and contributors. The Sun permission notice is
+  preserved in the source, and the complete upstream license is retained
+  in licenses/libm-LICENSE.txt. reference/math-intrinsics.json pins the
+  source and license hashes and records the adaptation. No libm crate is linked.
+
+Legacy-reader and matrix translations (2026-10-23):
+  upflib/read_ncpp.f90 -> src/upf/read_ncpp.rs
+  Copyright (C) 2001-2007 Quantum ESPRESSO group
+  upflib/read_psml.f90 -> src/upf/read_psml.rs
+  Copyright (C) 2023 Quantum ESPRESSO Foundation
+  external/lapack/BLAS/SRC/{dgemm,dgemv}.f
+    -> src/blas/{matrix,matrix_in}.rs
+  external/lapack/BLAS/SRC/{dger,lsame}.f -> src/blas/matrix.rs
+  Reference BLAS 3.7.0 / LSAME 3.1 at the fixed LAPACK commit above.
+  The same notices and complete licenses/lapack-LICENSE apply.
+
+Triangular/LU/inverse translations (2026-10-23):
+  external/lapack/BLAS/SRC/{dtrmv,dtrmm,dtrsm}.f
+    -> src/blas/triangular.rs
+  external/lapack/INSTALL/dlamch.f (DLAMCH and DLAMC3)
+  external/lapack/SRC/{dlaswp,dgetrf2,dgetrf}.f
+    -> src/lapack/lu.rs
+  external/lapack/SRC/{dtrti2,dtrtri,dgetri}.f
+    -> src/lapack/inverse.rs
+  These are fixed LAPACK/Reference BLAS 3.7.0 sources at commit
+  12d825396fcef1e0a1b27be9f119f9e554621e55. The same upstream copyright
+  notices, redistribution conditions and disclaimer in licenses/lapack-LICENSE
+  apply. reference/port-map.json records each Git blob and procedure mapping.
+
+  upflib/upf_invmat.f90 -> src/upf/invmat.rs
+  Copyright (C) 2016 Quantum ESPRESSO group
+  upflib/upf_error.f90 -> src/upf/error.rs (serial branch)
+  Copyright (C) Quantum ESPRESSO group
+  These QE sources use the fixed QE commit above and its GPL terms.
+  MPI_ABORT and MPI process integration remain unimplemented.
+
+  src/dense.rs is independently authored safe owner/index-view support for
+  in-place calls among the translated kernels. It creates no overlapping
+  Rust references and embeds no Fortran runtime or external numerical library.
+
+USPP/RRKJ3 translation (2026-10-23):
+  upflib/read_uspp.f90 -> src/upf/read_uspp.rs (all five procedures)
+  Copyright (C) 2006-2007 Quantum ESPRESSO group
+  The fixed QE commit above and its GPL terms apply.
+
+  src/fortran/{format,formatted_read,formatted_write}.rs is independently
+  authored Rust support for the required fixed-format I/O subset. GNU WRITE
+  and READ run only in independent oracle processes. No GNU runtime source,
+  Fortran implementation, external crate or runtime FFI is incorporated.
+
+GTH and element-name translations (2026-10-23):
+  upflib/gth.f90 -> src/upf/gth.rs (all eight procedures)
+  Copyright (C) 2015 Sebastiano Caravati
+  atmlength: Copyright (C) 2000-2010 ABINIT group (DCA,XG,MT)
+  upflib/atomic_number.f90 -> src/upf/atomic_number.rs (both functions)
+  Copyright (C) 2004-2012 Quantum ESPRESSO group
+  The fixed QE commit above and the retained GPL terms apply.
+
+  The same-statement count-dependent READ support in src/fortran/list_read.rs
+  is independently authored Rust. GNU READ is called only by a separate
+  validation process; no GNU runtime source is incorporated.
+
+Pseudopotential dispatcher translation (2026-10-23):
+  upflib/read_ps.f90 -> src/upf/read_ps.rs (read_ps_new)
+  Copyright (C) 2008-2023 Quantum ESPRESSO group
+  The fixed QE commit above and its GPL terms apply.
+
+MD5 and file-checksum translations (2026-10-23):
+  UtilXlib/md5.c and UtilXlib/md5.h -> src/md5.rs
+  Copyright (C) 1999, 2000, 2002 Aladdin Enterprises (md5.c)
+  Copyright (C) 1999, 2002 Aladdin Enterprises (md5.h)
+  Original author: L. Peter Deutsch.
+  The complete notices, permission conditions and disclaimer are retained
+  in src/md5.rs. The Rust source is expressly marked as an altered version.
+
+  UtilXlib/md5_from_file.c -> src/md5.rs (all four helper bodies)
+  Copyright (C) 2011-2013 Quantum ESPRESSO group
+  UtilXlib/clib_wrappers.f90 -> src/clib_wrappers.rs (md5_from_file slice only)
+  Copyright (C) 2004-2013 Quantum ESPRESSO group
+  These QE helper/wrapper translations retain their GPL notices in the
+  source and use the fixed QE commit above. The other 13 wrapper bodies
+  remain unimplemented. No original C/Fortran implementation is linked.
+
+Exchange-correlation name-table translation (2026-10-23):
+  XClib/qe_dft_list.f90 -> src/xc/dft_list.rs (both lookup bodies and DATA)
+  Copyright (C) 2021 Quantum ESPRESSO group
+  The fixed QE commit and its GPL terms above apply. The original kind_l
+  module used for oracle compilation is not counted as a full translation.
+
+Exchange-correlation settings and serial diagnostics (2026-10-23):
+  XClib/dft_setting_params.f90 -> src/xc/params.rs (no-Libxc declarations)
+  XClib/dft_setting_routines.f90 -> src/xc/settings.rs (34 no-Libxc bodies)
+  Copyright (C) 2020 Quantum ESPRESSO group
+  XClib/xclib_utils_and_para.f90 -> src/xc/utils.rs (serial declarations)
+  XClib/xclib_error.f90 -> src/xc/error.rs (both serial procedure bodies)
+  Copyright (C) Quantum ESPRESSO group
+  These translations use the fixed QE commit and GPL terms above. Original
+  Libxc branches, the Libxc-only private version routine and MPI branches
+  are not implemented. Structured Rust STOP requests preserve diagnostics;
+  they are not a replacement implementation of MPI process termination.
+
+Scalar LDA/LSDA exchange translations (2026-10-23):
+  XClib/qe_funct_exch_lda_lsda.f90 -> src/xc/exch_lda.rs (all seven bodies)
+  Copyright (C) 2001-2014 Quantum ESPRESSO group
+  The fixed QE commit and GPL terms above apply. The unchanged kind_l
+  dependency is compiled only for independent validation. The constants_l
+  Rust namespace retains its own original pi/C_AU declarations.
+  Native scalar CPU evidence does not establish accelerator or driver support.
+
+Scalar LDA/LSDA correlation translations (2026-10-23):
+  XClib/qe_funct_corr_lda_lsda.f90 -> src/xc/corr_lda.rs (all seventeen bodies)
+  Copyright (C) 2001-2014 Quantum ESPRESSO group
+  The fixed QE commit and GPL terms above apply. The unchanged kind_l
+  dependency is compiled only for independent validation. Explicit Rust
+  index errors are safety boundaries, not reproductions of undefined
+  original table access or its native runtime diagnostics.
+
+Native LDA/LSDA array driver translations (2026-10-23):
+  XClib/qe_drivers_lda_lsda.f90 -> src/xc/drivers_lda.rs (both bodies)
+  Copyright (C) 2020 Quantum ESPRESSO group
+  The fixed QE commit and GPL terms above apply. Native scalar kernels and
+  explicit mutable settings are reused in Rust. Rust shape errors protect
+  against undefined original argument association; they are not numerical
+  reference results. OpenMP/OpenACC and upper xc wrappers remain separate.
+
+Native LDA/LSDA wrapper translations (2026-10-24):
+  XClib/xc_wrapper_lda_lsda.f90 -> src/xc/wrapper_lda.rs (xc and xc_)
+  Copyright (C) 2020 Quantum ESPRESSO group
+  The fixed QE commit and GPL terms above apply. Validation callers never
+  inspect unassigned original OUT storage or the source's local zeta.
+  Source paths with an unassigned local-zeta read are tracked explicitly.
+  Rust positive-zero initialization and byte retention are marked safety
+  extensions. Libxc and accelerator data/execution remain unimplemented.
+
+Native potential derivative translation (2026-10-24):
+  XClib/qe_drivers_d_lda_lsda.f90 -> src/xc/derivatives_lda.rs
+  Copyright (C) 2004-2016 Quantum ESPRESSO group
+  All three public and both private native serial CPU bodies; numerical
+  validation is tracked independently from this translation attribution.
+
+Original constants module namespaces (2026-10-24):
+  XClib/qe_constants.f90 -> src/xc/constants_l.rs (all 22 scalar constants)
+  Copyright (C) 2020 Quantum ESPRESSO group
+  upflib/upf_const.f90 -> src/upf/upf_const.rs (all 13 scalar constants)
+  Copyright (C) 2002-2006 Quantum ESPRESSO group
+  The fixed QE commit and GPL terms above apply. Original declaration
+  names, literal values and expression order are retained. The original
+  kind modules and complete QE integration remain separate porting work.
