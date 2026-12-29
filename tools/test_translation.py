@@ -149,6 +149,8 @@ class BatchInspection(unittest.TestCase):
         self.assertEqual((row["name"], row["line"], row["end_line"]), ("Next", 3, 5))
         self.assertTrue(row["warnings"])
         self.assertNotIn("declarations", row)
+        self.assertNotIn("manual_review", row)
+        self.assertNotIn("rust_signature", report["files"][1]["unmapped"][0])
         groups = report["same_name_candidates"]
         self.assertEqual([[d["name"] for d in group] for group in groups],
                          [["Next", "NEXT"], ["F", "f"], ["Next", "Next"]])
@@ -162,8 +164,42 @@ class BatchInspection(unittest.TestCase):
         text, _ = self.run_cli("c.c", "--routine", "next", "--emit", "rust")
         self.assertEqual(text, "fn next();\n")
 
+    def test_mixed_drafts_match_single_routine_signatures(self):
+        self.sources["second.f90"] = (
+            b"subroutine Review(x)\nreal(dp), intent(in) :: x\ndimension x(2)\nend\n"
+            b"real(dp) function Area(w, &\n &h)\nreal(dp), intent(in) :: w, h\nend\n"
+        )
+        self.sources["c.c"] = b"void Fill(double *out) {} double Value(double x) {return x;}"
+        with patch.object(translation, "DraftSource", wraps=translation.DraftSource) as prepared:
+            text, paths = self.run_cli("--batch", "--drafts", *self.sources)
+        self.assertEqual(prepared.call_count, len(paths))
+        first, second, c = json.loads(text)["files"]
+        for row in first["mapped_warnings"] + first["ambiguous"]:
+            self.assertNotIn("rust_signature", row)
+            self.assertNotIn("manual_review", row)
+        self.assertIn("--input x", first["unmapped"][0]["manual_review"])
+        self.assertIn("separate specification", second["unmapped"][0]["manual_review"])
+        self.assertTrue(c["unmapped"][0]["manual_review"])
+        for file in (second, c):
+            blocked, draft = file["unmapped"]
+            self.assertNotIn("rust_signature", blocked)
+            self.assertNotIn("manual_review", draft)
+            single, _ = self.run_cli(file["path"], "--routine", draft["name"], "--emit", "rust")
+            self.assertEqual(draft["rust_signature"], single)
+
+    def test_preprocessing_blocks_every_draft_in_that_file_only(self):
+        self.sources["c.c"] = b"#define MAX 1\n" + self.sources["c.c"]
+        text, _ = self.run_cli("--batch", "--drafts", "c.c", "second.f90")
+        c, fortran = json.loads(text)["files"]
+        self.assertEqual(len(c["unmapped"]), 2)
+        for row in c["unmapped"]:
+            self.assertIn("preprocessing", row["manual_review"])
+            self.assertNotIn("rust_signature", row)
+        self.assertEqual(fortran["unmapped"][0]["rust_signature"], "fn NEXT();\n")
+
     def test_reject_mixed_modes_before_loading_sources(self):
         for args in (("a.c", "b.c"), ("--batch", "a.c", "--routine", "run"),
+                     ("--drafts", "a.c"), ("--batch", "--drafts", "a.c", "--input", "x"),
                      ("--batch", "a.c", "--input", "x"), ("--batch", "a.c", "--emit", "driver")):
             with (self.subTest(args=args), patch.object(translation.ref, "pinned_repositories") as repos,
                   redirect_stderr(io.StringIO()), self.assertRaises(SystemExit)):

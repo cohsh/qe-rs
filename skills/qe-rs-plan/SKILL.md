@@ -21,7 +21,7 @@ python3 -IB tools/port_status.py --pending external/wannier90
 
 A search miss exits with 1. A valid group can return an empty JSON array while partially translated files still need work. Inspect the [declaration report](../../PORTING.md#inspect-one-procedure) and actual Rust callers. Identify which [milestone](../../PORTING.md#porting-goals) the change can demonstrate. For example, [init_run.rs](../../src/pw/init_run.rs) supplies `pre_init` while the enclosing procedure remains open.
 
-Use [batch inspection](../../PORTING.md#plan-a-group-of-related-procedures) to check related files together. Include partially mapped sources. Choose a [group that shares a caller, input and measurable result](../../PORTING.md#complete-a-group-in-one-verification-run). Use the previous step timings to distinguish build, comparison and queue costs. Assign shared routines once before splitting independent changes.
+Use [batch inspection](../../PORTING.md#plan-a-group-of-related-procedures) to check related files together. Include partially mapped sources. Use `--batch --drafts` for multiple candidate signatures, separating unresolved contracts from the work that can proceed independently. Choose a [group that shares a caller, input and measurable result](../../PORTING.md#complete-a-group-in-one-verification-run). Use the previous step timings to distinguish build, comparison and queue costs. Assign shared routines once before splitting independent changes.
 
 ## Trace the input
 

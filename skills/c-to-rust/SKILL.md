@@ -9,6 +9,8 @@ Follow [qe-rs-port](../qe-rs-port/SKILL.md) for source selection, attribution, n
 
 ## Identify the compiled definition
 
+For related files, start with [batch drafts](../../PORTING.md#plan-a-group-of-related-procedures). Trace pointer spans, typedefs and active macros for each case marked `manual_review`.
+
 From the project root, list definitions and types in the pinned source. Narrow the JSON output to a single routine when tracing a caller.
 
 ```sh

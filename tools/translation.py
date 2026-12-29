@@ -1,6 +1,7 @@
 """Inspect a pinned Fortran or C definition before translating it to Rust."""
 
 import argparse
+from bisect import bisect_left
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
@@ -24,11 +25,16 @@ def select(definitions, name, *, fortran):
     return matches[0]
 
 
-def procedure_lines(raw, row):
-    """Keep original physical lines, including comments and continuations."""
+def procedure_span(row):
     if not row["end_line"]:
         raise ValueError(f"incomplete definition of {row['name']}")
-    return raw.decode().splitlines(keepends=True)[row["line"] - 1:row["end_line"]]
+    return row["line"], row["end_line"]
+
+
+def procedure_lines(raw, row):
+    """Keep original physical lines, including comments and continuations."""
+    first, last = procedure_span(row)
+    return raw.decode().splitlines(keepends=True)[first - 1:last]
 
 
 def describe(raw, path, language, name=None, rust=None):
@@ -67,11 +73,12 @@ def describe(raw, path, language, name=None, rust=None):
                       "typedefs, nested scopes and callers against the original source.")
 
 
-def batch_summary(reports, mapped, inventory):
+def batch_summary(sources, mapped, inventory, *, drafts=False):
     """Compare direct definitions with mapping records, without inferring coverage."""
     files = []
     candidates = defaultdict(list)
-    for report in reports:
+    for raw, report in sources:
+        context = None
         path, language = report["path"], report["language"]
         fortran = language == "Fortran"
         entry = mapped.get(path, {})
@@ -96,7 +103,15 @@ def batch_summary(reports, mapped, inventory):
             else:
                 target = item["ambiguous"] if ambiguous else item["unmapped"]
             if target is not None:
-                target.append({k: row[k] for k in ("name", "line", "end_line", "warnings")})
+                detail = {k: row[k] for k in ("name", "line", "end_line", "warnings")}
+                if drafts and target is item["unmapped"]:
+                    if context is None:
+                        context = DraftSource(raw, report)
+                    try:
+                        detail["rust_signature"] = emit(raw, report | {"routines": [row]}, "rust", context=context)
+                    except ValueError as error:
+                        detail["manual_review"] = str(error)
+                target.append(detail)
             candidates[fortran, key].append(location)
         files.append(item)
 
@@ -128,19 +143,43 @@ def rust_type(spelling, fortran):
     return table[key]
 
 
-def contract(raw, report, inputs=()):
+class DraftSource:
+    """Share file-wide generation checks and logical statement boundaries across drafts."""
+
+    def __init__(self, raw, report):
+        self.problem = None
+        self.statements = []
+        if re.search(rb"(?m)^\s*#", raw):
+            self.problem = "review preprocessing before generation"
+            return
+        try:
+            text = raw.decode()
+        except UnicodeDecodeError:
+            self.problem = "review source encoding before generation"
+            return
+        if report["language"] == "Fortran":
+            self.statements = lexer.fortran_lines(text, lexer.fixed_form(report["path"]))
+
+    def body(self, row):
+        first, last = procedure_span(row)
+        if self.problem:
+            raise ValueError(self.problem)
+        # Compare only physical line numbers, keeping all statements joined by semicolons.
+        start = bisect_left(self.statements, (first,))
+        end = bisect_left(self.statements, (last + 1,), lo=start)
+        return self.statements[start:end]
+
+
+def contract(raw, report, inputs=(), *, context=None):
     """Restrict drafts to explicit declarations under the serial QE type profile."""
     row, = report["routines"]
     fortran = report["language"] == "Fortran"
     names = [lexer.symbol_key(name, fortran) for name in row["arguments"]]
     if len(names) != len(set(names)):
         raise ValueError("duplicate argument names")
-    body = "".join(procedure_lines(raw, row))
-    if re.search(rb"(?m)^\s*#", raw):
-        raise ValueError("review preprocessing before generation")
+    body = (context or DraftSource(raw, report)).body(row)
     if fortran:
-        fixed = lexer.fixed_form(report["path"])
-        for _, statement in lexer.fortran_lines(body, fixed):
+        for _, statement in body:
             statement = lexer.unlabeled(lexer.fortran_code(statement)[0])
             if re.match(r"(?:\w+\s*:\s*)?block\b", statement, re.I):
                 raise ValueError("review block-local declarations")
@@ -192,8 +231,9 @@ def contract(raw, report, inputs=()):
     return row["name"], arguments, result
 
 
-def emit(raw, report, mode, inputs=()):
-    name, args, result = contract(raw, report, inputs)
+def emit(raw, report, mode, inputs=(), *, context=None):
+    context = context or DraftSource(raw, report)
+    name, args, result = contract(raw, report, inputs, context=context)
     if mode == "rust":
         signature = ", ".join(f"{arg}: {ty}" for arg, ty in args)
         suffix = "" if result == "()" else f" -> {result}"
@@ -202,7 +242,7 @@ def emit(raw, report, mode, inputs=()):
             or not args or any(ty != "f64" for _, ty in args)
             or report["definition_count"] != 1):
         raise ValueError("driver requires a single external binary64 function with scalar inputs")
-    statements = lexer.fortran_lines(raw.decode(), lexer.fixed_form(report["path"]))
+    statements = context.statements
     first, last = statements[0][1], statements[-1][1]
     if (not lexer.routine_header(lexer.unlabeled(first), statements[0][0])
             or re.search(r"\b(?:elemental|module)\b", first, re.I)
@@ -237,11 +277,14 @@ def main(argv=None):
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("path", nargs="+", help="path relative to the pinned QE tree")
     parser.add_argument("--batch", action="store_true", help="summarize gaps and same-name candidates across files")
+    parser.add_argument("--drafts", action="store_true", help="include signature drafts or review reasons for unmapped definitions")
     parser.add_argument("--routine", help="one direct definition")
     parser.add_argument("--emit", choices=("json", "rust", "driver"), default="json")
     parser.add_argument("--input", action="append", default=[],
                         help="confirm a reviewed Fortran input without inline INTENT")
     args = parser.parse_args(argv)
+    if args.drafts and not args.batch:
+        parser.error("--drafts requires --batch")
     if args.batch and (args.routine is not None or args.emit != "json" or args.input):
         parser.error("--batch requires whole-file JSON inspection")
     if not args.batch and len(args.path) != 1:
@@ -268,8 +311,8 @@ def main(argv=None):
 
         with ref.pinned_blobs(source, repositories=repositories) as read:
             if args.batch:
-                reports = (load(path)[1] for path in dict.fromkeys(args.path))
-                report = batch_summary(reports, mapped, inventory)
+                sources = (load(path) for path in dict.fromkeys(args.path))
+                report = batch_summary(sources, mapped, inventory, drafts=args.drafts)
             else:
                 raw, report = load(args.path[0])
         if args.emit == "json":

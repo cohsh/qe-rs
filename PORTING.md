@@ -23,6 +23,15 @@ python3 -B tools/translation.py --source "$QE_REFERENCE" --batch \
 
 The tool checks repository revisions and reads the source map once. Each distinct path is scanned once. In `files`, inspect the unmapped definitions even in partially translated files. Review `ambiguous`, `unresolved_mappings` and `mapped_warnings` against the effective declarations. The counts describe direct declarations found in the map. The [single-procedure report](#inspect-one-procedure) also checks Rust bindings.
 
+Add `--drafts` to prepare the signatures of the unmapped, unambiguous definitions in the same scan.
+
+```sh
+python3 -B tools/translation.py --source "$QE_REFERENCE" --batch --drafts \
+  PHonon/PH/find_mode_sym.f90 EPW/src/utilities/utilities.f90 external/wannier90/src/utility.F90
+```
+
+Each `unmapped` entry includes either a `rust_signature` or a `manual_review` reason. The generator uses the same rules as the [single-procedure command](#inspect-one-procedure). Review the original caller and actual definition before using any draft. Keep unresolved branches explicit. Confirm an unannotated input only for a specific procedure, using the individual command.
+
 Use `same_name_candidates` to find declarations in the group and mapped owners elsewhere in the same language. Check for the same operation under other names and across languages. Two examples illustrate the distinction.
 
 - UPF and XClib both declare `matches`. The callers differ in their treatment of trailing blanks. They share the byte search after choosing their own argument lengths.

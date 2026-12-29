@@ -9,6 +9,8 @@ Follow [qe-rs-port](../qe-rs-port/SKILL.md) for source eligibility, reuse, namin
 
 ## Read the effective interface
 
+For related files, start with [batch drafts](../../PORTING.md#plan-a-group-of-related-procedures). Check array sections and each missing intent against the caller. Keep input overrides specific to one routine.
+
 Inspect the pinned blob and all actual callers. Resolve preprocessing, host and use association, generic dispatch, explicit interfaces, implicit types, separate specification statements and compiler kind options. Compare the declaration report with the active definition. For example, run these commands from the project root.
 
 ```sh
