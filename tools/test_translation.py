@@ -1,7 +1,12 @@
 """Exercise the boundary between lexical reports and generated drafts."""
 
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
 import unittest
+from unittest.mock import patch
 
+import translation
 from translation import describe, emit, procedure_lines
 
 
@@ -94,3 +99,79 @@ end subroutine
             self.assertTrue(report["routines"][0]["warnings"])
             with self.subTest(arg=arg), self.assertRaises(ValueError):
                 emit(raw, report, "rust")
+
+
+class BatchInspection(unittest.TestCase):
+    def setUp(self):
+        self.sources = {
+            "first.f90": (b"subroutine Done(n)\nend\nsubroutine Next(x)\nreal(dp) :: x\nend\n"
+                          b"subroutine F\nend\nsubroutine f\nend\n"),
+            "second.f90": b"subroutine NEXT\nend\n",
+            "c.c": b"void Next(void) {} void next(void) {}",
+        }
+        self.inventory = {
+            path: dict(language="Fortran" if path.endswith("f90") else "C", repository=".", oid=path)
+            for path in (*self.sources, "other.c")
+        }
+        self.mapped = {
+            "first.f90": dict(translated_routines=["done", "F", "Generated"], rust_paths=["src/first.rs"]),
+            "other.c": dict(translated_routines=["Next"], rust_paths=["src/other.rs"]),
+        }
+
+    def run_cli(self, *args):
+        output = io.StringIO()
+        with (patch.object(translation.ref, "pinned_repositories", return_value={}) as repos,
+              patch.object(translation.ref, "inventory", return_value=self.inventory),
+              patch.object(translation.ref, "pinned_commits", return_value={".": "revision"}),
+              patch.object(translation.ref, "pinned_blob",
+                           side_effect=lambda _, path, **kw: self.sources[path]) as read,
+              patch.object(translation, "read_map", return_value=({}, self.mapped)) as mappings,
+              patch.object(translation, "describe", wraps=describe) as parse,
+              redirect_stdout(output)):
+            translation.main(["--source", ".", *args])
+            repos.assert_called_once()
+            mappings.assert_called_once()
+            self.assertEqual(read.call_count, parse.call_count)
+            return output.getvalue(), [c.args[1] for c in read.call_args_list]
+
+    def test_single_scan_and_partial_mapping(self):
+        text, paths = self.run_cli("--batch", *self.sources, "first.f90")
+        self.assertEqual(paths, list(self.sources))
+        report = json.loads(text)
+        self.assertEqual([item["path"] for item in report["files"]], paths)
+        first = report["files"][0]
+        self.assertEqual(first["mapped_count"], 1)
+        self.assertEqual(first["mapped_warnings"][0]["name"], "Done")
+        self.assertEqual(first["unresolved_mappings"], ["F", "Generated"])
+        self.assertEqual([d["name"] for d in first["ambiguous"]], ["F", "f"])
+        row, = first["unmapped"]
+        self.assertEqual((row["name"], row["line"], row["end_line"]), ("Next", 3, 5))
+        self.assertTrue(row["warnings"])
+        self.assertNotIn("declarations", row)
+        groups = report["same_name_candidates"]
+        self.assertEqual([[d["name"] for d in group] for group in groups],
+                         [["Next", "NEXT"], ["F", "f"], ["Next", "Next"]])
+        self.assertEqual(groups[-1][1]["rust_paths"], ["src/other.rs"])
+
+    def test_one_path_summary_and_original_cli(self):
+        text, _ = self.run_cli("--batch", "c.c")
+        self.assertEqual(json.loads(text)["files"][0]["definition_count"], 2)
+        text, _ = self.run_cli("c.c", "--routine", "Next")
+        self.assertEqual(json.loads(text)["routines"][0]["declarations"], [])
+        text, _ = self.run_cli("c.c", "--routine", "next", "--emit", "rust")
+        self.assertEqual(text, "fn next();\n")
+
+    def test_reject_mixed_modes_before_loading_sources(self):
+        for args in (("a.c", "b.c"), ("--batch", "a.c", "--routine", "run"),
+                     ("--batch", "a.c", "--input", "x"), ("--batch", "a.c", "--emit", "driver")):
+            with (self.subTest(args=args), patch.object(translation.ref, "pinned_repositories") as repos,
+                  redirect_stderr(io.StringIO()), self.assertRaises(SystemExit)):
+                translation.main(["--source", ".", *args])
+            repos.assert_not_called()
+
+    def test_later_failure_produces_no_partial_report(self):
+        self.sources["c.c"] = b"void Broken(void) {"
+        with (patch.object(translation, "print", create=True) as output,
+              redirect_stderr(io.StringIO()), self.assertRaises(SystemExit)):
+            self.run_cli("--batch", "first.f90", "c.c")
+        output.assert_not_called()

@@ -12,9 +12,27 @@ The goal is a complete Rust implementation of Quantum ESPRESSO 7.6 and its pinne
 
 Use the [program table](README.md#porting-status) and the [source group table](TARGETS.md) together. A translated function, a passing numerical case and a working program have different evidence requirements.
 
+## Plan a group of related procedures
+
+Start with a caller and a result that can be measured. Include its direct dependencies and likely shared implementations. Set `QE_REFERENCE` as described in [verification](VERIFY.md#run-a-comparison-suite). From the project root, inspect the group in a single invocation.
+
+```sh
+python3 -B tools/translation.py --source "$QE_REFERENCE" --batch \
+  PW/src/gweights.f90 Modules/w0gauss.f90 EPW/src/utilities/utilities.f90 PHonon/PH/elphon.f90
+```
+
+The tool checks repository revisions and reads the source map once. Each distinct path is scanned once. In `files`, inspect the unmapped definitions even in partially translated files. Review `ambiguous`, `unresolved_mappings` and `mapped_warnings` against the effective declarations. The counts describe direct declarations found in the map. The [single-procedure report](#inspect-one-procedure) also checks Rust bindings.
+
+Use `same_name_candidates` to find declarations in the group and mapped owners elsewhere in the same language. Check for the same operation under other names and across languages. Two examples illustrate the distinction.
+
+- UPF and XClib both declare `matches`. The callers differ in their treatment of trailing blanks. They share the byte search after choosing their own argument lengths.
+- PHonon `dos_ef` and EPW `dos_ef_seq` have different names and the same local sum. The PHonon collective leaves that sum unchanged in a serial build. Multi-pool execution still requires a reduction.
+
+Assign each shared implementation to one owner. Work on independent callers and comparison inputs together, then run the [affected comparisons](VERIFY.md#run-a-comparison-suite) against one fixed candidate. A batch report never updates the source map.
+
 ## Inspect one procedure
 
-Set `QE_REFERENCE` as described in [verification](VERIFY.md#run-a-comparison-suite). Use [the translation tool](tools/translation.py) from the project root. It reads pinned Git objects and checks the source map. Omitting `--routine` lists all direct definitions found in that file.
+Use [the translation tool](tools/translation.py) from the project root. It reads pinned Git objects and checks the source map. Omitting `--routine` lists all direct definitions found in that file.
 
 ```sh
 python3 -B tools/translation.py --source "$QE_REFERENCE" PHonon/PH/d2mxc.f90 --routine d2mxc

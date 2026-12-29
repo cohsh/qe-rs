@@ -325,11 +325,14 @@ def fortran_declarations(raw, path):
     return modules, bodies
 
 
-def definitions_named(definitions, name, *, fortran):
+def symbol_key(name, fortran):
     """Match source symbols using the case rules of their language."""
-    if fortran:
-        return [row for row in definitions if row["name"].lower() == name.lower()]
-    return [row for row in definitions if row["name"] == name]
+    return name.lower() if fortran else name
+
+
+def definitions_named(definitions, name, *, fortran):
+    key = symbol_key(name, fortran)
+    return [row for row in definitions if symbol_key(row["name"], fortran) == key]
 
 
 def missing_bindings(definition, rust):

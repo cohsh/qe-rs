@@ -22,7 +22,7 @@ DEFAULT_REFERENCE = ROOT.parent / "q-e-7.6"
 INVENTORY = ROOT / "tools/reference_inventory.py"
 INVENTORY_SHA = "227a2aaae56f51a4aad82dbebeee41873bf19f7d582a8cc0b49b79cf3f763db6"
 LEXER = ROOT / "tools/name_lexer.py"
-LEXER_SHA = "5681415c4fb6160b236f254edd01198aa5dd44a5ee96912b8acb30ecd4fdc80c"
+LEXER_SHA = "b591c68ad5ea12239b12440f3b2cb8da384edd63d7278eed92946bc82b91c9b5"
 C_HELPER = ROOT / "tools/c_declarations.py"
 C_HELPER_SHA = "daf55b2ff4880cb7f7538a9d58d8fd9d0257c249ef002de49a02c80df4644149"
 BEEF_GENERATED_HELPER = ROOT / "tools/beef_generated_names.py"
@@ -31,7 +31,7 @@ BEEF_GENERATED_SOURCE = "XClib/beefleg.h"
 BEEF_RNG_MACROS = {"unirandinc0": 632, "unirandex0": 635, "normrand": 638}
 BEEF_HEADER_SHA = "bf58033b3e2cb352e56099466227feebad596e21af6684fccb1e79177b4a3548"
 BEEF_INTERFACE_HELPER = ROOT / "tools/beef_interface_names.py"
-BEEF_INTERFACE_HELPER_SHA = "2469e109a0673a08b0b79e183b401a419dcd8eaea3f08a7dfddfdc85ec207cb5"
+BEEF_INTERFACE_HELPER_SHA = "29e43c93166a0e6b8af19a7804b9dddab15e8765950831e309fecb87f5641f3e"
 BEEF_INTERFACE_SOURCE = "XClib/xc_beef_interface.f90"
 
 

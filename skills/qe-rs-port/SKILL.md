@@ -7,7 +7,7 @@ description: Implement or connect a Quantum ESPRESSO 7.6 routine in qe-rs. Use f
 
 Start from [the source identity checks](../../VERIFY.md#source-identity). Match the file to its blob in [the inventory](../../reference/inventory.json) and check its notices before using it. Include dependencies selected by preprocessing, interfaces and linked submodules.
 
-- Search for the same operation by original symbol, physical role, units and output. Reuse a shared implementation across callers. Keep upstream reference executables in the comparison environment.
+- Check [same-name candidates](../../PORTING.md#plan-a-group-of-related-procedures) and search by physical role, units and output. Inspect caller-specific conversions and reductions before sharing a kernel. Reuse a shared implementation across callers. Keep upstream reference executables in the comparison environment.
 - Use the original declaration spelling for modules, types, procedures, arguments, locals and constants. Preserve the declaration's capitalization even when Fortran callers vary it. Record any Rust-specific spelling or representation changes.
 - Inspect the [translation report](../../PORTING.md#inspect-one-procedure). Use [Fortran to Rust](../fortran-to-rust/SKILL.md) for Fortran procedures and [C to Rust](../c-to-rust/SKILL.md) for C definitions and macros. Apply both at a mixed-language boundary.
 - Exercise the real caller. Check how a second invocation initializes or reuses state, how a failed call leaves storage, and which branch consumes the result. Keep unsupported paths explicit.
