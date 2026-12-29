@@ -1,4 +1,4 @@
-Source distribution, 2026-12-29
+Source distribution, 2026-12-30
 
 The combined Rust port is licensed under the GNU General Public License,
 version 3 only (LICENSE). The Quantum ESPRESSO 7.6 distribution permits
@@ -319,4 +319,10 @@ EPW occupations and density of states (2026-12-29):
 PHonon exchange-correlation response (2026-12-29):
   PHonon/PH/d2mxc.f90 -> src/ph.rs
   Copyright (C) 2001 PWSCF group
+  The fixed QE commit and GPL terms above apply.
+
+PHonon electron-phonon utilities (2026-12-30):
+  PHonon/PH/elphon.f90 -> src/ph.rs (serial dos_ef)
+  Copyright (C) 2001-2018 Quantum ESPRESSO group
+  The local sum shares the EPW implementation in src/epw/utilities.rs.
   The fixed QE commit and GPL terms above apply.

@@ -24,6 +24,17 @@ python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" --rust-t
 
 [The runner](tools/verify.py) checks generated progress, the complete inventory, declaration spelling and optionally all Rust tests before starting comparisons. Use repeated `--case` arguments to select drivers, for example `--case recips --case smearing`. Omit them to run the entire registered suite. Use `--help` to see the current list. Choose a fresh output directory for each run. The runner uses it for temporary files and, unless already configured, Cargo targets. Keep any configured target directory private and outside both trees.
 
+To share the prerequisite checks, select all affected drivers in one command. For example, use a single allocation with enough capacity for three concurrent comparisons.
+
+```sh
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
+  --case smearing --case d2mxc --case w90_utility --jobs 3
+```
+
+`--jobs` defaults to one. A higher value runs independent drivers concurrently after the prerequisites. Each driver builds its reference in a separate directory and writes a separate report. Cargo uses the same target directory within the run. Compiler optimization levels, Rust profiles, numerical threading and acceptance criteria stay the same. Use the full suite with `--rust-tests` for shared changes.
+
+`summary.json` records `elapsed_seconds` for the whole run and for each step, and `comparison_seconds` for the interval containing all selected drivers. Concurrent durations overlap. Compare runs with identical inputs, software, resources and Cargo build state. Keep queue time separate and check each comparison record, including failures.
+
 A failed prerequisite stops the run. After that, independent drivers continue on failure. Inspect the exit status, `summary.json`, individual JSON files and logs. A pass requires the requested build pairs, nonempty comparisons, matching revisions, unchanged candidate files and each driver's acceptance criteria. Missing reports and truncated comparisons fail the run. Review skipped fields, undefined records and diagnostics separately. Results contain local information and stay outside the distribution.
 
 To investigate a prerequisite independently, run its command below. The name checker requires a fresh output path. It checks all repository roots and revisions, compares mapped working files to pinned Git objects and reports candidates for local name review. Inspect those bindings in their actual scopes.
@@ -55,7 +66,7 @@ The reciprocal lattice check compares non-NaN results bit for bit, including sig
 
 For a new comparison, register the driver in [verify.py](tools/verify.py) and use [oracle.py](tools/oracle.py) for source selection, compilation and reporting. The [smearing example](tools/validate_smearing.py) uses one batch per program. It compares occupations, the first and second derivatives and the integrated first moment, then checks `wg` and the energy correction `demet` in Ry at a supplied Fermi energy. On finite inputs it allows 64 binary64 epsilons times one plus the absolute reference value. Unselected spin columns must preserve the input bits. Fermi-Dirac scalars and the Gaussian occupation must agree on which results are zero, including the tails near their cutoffs. The separate Fermi energy solver and the full PW workflow remain open.
 
-The same batch compares EPW `fermi_dirac` at finite and zero temperature and `dos_ef_seq` in states per Ry per unit cell. Zero-temperature output must match bitwise. The reference driver takes the two complete, unedited functions from the pinned EPW utilities module. It records the source hash and line spans and compiles them in isolation with the serial dependencies. This tests the functions independently of the other EPW procedures.
+The same batch compares EPW `fermi_dirac` at finite and zero temperature and `dos_ef_seq` in states per Ry per unit cell. Zero-temperature output must match bitwise. The reference driver takes the two complete, unedited functions from the pinned EPW utilities module. It records the source hash and line spans and compiles them in isolation with the serial dependencies. The same input also reaches the original PHonon `dos_ef` from `PHonon/PH/elphon.f90`. The reference compiles its complete definition with the serial `mp_pools` and `mp` modules. The 14th output records the PHonon result separately from EPW. Both use the same units and tolerance. A passing serial comparison leaves the MPI reduction and the calling electron-phonon workflows open.
 
 The [Wannier90 comparison](tools/validate_w90_utility.py) compiles the pinned constants, I/O and utility modules. It requires exact binary64 words for the fractional vector, its Cartesian image and the translated vector. Cases include a left-handed skew cell, signed zero and points on either side of a unit-cell boundary. Reciprocal lattice vectors include the factor of two pi. The occupation and coordinate comparisons use GNU linker section collection to omit uncalled dependencies.
 
@@ -78,7 +89,13 @@ The suite keeps two reference limitations visible. In `rgen`, check the original
 
 For the legacy reader, the distributed `C.UPF` and `Rh.pbe-rrkjus_lb.UPF` lack part of the projector record. An original read error leaves a cutoff undefined. The strict Rust reader can reject the undefined element before producing a dump. The missing dump fails the comparison. Inspect the defined and undefined subsets independently. The optional recovery routine is a separate API.
 
-To check a regression, run the same drivers on the previous and current Rust sources with the same upstream objects, compiler flags, input hashes and profiles. Compare output digests and diagnostics for each build pair. Unchanged failures are still failures.
+For regression checks, stage the complete earlier revision in a fresh private directory. Some numerical drivers also check the identities of integration tests. Omitting the tests can prevent even a focused comparison from running.
+
+```sh
+git archive --format=tar "$BASE_COMMIT" | tar -xf - -C "$BASE_TREE"
+```
+
+Use separate Cargo target and result directories for the two revisions. Run the same drivers on the previous and current Rust sources with the same upstream objects, compiler flags, input hashes and profiles. Compare output digests and diagnostics for each build pair. Unchanged failures are still failures.
 
 ## Updating progress
 

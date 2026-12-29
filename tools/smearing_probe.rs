@@ -1,9 +1,10 @@
-//! Separate-process probe of QE occupations and PW and EPW observables.
+//! Separate-process probe of QE occupations and PW, EPW and PHonon observables.
 pub mod probe_values;
 
 use probe_values::read_values;
 use qe_rs::epw::utilities::{dos_ef_seq, fermi_dirac};
 use qe_rs::fortran::FArray;
+use qe_rs::ph;
 use qe_rs::pw::gweights_only;
 use qe_rs::smearing::{w0gauss, w1gauss, w2gauss, wgauss};
 
@@ -39,18 +40,19 @@ fn main() -> probe_values::ProbeResult {
             w2gauss(x, n).map_err(|e| e.message)?,
             demet,
         ];
-        let epw = [
+        let epw_and_ph = [
             fermi_dirac(x, values[2]),
             fermi_dirac(x, 0.0),
             dos_ef_seq(n, values[2], values[1], &et, &wk, 2, 2)?,
             fermi_dirac(x, 1.0),
+            ph::dos_ef(n, values[2], values[1], &et, &wk, 2, 2)?,
         ];
         probe_values::word_record(
             out,
             scalars
                 .into_iter()
                 .chain(wg.as_defined_slice()?.iter().copied())
-                .chain(epw),
+                .chain(epw_and_ph),
         )?;
         Ok(())
     })

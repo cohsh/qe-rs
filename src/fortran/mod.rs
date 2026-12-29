@@ -12,7 +12,7 @@ mod pointer;
 
 pub use array::{ArrayError, FArray};
 pub use chars::FChar;
-pub(crate) use chars::trim;
+pub(crate) use chars::{find, trim};
 pub use pointer::{FPointer, PointerError};
 
 /// Serial QE communicator declarations shared by FFTXlib and XClib.

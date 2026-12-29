@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare QE occupations, PW band weights and serial EPW functions."""
+"""Compare QE occupations, PW band weights and serial EPW and PHonon functions."""
 from functools import partial
 import math
 import random
@@ -11,10 +11,11 @@ import translation
 SOURCES = ("Modules/kind.f90", "Modules/constants.f90", "Modules/wgauss.f90",
            "Modules/w0gauss.f90", "Modules/w1gauss.f90", "PW/src/gweights.f90",
            "EPW/src/ep_constants.f90", "UtilXlib/parallel_include.f90",
-           "UtilXlib/util_param.f90", "UtilXlib/mp.f90")
+           "UtilXlib/util_param.f90", "UtilXlib/mp.f90", "Modules/mp_pools.f90")
 UTILITIES = "EPW/src/utilities/utilities.f90"
+ELPHON = "PHonon/PH/elphon.f90"
 RUST_FILES = ("src/constants.rs", "src/math.rs", "src/smearing.rs", "src/pw/gweights.rs",
-              "src/fortran/array.rs", "src/epw/utilities.rs", "tools/smearing_probe.rs")
+              "src/fortran/array.rs", "src/epw/utilities.rs", "src/ph.rs", "tools/smearing_probe.rs")
 # Allow for the recurrence through order ten, intrinsic functions and four additions.
 TOL = 64 * sys.float_info.epsilon
 DRIVER = """program smearing_oracle
@@ -24,8 +25,8 @@ DRIVER = """program smearing_oracle
   implicit none
   integer :: n, is, status
   integer(i8b) :: words(13)
-  real(DP) :: v(13), et(2,2), wg(2,2), demet, results(13)
-  real(DP), external :: wgauss, w0gauss, w1gauss, w2gauss
+  real(DP) :: v(13), et(2,2), wg(2,2), demet, results(14)
+  real(DP), external :: wgauss, w0gauss, w1gauss, w2gauss, dos_ef
   do
      read(input_unit, *, iostat=status) n, is
      if (status == iostat_end) exit
@@ -37,8 +38,8 @@ DRIVER = """program smearing_oracle
      call gweights_only(2, v(4:5), is, [1,2], 2, 1.0_DP, v(3), n, et, v(2), demet, wg)
      results = [wgauss(v(1), n), w0gauss(v(1), n), w1gauss(v(1), n), w2gauss(v(1), n), demet, wg, &
                 fermi_dirac(v(1), v(3)), fermi_dirac(v(1), 0.0_DP), dos_ef_seq(n, v(3), v(2), et, v(4:5), 2, 2), &
-                fermi_dirac(v(1), 1.0_DP)]
-     write(output_unit, '(13(Z16.16,1X))') transfer(results, words, 13)
+                fermi_dirac(v(1), 1.0_DP), dos_ef(n, v(3), v(2), et, v(4:5), 2, 2)]
+     write(output_unit, '(14(Z16.16,1X))') transfer(results, words, 14)
   end do
 end program smearing_oracle
 
@@ -54,20 +55,24 @@ end subroutine errore
 
 def reference_driver(source, report):
     """Keep the pinned function bodies verbatim, omitting unrelated module procedures."""
-    raw = harness.pinned_blob(source, UTILITIES)
-    report["source_sha256"][UTILITIES] = harness.sha(raw)
     report["comparison_tools_sha256"].update(harness.source_hashes(translation.HELPERS))
-    definitions = translation.describe(raw, UTILITIES, "Fortran")["routines"]
-    spans = report["epw_lines"] = {}
 
-    def selected(name):
-        row = translation.select(definitions, name, fortran=True)
-        spans[name] = [row["line"], row["end_line"]]
-        return "".join(translation.procedure_lines(raw, row))
+    def selected(path, label, *names):
+        raw = harness.pinned_blob(source, path)
+        report["source_sha256"][path] = harness.sha(raw)
+        definitions = translation.describe(raw, path, "Fortran")["routines"]
+        spans = report[label] = {}
+        bodies = []
+        for name in names:
+            row = translation.select(definitions, name, fortran=True)
+            spans[name] = [row["line"], row["end_line"]]
+            bodies.extend(translation.procedure_lines(raw, row))
+        return "".join(bodies)
 
     return ("module utilities\n  implicit none\ncontains\n"
-            + selected("dos_ef_seq") + selected("fermi_dirac")
-            + "end module utilities\n" + DRIVER)
+            + selected(UTILITIES, "epw_lines", "dos_ef_seq", "fermi_dirac")
+            + "end module utilities\n"
+            + selected(ELPHON, "phonon_lines", "dos_ef") + DRIVER)
 
 
 def corpus(seed, random_cases):
@@ -89,13 +94,14 @@ def corpus(seed, random_cases):
 def compare(cases, expected, actual):
     errors = []
     maximum = 0.0
-    retained = failed = 0
+    retained = failed = phonon_values = 0
     # 0:4 QE scalars, 4 demet, 5:9 wg, 9:11 EPW occupations,
-    # 11 DOS, 12 EPW occupation at unit T to exercise the exact cutoffs.
+    # 11 EPW DOS, 12 EPW occupation at unit T, 13 PHonon DOS after serial mp_sum.
     for (n, spin, words), ref, result in zip(cases, expected, actual, strict=True):
         bad = False
         for i, (left, right) in enumerate(zip(ref, result, strict=True)):
             a, b = map(harness.bits_float, (left, right))
+            phonon_values += i == 13
             if 5 <= i < 9 and spin and (i - 5) // 2 + 1 != spin:
                 retained += 1
                 ok = left == right == words[i + 4]
@@ -112,7 +118,7 @@ def compare(cases, expected, actual):
                     errors.append(dict(order=n, spin=spin, x_bits=words[0], field=i,
                                        reference_bits=left, rust_bits=right))
         failed += bad
-    return dict(cases=len(cases), failed_cases=failed, retained_values=retained,
+    return dict(cases=len(cases), failed_cases=failed, retained_values=retained, phonon_values=phonon_values,
                 maximum_finite_absolute_error=maximum, failure_examples=errors)
 
 
@@ -135,7 +141,7 @@ def main():
     harness.compare_batches(
         args, source, compiler, env, report, name="smearing-probe", sources=SOURCES,
         driver=driver, cases=cases, inputs=inputs,
-        parse_output=partial(harness.parse_hex_records, width=13), compare=compare,
+        parse_output=partial(harness.parse_hex_records, width=14), compare=compare,
         flags=("-cpp", *harness.FORTRAN_FLAGS, *harness.SECTION_FLAGS),
     )
     return harness.finish(args, report)

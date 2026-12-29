@@ -4,8 +4,8 @@
 //! `ParsedVersion` and `VersionError` are Rust result/safety records, not QE
 //! derived types; runtime record helpers have no original declaration counterpart.
 
-use crate::fortran::FChar;
 use crate::fortran::list_read::{ListValue, RecordFile};
+use crate::fortran::{FChar, find};
 
 /// Convert the 26 ASCII lowercase letters, retaining every other byte.
 pub fn capital(string: &[u8]) -> Vec<u8> {
@@ -22,7 +22,7 @@ pub fn isnumeric(in_char: u8) -> bool {
 
 /// Fortran INDEX(string2, string1), including trailing spaces and empty needles.
 pub fn matches(string1: &[u8], string2: &[u8]) -> bool {
-    string1.is_empty() || string2.windows(string1.len()).any(|part| part == string1)
+    find(string2, string1).is_some()
 }
 
 pub fn imatches(string1: &[u8], string2: &[u8]) -> bool {

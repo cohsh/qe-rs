@@ -14,11 +14,10 @@ use super::dft_setting_params::{DftSettingParams, notset};
 use super::error::{XclibStop, xclib_error, xclib_infomsg};
 use super::qe_dft_list::DftList;
 use super::xclib_utils_and_para::XclibUtils;
-use crate::fortran::FChar;
 use crate::fortran::format::{Format, FormatError};
 use crate::fortran::formatted_write::{write_formatted, write_internal};
 use crate::fortran::list_read::{ListValue, RecordFile};
-use crate::fortran::trim;
+use crate::fortran::{FChar, find, trim};
 use std::fmt;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -62,17 +61,11 @@ pub struct XcSettings {
 
 /// Public CHARACTER(1) routine: ASCII mapping, preserving all other bytes.
 pub fn capital(in_char: u8) -> u8 {
-    if in_char.is_ascii_lowercase() {
-        in_char - b'a' + b'A'
-    } else {
-        in_char
-    }
+    in_char.to_ascii_uppercase()
 }
 
 fn matches(string1: &[u8], string2: &[u8]) -> bool {
-    let string1 = trim(string1);
-    let string2 = trim(string2);
-    string1.is_empty() || string2.windows(string1.len()).any(|part| part == string1)
+    find(trim(string2), trim(string1)).is_some()
 }
 
 fn uppercase_prefix(value: &[u8], width: usize) -> Result<Vec<u8>, XcSettingsError> {
@@ -155,7 +148,7 @@ impl XcSettings {
     fn matching(&mut self, dft_: &[u8], name: &[FChar<4>]) -> Result<i32, XcSettingsError> {
         let mut matching = notset;
         for i in (0..name.len()).rev() {
-            if matches(name[i].as_bytes(), trim(dft_)) {
+            if matches(name[i].as_bytes(), dft_) {
                 if matching == notset || name[i].trimmed_bytes() == b"REVX" {
                     matching = i as i32;
                 } else if name[i].trimmed_bytes() != b"B88" && name[i].trimmed_bytes() != b"CX0" {
@@ -178,7 +171,7 @@ impl XcSettings {
     fn matching_shortIDs(&mut self, dft_: &[u8]) -> Result<(), XcSettingsError> {
         if [b"_X_".as_slice(), b"_C_", b"_K_", b"_XC_"]
             .iter()
-            .any(|name| matches(name, trim(dft_)))
+            .any(|name| matches(name, dft_))
         {
             self.stop(b"matching_shortIDs", b"It looks like one or more Libxc names have been put as input, but since v7.0 the index notation only is allowed. Check the QE user guide or the comments in this routine.", 1)?;
         }
@@ -770,6 +763,15 @@ fn character(bytes: &[u8]) -> ListValue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matches_trims_only_trailing_blanks() {
+        assert!(matches(b"PBE ", b"PBE"));
+        assert!(matches(b"   ", b""));
+        assert!(!matches(b" PBE", b"PBE "));
+        assert!(!matches(b"PBE\t", b"PBE "));
+    }
+
     #[test]
     fn private_get_dft_name_copies_all_32_bytes_rust_only() {
         let mut settings = XcSettings::new();

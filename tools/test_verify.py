@@ -1,4 +1,5 @@
 """Regression tests for verification evidence and incomplete comparisons."""
+import json
 from pathlib import Path
 from subprocess import CompletedProcess
 import tempfile
@@ -36,6 +37,10 @@ class ComparisonEvidence(unittest.TestCase):
             verify.verify(None, None, iter(()), "gfortran", False)
         for row in self.rows:
             row.update(retained_values=4)
+        with self.assertRaisesRegex(ValueError, "PHonon"):
+            verify.report_counts("smearing", self.report)
+        for row in self.rows:
+            row.update(phonon_values=3)
         self.assertEqual(verify.report_counts("smearing", self.report)["inputs"], 3)
         self.rows[0].update(retained_values=3)
         with self.assertRaises(ValueError):
@@ -79,8 +84,83 @@ class ComparisonEvidence(unittest.TestCase):
             out = Path(tmp) / "results"
             self.assertFalse(verify.verify(Path(tmp), out, ["recips"], "gfortran", True))
             run.assert_called_once()
+            summary = json.loads((out / "summary.json").read_bytes())
+            self.assertEqual(list(summary["steps"]), ["status"])
+            self.assertEqual(summary["comparison_seconds"], 0)
+            self.assertGreaterEqual(summary["elapsed_seconds"], summary["steps"]["status"]["elapsed_seconds"])
             with self.assertRaises(FileExistsError):
                 verify.verify(Path(tmp), out, ["recips"], "gfortran", True)
+
+    def test_invalid_jobs_rejected_before_output(self):
+        for value in (0, -1, True, 1.5, "bad"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                verify.verify(None, None, ["cell"], "gfortran", False, jobs=value)
+
+    def synthetic_run(self, *, fail=None, changed=False, **options):
+        """Exercise the actual pool with synthetic reports and separate log files."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "results"
+            calls = []
+
+            def run(command, *, stdout, **kwargs):
+                name = Path(stdout.name).stem
+                calls.append(name)
+                stdout.write(name.encode())
+                if name == "names":
+                    report = out / "names" / "report.json"
+                    report.parent.mkdir()
+                    report.write_text(json.dumps(dict(passed=True, coverage=dict(actual={}))))
+                if "--report" in command:
+                    report = command[command.index("--report") + 1]
+                    report.write_text(json.dumps(self.report | dict(passed=name != fail)))
+                return CompletedProcess(command, int(name == fail))
+
+            requested = ["cell", "d2mxc", "cell", "cell_wrappers"]
+            snapshots = [{}, {"source": "modified"} if changed else {}]
+            with patch.object(verify, "candidate_hashes", side_effect=snapshots), \
+                    patch.object(verify.subprocess, "run", side_effect=run):
+                passed = verify.verify(Path(tmp), out, requested, "gfortran", True, **options)
+            summary = json.loads((out / "summary.json").read_bytes())
+            self.assertEqual(summary["passed"], passed)
+            self.assertEqual(calls[:4], ["status", "inventory", "names", "rust"])
+            self.assertEqual(summary["requested"], ["cell", "d2mxc", "cell_wrappers"])
+            self.assertCountEqual(calls[4:], summary["requested"])
+            self.assertEqual(list(summary["steps"]), calls[:4] + summary["requested"])
+            self.assertGreaterEqual(summary["elapsed_seconds"], summary["comparison_seconds"])
+            for name, entry in summary["steps"].items():
+                self.assertEqual((out / (name + ".log")).read_text(), name)
+                self.assertGreaterEqual(entry["elapsed_seconds"], 0)
+                if name in summary["requested"]:
+                    self.assertGreaterEqual(summary["comparison_seconds"], entry["elapsed_seconds"])
+            return summary
+
+    def test_parallel_and_serial_evidence_match(self):
+        serial = self.synthetic_run()
+        # Consume futures in reverse order to force a different completion order
+        # without depending on scheduling delays.
+        with patch.object(verify, "as_completed", side_effect=lambda pending: reversed(tuple(pending))):
+            parallel = self.synthetic_run(jobs=2)
+        self.assertTrue(serial["passed"] and parallel["passed"])
+        self.assertEqual((serial["jobs"], parallel["jobs"]), (1, 2))
+        for name, row in serial["steps"].items():
+            other = parallel["steps"][name]
+            row.pop("elapsed_seconds")
+            other.pop("elapsed_seconds")
+            self.assertEqual(row, other)
+
+    def test_parallel_failure_preserves_other_reports(self):
+        summary = self.synthetic_run(jobs=2, fail="cell")
+        self.assertFalse(summary["passed"])
+        self.assertEqual(summary["steps"]["cell"]["error"], "comparison failed")
+        for name in ("d2mxc", "cell_wrappers"):
+            self.assertTrue(summary["steps"][name]["passed"])
+            self.assertEqual(summary["steps"][name]["comparison_records"], 4)
+
+    def test_parallel_rejects_changed_candidate(self):
+        summary = self.synthetic_run(jobs=2, changed=True)
+        self.assertTrue(all(row["passed"] for row in summary["steps"].values()))
+        self.assertFalse(summary["unchanged"])
+        self.assertFalse(summary["passed"])
 
     def test_c_builds_require_c_flags(self):
         self.report["cases_by_routine"] = dict(gcor2=1, corpbe=1, corpbespin=1)

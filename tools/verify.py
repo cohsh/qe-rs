@@ -2,16 +2,27 @@
 """Check a pinned QE checkout and run independent numerical comparisons."""
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+from time import monotonic
 
 from oracle import COMPILERS, add_compiler, PROJECT, pinned_commits, REFERENCE_COMMIT, THREAD_COUNTS, sha, source_hashes
 
 DRIVERS = ("recips", "cell", "cell_wrappers", "sort", "quadrature", "ylmr2",
            "rgen", "blas_vector", "upf", "smearing", "w90_utility", "d2mxc", "pz", "pbecor")
+DEFAULT_JOBS = 1
+
+
+def job_count(value):
+    if isinstance(value, str):
+        value = int(value)
+    if type(value) is not int or value < 1:
+        raise ValueError("jobs must be a positive integer")
+    return value
 
 
 def language(name):
@@ -61,6 +72,8 @@ def report_counts(name, report, *, details=None):
             if name == "pbecor" and any(not 0 < row["retained_values"] < row["output_values"]
                                          for row in rows):
                 raise ValueError("missing retained or computed PBE cells")
+        if name == "smearing" and any(row.get("phonon_values") != report["cases"] for row in rows):
+            raise ValueError("incomplete PHonon DOS comparison")
         inputs = [(None, None)]
         undefined = len(report.get("undefined_domains", []))
         count, scale, failed = {
@@ -97,7 +110,9 @@ def candidate_hashes():
     return source_hashes(paths)
 
 
-def verify(source, output, drivers, compiler, rust_tests, c_compiler=COMPILERS["c"]):
+def verify(source, output, drivers, compiler, rust_tests, c_compiler=COMPILERS["c"], *, jobs=DEFAULT_JOBS):
+    started = monotonic()
+    jobs = job_count(jobs)
     drivers = tuple(dict.fromkeys(drivers))
     if not drivers or not set(drivers).issubset(DRIVERS):
         raise ValueError("select at least one registered comparison")
@@ -108,15 +123,19 @@ def verify(source, output, drivers, compiler, rust_tests, c_compiler=COMPILERS["
     env.pop("PYTHONPATH", None)
     env["PYTHONNOUSERSITE"] = "1"
     summary = {"reference_commit": REFERENCE_COMMIT, "candidate_sha256": candidate_hashes(),
+               "jobs": jobs, "comparison_seconds": 0.0,
                "requested": list(drivers), "steps": {}, "passed": False}
     python = [sys.executable, "-IB"]
 
     def save():
-        (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        summary["elapsed_seconds"] = monotonic() - started
+        pending = output / "summary.tmp"
+        pending.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        pending.replace(output / "summary.json")
 
     def step(name, command, report=None):
-        entry = summary["steps"][name] = {"passed": False}
-        save()
+        step_start = monotonic()
+        entry = {"passed": False}
         try:
             with (output / f"{name}.log").open("xb") as log:
                 result = subprocess.run(command, cwd=PROJECT, env=env, stdout=log,
@@ -135,25 +154,49 @@ def verify(source, output, drivers, compiler, rust_tests, c_compiler=COMPILERS["
             entry["passed"] = result.returncode == 0
         except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
             entry["error"] = str(error)
+        entry["elapsed_seconds"] = monotonic() - step_start
+        return entry
+
+    def record(name, entry):
+        summary["steps"][name] = entry
         save()
         print(name, json.dumps(entry), flush=True)
         return entry["passed"]
 
-    if not (step("status", [*python, "tools/port_status.py", "--check"])
-            and step("inventory", [*python, "tools/reference_inventory.py", "--reference", source, "--check"])
-            and step("names", [*python, "tools/check_upstream_names.py", "--reference", source,
-                               "--output", output / "names"], output / "names/report.json")):
-        return False
-    if rust_tests and not step("rust", ["cargo", "test", "--locked", "--offline", "--all-features"]):
-        return False
-    for name in drivers:
+    prerequisites = [
+        ("status", [*python, "tools/port_status.py", "--check"], None),
+        ("inventory", [*python, "tools/reference_inventory.py", "--reference", source, "--check"], None),
+        ("names", [*python, "tools/check_upstream_names.py", "--reference", source,
+                   "--output", output / "names"], output / "names/report.json"),
+    ]
+    if rust_tests:
+        prerequisites.append(("rust", ["cargo", "test", "--locked", "--offline", "--all-features"], None))
+    for name, command, report in prerequisites:
+        summary["steps"][name] = {"passed": False}
+        save()
+        if not record(name, step(name, command, report)):
+            return False
+
+    def compare(name):
         path = output / f"{name}.json"
         lang = language(name)
         command = [sys.executable, "-B", f"tools/validate_{name}.py", "--source", source,
                    f"--{lang}-compiler", c_compiler if lang == "c" else compiler, "--report", path]
         if name == "upf":
             command.extend(["--reader", "both"])
-        step(name, command, path)
+        return step(name, command, path)
+
+    # Reserve the requested order. Only this thread publishes results, including
+    # failures, while each driver owns its log, report and temporary build tree.
+    summary["steps"].update((name, {"passed": False}) for name in drivers)
+    save()
+    comparison_start = monotonic()
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        futures = {pool.submit(compare, name): name for name in drivers}
+        for future in as_completed(futures):
+            entry = future.result()
+            summary["comparison_seconds"] = monotonic() - comparison_start
+            record(futures[future], entry)
     summary["unchanged"] = candidate_hashes() == summary["candidate_sha256"]
     summary["passed"] = summary["unchanged"] and all(item["passed"] for item in summary["steps"].values())
     save()
@@ -167,6 +210,8 @@ def main():
     for lang in COMPILERS:
         add_compiler(parser, lang)
     parser.add_argument("--rust-tests", action="store_true", help="run all Rust tests before comparisons")
+    parser.add_argument("--jobs", type=job_count, default=DEFAULT_JOBS, metavar="N",
+                        help="run up to N independent comparison drivers at once (default %(default)s)")
     parser.add_argument("--case", choices=DRIVERS, action="append", help="repeat to select drivers, default all")
     args = parser.parse_args()
     source = args.source.resolve()
@@ -177,7 +222,7 @@ def main():
         parser.error("enable Python assertions")
     os.umask(0o077)
     return int(not verify(source, output, args.case or DRIVERS,
-                          args.fortran_compiler, args.rust_tests, args.c_compiler))
+                          args.fortran_compiler, args.rust_tests, args.c_compiler, jobs=args.jobs))
 
 
 if __name__ == "__main__":

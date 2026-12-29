@@ -1,8 +1,26 @@
-//! PHonon routines from QE 7.6.
-//! `PHonon/PH/d2mxc.f90`, Copyright (C) 2001 PWSCF group.
-//! GPL-2.0-or-later. Rust translation, 2026-12-29.
+//! PHonon routines from QE 7.6, GPL-2.0-or-later.
+//! - `PHonon/PH/d2mxc.f90`, Copyright (C) 2001 PWSCF group. Rust translation, 2026-12-29.
+//! - `PHonon/PH/elphon.f90`, Copyright (C) 2001-2018 Quantum ESPRESSO group.
+//!   Rust translation of `dos_ef`, 2026-12-30.
 
+use crate::epw::utilities::{DosError, dos_ef_seq};
+use crate::fortran::FArray;
 use crate::xc::corr_lda;
+
+/// Serial density of states at `ef` in states per Ry per unit cell.
+/// Supply every k point. The original `mp_sum` over `inter_pool_comm` is
+/// a no-op in a serial build, leaving the same band sum as EPW.
+pub fn dos_ef(
+    ngauss: i32,
+    degauss: f64,
+    ef: f64,
+    et: &FArray<f64, 2>,
+    wk: &FArray<f64, 1>,
+    nks: i32,
+    nbnd: i32,
+) -> Result<f64, DosError> {
+    dos_ef_seq(ngauss, degauss, ef, et, wk, nks, nbnd)
+}
 
 /// Second density derivative of the exchange-correlation potential (Ry bohr⁶ per electron²),
 /// using the Perdew–Zunger parametrization of Ceperley–Alder data.
@@ -65,6 +83,14 @@ mod tests {
     use super::*;
     use crate::xc::dft_setting_params::DftSettingParams;
     use crate::xc::qe_drivers_d_lda_lsda::dmxc_lda;
+
+    #[test]
+    fn serial_dos_uses_one_weight_per_k_point() {
+        // One, two and zero bands at ef, each contributing twice its weight.
+        let et = FArray::from_vec([2, 3], [0, -1], vec![1.0, 64.0, 1.0, 1.0, 64.0, 64.0]).unwrap();
+        let wk = FArray::from_vec([3], [0], vec![0.25, 0.5, 0.25]).unwrap();
+        assert_eq!(dos_ef(-99, 0.125, 1.0, &et, &wk, 3, 2), Ok(2.5));
+    }
 
     #[test]
     fn both_branches_follow_the_slope_of_the_lda_potential_derivative() {

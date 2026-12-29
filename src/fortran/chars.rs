@@ -7,6 +7,17 @@ pub(crate) fn trim(bytes: &[u8]) -> &[u8] {
     &bytes[..end]
 }
 
+/// Forward Fortran INDEX as a zero-based byte offset. The caller selects
+/// the character lengths, including any trailing blanks to keep.
+pub(crate) fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    haystack
+        .windows(needle.len())
+        .position(|part| part == needle)
+}
+
 /// Fixed-width Fortran CHARACTER: byte indexing, blank padding and truncation.
 #[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct FChar<const N: usize> {
@@ -77,5 +88,17 @@ impl<const N: usize> fmt::Debug for FChar<N> {
 impl<const N: usize> fmt::Display for FChar<N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", String::from_utf8_lossy(self.trimmed_bytes()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::find;
+
+    #[test]
+    fn forward_index_uses_the_first_byte_offset() {
+        assert_eq!(find(b"", b""), Some(0));
+        assert_eq!(find(b"\xff\0ababa", b"aba"), Some(2));
+        assert_eq!(find(b"x", b"x "), None);
     }
 }

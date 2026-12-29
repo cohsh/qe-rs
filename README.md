@@ -8,12 +8,12 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**150 / 9,988 source files (1.50%)** have Rust mappings covering 474 routines.
+**151 / 9,988 source files (1.51%)** have Rust mappings covering 475 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | `PW` | `▌···················` | 8 / 325 | 2.46% | 1 | 0 | 7 |
-| `PHonon` | `▏···················` | 1 / 260 | 0.38% | 1 | 0 | 0 |
+| `PHonon` | `▏···················` | 2 / 260 | 0.77% | 2 | 0 | 0 |
 | `PP` | `····················` | 0 / 150 | 0.00% | 0 | 0 | 0 |
 | `EPW` | `▏···················` | 1 / 142 | 0.70% | 1 | 0 | 0 |
 | `external/wannier90` | `▏···················` | 1 / 129 | 0.78% | 1 | 0 | 0 |
@@ -40,7 +40,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 64 have numerical comparisons for the mapped scope, 22 have partial checks and 64 have implementation records only.
+Of the mapped files, 65 have numerical comparisons for the mapped scope, 22 have partial checks and 64 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -52,7 +52,7 @@ Each bar spans zero to 100%. A narrow sliver indicates a nonzero share below the
 
 The port includes [EPW](https://gitlab.com/QEF/q-e/-/tree/qe-7.6/EPW) and the [pinned Wannier90 source](https://github.com/wannier-developers/wannier90/tree/1d6b187374a2d50b509e5e79e2cab01a79ff7ce1) in its scope. The [EPW build](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/CMakeLists.txt) links the Wannier90 library. Track that interface separately from the standalone Wannier90 executables and the `pw2wannier90.x` converter in QE's PP directory.
 
-[EPW utilities](src/epw/utilities.rs) implement the Fermi occupation and the serial density of states at a supplied Fermi energy. The occupation is used in [EPW self-energies](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/src/selfen.f90). [Wannier90 coordinate routines](src/w90_utility.rs) convert Cartesian and fractional vectors and translate centres into the home unit cell. The self-energy calculation, Wannier localisation and program interfaces remain open.
+[EPW utilities](src/epw/utilities.rs) implement the Fermi occupation and the serial density of states at a supplied Fermi energy. [PHonon](src/ph.rs) shares the serial density-of-states sum. The occupation is used in [EPW self-energies](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/src/selfen.f90). [Wannier90 coordinate routines](src/w90_utility.rs) convert Cartesian and fractional vectors and translate centres into the home unit cell. The self-energy calculation, Wannier localisation and program interfaces remain open.
 
 ## Build and test
 
@@ -76,6 +76,8 @@ python3 -IB tools/port_status.py --check
 ```
 
 For example, [PW startup](src/pw/init_run.rs) implements `pre_init` from `PW/src/init_run.f90`. The enclosing `init_run` procedure is still pending. The [PW module](src/pw/mod.rs) shows how the routines are exposed.
+
+For related files, [inspect a group of procedures](PORTING.md#plan-a-group-of-related-procedures) with `translation.py --batch`. The [comparison runner](VERIFY.md#run-a-comparison-suite) accepts multiple cases and can run independent comparisons in parallel with `--jobs`.
 
 ## Development guides
 

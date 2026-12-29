@@ -19,7 +19,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `LR_Modules` | 0 / 79 | 0.00% | 0 | 0 | 0 |
 | `Modules` | 12 / 205 | 5.85% | 8 | 1 | 3 |
 | `NEB` | 0 / 38 | 0.00% | 0 | 0 | 0 |
-| `PHonon` | 1 / 260 | 0.38% | 1 | 0 | 0 |
+| `PHonon` | 2 / 260 | 0.77% | 2 | 0 | 0 |
 | `PIOUD` | 0 / 22 | 0.00% | 0 | 0 | 0 |
 | `PP` | 0 / 150 | 0.00% | 0 | 0 | 0 |
 | `PW` | 8 / 325 | 2.46% | 1 | 0 | 7 |

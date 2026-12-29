@@ -1,5 +1,11 @@
 # Changes from Quantum ESPRESSO
 
+## 2026-12-30
+
+- PHonon `dos_ef` reuses the EPW band sum in the serial configuration. The comparison checks each result against its own original procedure.
+- UPF, XML parsing and XClib now share byte search while preserving the original handling of trailing blanks.
+- Batch inspection reports unmapped procedures, ambiguous names and reuse candidates. The comparison runner can schedule independent drivers concurrently and records elapsed time for each step.
+
 ## 2026-12-29
 
 This distribution translates selected components of Quantum ESPRESSO 7.6 and its pinned dependencies into Rust. The [source map](reference/port-map.json) records each covered source object, its Rust paths and the names of the translated routines. The [upstream lock](reference/upstream-lock.json) identifies the source revisions. [NOTICE](NOTICE) records component attribution and earlier translation dates.

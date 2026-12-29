@@ -2119,11 +2119,24 @@
       "translated_routines": [
         "d2mxc"
       ]
+    },
+    {
+      "rust_paths": [
+        "src/ph.rs",
+        "src/epw/utilities.rs"
+      ],
+      "source_blob": "361a79cc7082d64bc222b5a2dcc95ad04dfc08cd",
+      "source_path": "PHonon/PH/elphon.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "dos_ef"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 474,
+  "standalone_translated_routine_count": 475,
   "supported_qe_executables": [],
   "upstream_commit": "9f93ddec427d2b9a45bb72d828c6d324f62fcabd",
   "whole_project_complete": false

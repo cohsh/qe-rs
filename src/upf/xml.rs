@@ -15,8 +15,7 @@
 )]
 
 use crate::fortran::list_read::{ListValue, RecordFile};
-use crate::fortran::trim;
-use crate::fortran::{Complex64, FArray, FChar};
+use crate::fortran::{Complex64, FArray, FChar, find, trim};
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
@@ -45,14 +44,6 @@ fn adjusted(bytes: &[u8]) -> &[u8] {
     let bytes = trim(bytes);
     let first = bytes.iter().position(|&x| x != b' ').unwrap_or(bytes.len());
     &bytes[first..]
-}
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() {
-        return Some(0);
-    }
-    haystack
-        .windows(needle.len())
-        .position(|part| part == needle)
 }
 fn domain(message: &str) -> XmlError {
     XmlError::UndefinedReferenceDomain(message.into())
