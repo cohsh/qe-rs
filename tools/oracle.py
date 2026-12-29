@@ -1,0 +1,289 @@
+"""Shared build and reporting steps for independent QE comparison drivers."""
+
+import argparse
+import hashlib
+import json
+from collections import Counter
+from functools import partial
+import math
+import os
+from pathlib import Path
+import platform
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+from reference_inventory import COMMIT as REFERENCE_COMMIT, PROJECT, pinned_blob, pinned_commits
+
+
+LAPACK_COMMIT = pinned_commits()["external/lapack"]
+FP_FLAGS = ("-ffp-contract=off", "-fno-fast-math")
+FORTRAN_FLAGS = ("-std=f2008", "-ffree-line-length-none", *FP_FLAGS)
+SECTION_FLAGS = ("-ffunction-sections", "-Wl,--gc-sections")
+RUST_OVERRIDES = ("RUSTFLAGS", "RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER")
+THREAD_COUNTS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+
+
+def run(command, cwd, input_text=None, env=None, *, check=True, text=True):
+    """Capture bytes when required by the protocol, e.g. exact Fortran WRITE output."""
+    result = subprocess.run([str(arg) for arg in command], cwd=cwd, input=input_text,
+                            text=text, capture_output=True, env=env, check=False)
+    if check and result.returncode:
+        raise RuntimeError(f"Command failed ({result.returncode}): {command!r}\n{result.stdout}\n{result.stderr}")
+    return result
+
+
+def float_bits(value):
+    return struct.unpack(">Q", struct.pack(">d", value))[0]
+
+
+def bits_float(value):
+    return struct.unpack(">d", struct.pack(">Q", value))[0]
+
+
+def is_nan_bits(value):
+    return value & 0x7FF0000000000000 == 0x7FF0000000000000 and bool(value & 0x000FFFFFFFFFFFFF)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def corpus_hash(cases):
+    canonical = [{**case, "bits": [f"{word:016x}" for word in case["bits"]]} for case in cases]
+    return sha(json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("ascii"))
+
+
+def comparison_parser(description, *, seed=None, random_cases=None, random_vectors=None,
+                      required_report=False):
+    parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--source", type=Path, help="QE Git repository (only pinned objects are read)")
+    parser.add_argument("--report", type=Path, required=required_report)
+    parser.add_argument("--profiles", choices=("both", "debug", "release"), default="both")
+    parser.add_argument("--fortran-compiler", default="gfortran")
+    if seed is not None:
+        parser.add_argument("--seed", type=lambda value: int(value, 0), default=seed)
+    for option, default in (("--random-cases", random_cases), ("--random-vectors", random_vectors)):
+        if default is not None:
+            parser.add_argument(option, type=int, default=default)
+    return parser
+
+
+def prepare(parser, *, serial=False, c_locale=False):
+    args = parser.parse_args()
+    for key in ("random_cases", "random_vectors"):
+        if getattr(args, key, 0) < 0:
+            parser.error(f"--{key.replace('_', '-')} must be nonnegative")
+    args.profiles = ("debug", "release") if args.profiles == "both" else (args.profiles,)
+    source = (args.source or PROJECT.parent / "q-e-7.6").resolve()
+    compiler = shutil.which(args.fortran_compiler)
+    if not compiler:
+        parser.error(f"Fortran compiler is unavailable: {args.fortran_compiler}")
+    env = os.environ.copy()
+    for key in RUST_OVERRIDES:
+        env.pop(key, None)
+    # Cargo gives this variable precedence over RUSTFLAGS and config rustflags.
+    env.update(CARGO_ENCODED_RUSTFLAGS="", CARGO_NET_OFFLINE="true")
+    if serial:
+        env.update(dict.fromkeys(THREAD_COUNTS, "1"))
+    if c_locale:
+        env["LC_ALL"] = "C"
+    return args, source, compiler, env
+
+
+def source_hashes(files):
+    return {name: sha((PROJECT / name).read_bytes()) for name in files}
+
+
+def metadata(compiler, env, validator, rust_files, *, env_key="rust_build_environment"):
+    if any(name.endswith("_probe.rs") and b"mod probe_values;" in (PROJECT / name).read_bytes()
+           for name in rust_files):
+        rust_files = (*rust_files, "tools/probe_values.rs")
+    keys = ("CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_JOBS", "CARGO_NET_OFFLINE",
+            "CARGO_BUILD_TARGET", "CARGO_TARGET_DIR", *RUST_OVERRIDES, *THREAD_COUNTS, "LC_ALL")
+    return {
+        "reference_commit": REFERENCE_COMMIT, "reference_repository": "pinned Git objects",
+        "source_sha256": {}, "rust_source_sha256": source_hashes(rust_files),
+        "validator_sha256": sha(Path(validator).read_bytes()),
+        "comparison_tools_sha256": source_hashes(("tools/oracle.py", "tools/reference_inventory.py")),
+        "platform": {"system": platform.system(), "release": platform.release(), "machine": platform.machine()},
+        "rustc": run(["rustc", "--version"], PROJECT, env=env).stdout.strip(),
+        "cargo": run(["cargo", "--version"], PROJECT, env=env).stdout.strip(),
+        "python": platform.python_version(),
+        "fortran_compiler": run([compiler, "--version"], PROJECT, env=env).stdout.splitlines()[0],
+        env_key: {key: env.get(key) for key in keys},
+    }
+
+
+def stage_sources(source, temp, names, report, *, lapack=None):
+    """Stage unmodified source objects in compiler order, failing on basename collisions."""
+    repositories = {"external/lapack": lapack} if lapack else None
+    files = []
+    for name in names:
+        data = pinned_blob(source, name, repositories=repositories)
+        path = temp / Path(name).name
+        with path.open("xb") as handle:
+            handle.write(data)
+        files.append(path.name)
+        report["source_sha256"][name] = sha(data)
+    return files
+
+
+def compile_oracles(compiler, temp, files, env, flags=FORTRAN_FLAGS, *, prefix=""):
+    compiled = {}
+    for optimization in ("-O0", "-O3"):
+        executable = temp / f"oracle-{prefix}{optimization[1:]}"
+        options = [optimization, *flags]
+        run([compiler, *options, *files, "-o", executable], cwd=temp, env=env)
+        compiled[optimization] = (executable, options)
+    return compiled
+
+
+def build_rust(repo, profile, name, env):
+    command = ["cargo", "build", "--offline", "--locked", "--features", "oracle-probe",
+               "--bin", name, "--message-format=json"]
+    if profile == "release":
+        command.append("--release")
+    result = run(command, cwd=repo, env=env)
+    artifacts = (json.loads(line) for line in result.stdout.splitlines())
+    paths = [item["executable"] for item in artifacts if item.get("reason") == "compiler-artifact"
+             and item.get("target", {}).get("name") == name and item.get("executable")]
+    if len(paths) != 1:
+        raise RuntimeError(f"Expected one Cargo executable for {name}, got {len(paths)}")
+    return Path(paths[0])
+
+
+def parse_hex_records(output, cases, *, width):
+    expected_cases = len(cases)
+    records = []
+    for line in output.splitlines():
+        words = line.split()
+        if len(words) != width or any(len(word) != 16 for word in words):
+            raise RuntimeError(f"Unexpected probe output: {line!r}")
+        records.append(tuple(int(word, 16) for word in words))
+    if len(records) != expected_cases:
+        raise RuntimeError(f"Expected {expected_cases} output records, got {len(records)}")
+    return records
+
+
+def compare_three_vectors(cases, expected, actual, nan_policy):
+    exact = 0
+    nan_differences = 0
+    nan_sign_differences = 0
+    nan_payload_differences = 0
+    non_nan_mismatches = 0
+    nan_classification_mismatches = 0
+    failures = 0
+    examples = []
+    nan_examples = []
+    classes = Counter()
+    for (name, _, inputs), wanted, got in zip(cases, expected, actual, strict=True):
+        for index, (left, right) in enumerate(zip(wanted, got, strict=True)):
+            value = bits_float(left)
+            classes["nan" if math.isnan(value) else "infinite" if math.isinf(value) else "zero" if value == 0.0 else "finite-nonzero"] += 1
+            if left == right:
+                exact += 1
+                continue
+            both_nan = is_nan_bits(left) and is_nan_bits(right)
+            nan_differences += int(both_nan)
+            if both_nan:
+                nan_sign_differences += int((left >> 63) != (right >> 63))
+                nan_payload_differences += int((left & 0x000FFFFFFFFFFFFF) != (right & 0x000FFFFFFFFFFFFF))
+                if len(nan_examples) < 8:
+                    nan_examples.append({"case": name, "output_index": index, "fortran": f"{left:016x}", "rust": f"{right:016x}"})
+            elif is_nan_bits(left) or is_nan_bits(right):
+                nan_classification_mismatches += 1
+            else:
+                non_nan_mismatches += 1
+            if both_nan and nan_policy == "classification":
+                continue
+            failures += 1
+            if len(examples) < 8:
+                examples.append({
+                    "case": name,
+                    "output_vector": index // 3 + 1,
+                    "output_component": index % 3 + 1,
+                    "inputs": [f"{x:016x}" for x in inputs],
+                    "fortran": f"{left:016x}",
+                    "rust": f"{right:016x}",
+                })
+    return {
+        "output_values": len(cases) * 9,
+        "exact_bit_matches": exact,
+        "differing_nan_bits": nan_differences,
+        "differing_nan_signs": nan_sign_differences,
+        "differing_nan_payloads": nan_payload_differences,
+        "non_nan_bitwise_mismatches": non_nan_mismatches,
+        "nan_classification_mismatches": nan_classification_mismatches,
+        "failures": failures,
+        "oracle_output_classes": dict(classes),
+        "failure_examples": examples,
+        "nan_difference_examples": nan_examples,
+    }
+
+
+def compare_profile(report, profile, compiled, cases, expected, actual, compare):
+    """Compare one probe run with the observations at every reference optimization."""
+    for opt, (_, flags) in compiled.items():
+        row = compare(cases, expected[opt], actual)
+        row.update(rust_profile=profile, fortran_flags=flags)
+        report["comparisons"].append(row)
+
+
+def compare_batches(args, source, compiler, env, report, *, name, sources, driver,
+                    cases, inputs, parse_output, compare, flags=FORTRAN_FLAGS):
+    """Build and run drivers that consume the same batch in each process."""
+    with tempfile.TemporaryDirectory(prefix=f"qe-rs-{name}-") as temporary:
+        temp = Path(temporary)
+        files = stage_sources(source, temp, sources, report)
+        (temp / "driver.f90").write_text(driver, encoding="utf-8")
+        compiled = compile_oracles(compiler, temp, [*files, "driver.f90"], env, flags)
+        expected = {}
+        for opt, (executable, _) in compiled.items():
+            output = run([executable], temp, inputs, env).stdout
+            expected[opt] = parse_output(output, cases)
+        for profile in args.profiles:
+            executable = build_rust(PROJECT, profile, name, env)
+            actual = parse_output(run([executable], PROJECT, inputs, env).stdout, cases)
+            compare_profile(report, profile, compiled, cases, expected, actual, compare)
+
+
+def vector_batch(args, source, compiler, env, report, *, name, sources, driver,
+                 cases, nan_policy, flags=FORTRAN_FLAGS):
+    """Compare three binary64 output vectors for every input record."""
+    inputs = "".join(" ".join(f"{word:016x}" for word in bits) + "\n" for _, _, bits in cases)
+    report.update(seed=args.seed, cases=len(cases), comparisons=[], nan_policy=nan_policy,
+                  case_categories=dict(Counter(category for _, category, _ in cases)),
+                  oracle_driver_sha256=sha(driver.encode()), corpus_sha256=sha(inputs.encode("ascii")))
+    compare_batches(args, source, compiler, env, report, name=name, sources=sources,
+                    driver=driver, flags=flags, cases=cases, inputs=inputs,
+                    parse_output=partial(parse_hex_records, width=9),
+                    compare=partial(compare_three_vectors, nan_policy=nan_policy))
+    return finish(args, report, failures="failures", values="output_values")
+
+
+def finish(args, report, *, failures="failed_cases", values=None, diagnostics=True):
+    """Keep diagnostic bit equality separate from the driver's required criteria."""
+    rows = report["comparisons"]
+    report["passed"] = bool(rows) and diagnostics and all(item[failures] == 0 for item in rows)
+    if values:
+        report["all_bits_equal"] = bool(rows) and all(item["exact_bit_matches"] == item[values] for item in rows)
+    return write_report(args.report, report)
+
+
+def write_report(path, report):
+    output = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
+    if path:
+        path.write_text(output, encoding="utf-8")
+    sys.stdout.write(output)
+    return 0 if report["passed"] else 1
+
+
+def cli(main, label):
+    try:
+        sys.exit(main())
+    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
+        print(f"{label} validation failed: {error}", file=sys.stderr)
+        sys.exit(2)

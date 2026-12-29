@@ -8,20 +8,16 @@ Explicit SKIP policies are reported separately from actual data comparisons.
 All original modules, including the optional schema writer, compile unchanged.
 """
 
-import argparse
 from collections import Counter
-import hashlib
 import json
-import os
 from pathlib import Path
 import platform
 import re
 import shutil
-import subprocess
-import sys
 import tempfile
 
-from validate_recips import REFERENCE_COMMIT, is_nan_bits, run
+import oracle as harness
+from oracle import PROJECT as repo, build_rust, is_nan_bits, run, sha
 
 
 SOURCE_FILES = tuple("upflib/" + name + ".f90" for name in (
@@ -62,10 +58,6 @@ WRITER_DRIVER = """program schema_fixture_writer
   call write_upf(trim(destination),upf,schema='qe_pp')
 end program
 """
-
-
-def sha(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def tag(name, values, attrs=""):
@@ -213,81 +205,48 @@ def split_output(output):
 
 
 def invoke(command, cwd, env):
-    process = subprocess.run([str(arg) for arg in command], cwd=cwd, env=env,
-                             capture_output=True, check=False)
+    process = run(command, cwd, env=env, text=False, check=False)
     diagnostics, dump = split_output(process.stdout)
     return {'exit_code': process.returncode, 'diagnostics': diagnostics, 'dump': dump,
             'stdout': process.stdout, 'stderr': process.stderr}
 
 
-def build_rust(repo, profile, name, env):
-    command = ['cargo', 'build', '--offline', '--locked', '--features', 'oracle-probe', '--bin', name, '--message-format=json']
-    if profile == 'release':
-        command.append('--release')
-    result = run(command, cwd=repo, env=env)
-    for line in result.stdout.splitlines():
-        item = json.loads(line)
-        if item.get('reason') == 'compiler-artifact' and item.get('target', {}).get('name') == name and item.get('executable'):
-            return Path(item['executable'])
-    raise RuntimeError('Cargo did not report the reader probe')
-
-
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source', type=Path)
-    parser.add_argument('--report', type=Path)
+    parser = harness.comparison_parser(__doc__)
     parser.add_argument('--reader', choices=('new', 'v1', 'both'), default='new')
-    parser.add_argument('--profiles', choices=('both', 'debug', 'release'), default='both')
-    parser.add_argument('--fortran-compiler', default='gfortran')
-    args = parser.parse_args()
-    repo = Path(__file__).resolve().parents[1]
-    source = (args.source or repo.parent / 'q-e-7.6').resolve()
-    compiler = shutil.which(args.fortran_compiler)
-    if compiler is None:
-        parser.error('Fortran compiler unavailable')
-    env = os.environ.copy()
-    for name in ('RUSTFLAGS', 'RUSTC', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER'):
-        env.pop(name, None)
-    env.update({'CARGO_ENCODED_RUSTFLAGS': '', 'CARGO_BUILD_JOBS': '1', 'CARGO_NET_OFFLINE': 'true', 'OMP_NUM_THREADS': '1', 'OPENBLAS_NUM_THREADS': '1', 'MKL_NUM_THREADS': '1', 'LC_ALL': 'C'})
+    args, source, compiler, env = harness.prepare(parser, serial=True, c_locale=True)
     report = {
-        'reference_commit': REFERENCE_COMMIT, 'reference_repository': "pinned Git objects", 'sources': {},
-        'rust_sources': {name: sha((repo / name).read_bytes()) for name in RUST_FILES},
+        **harness.metadata(compiler, env, __file__, RUST_FILES, env_key="environment"),
         'schema_writer_driver_sha256': sha(WRITER_DRIVER.encode()),
-        'platform': platform.platform(), 'python': platform.python_version(),
-        'rustc': run(['rustc', '--version'], cwd=repo, env=env).stdout.strip(),
-        'fortran_compiler': run([compiler, '--version'], cwd=repo).stdout.splitlines()[0],
-        'environment': {name: value for name, value in env.items() if name in ('CARGO_ENCODED_RUSTFLAGS', 'CARGO_BUILD_JOBS', 'CARGO_NET_OFFLINE', 'CARGO_TARGET_DIR', 'RUSTFLAGS', 'RUSTC', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER', 'OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'LC_ALL') or name.startswith('GFORTRAN_')},
+        'platform': platform.platform(),
         'acceptance': 'Predeclared exact non-NaN real bits/NaN classification; exact status, text, shape, bounds and fixed characters. Original undefined data is never read by the oracle.',
         'nan_payload_policy': 'Shared dumps normalize NaN values to NAN. NaN sign and payload are not compared or counted as bit matches.',
         'limitations': ['Standalone serial parser validation, not readpp/DFT/MPI integration.', 'Shared dump uses explicit conservative source policies for undefined arrays; SKIP is not a comparison of their values.', 'Error-return scalars and array data are SKIP(error-output-policy), since original INTENT(OUT) values can become undefined.', 'Rust undefined masks and partial arrays are checked by unit/XML tests separately.', 'Schema inputs are generated with the unmodified original writer, not claimed to be tracked real-world input files.', 'V1 given v2 has an undefined original IERR; those combinations are deliberately excluded.', 'For missing-parent open failure, original xml_open_file CLOSE reads a NEWUNIT integer undefined after failed OPEN. Those runs remain in the strict report and are not converted to passes.'],
         'inputs': [], 'runs': [],
     }
-    profiles = ('debug', 'release') if args.profiles == 'both' else (args.profiles,)
+    report['rust_sources'] = report.pop('rust_source_sha256')
+    report['environment'].update({key: value for key, value in env.items() if key.startswith('GFORTRAN_')})
     readers = ('new', 'v1') if args.reader == 'both' else (args.reader,)
     with tempfile.TemporaryDirectory(prefix='qe-rs-upf-') as directory:
         temp = Path(directory)
-        for name in SOURCE_FILES + INCLUDE_FILES:
-            data = subprocess.run(['git', '-C', str(source), 'show', f'{REFERENCE_COMMIT}:{name}'], capture_output=True, check=True, ).stdout
-            (temp / Path(name).name).write_bytes(data)
-            report['sources'][name] = {'sha256': sha(data), 'bytes': len(data)}
+        harness.stage_sources(source, temp, SOURCE_FILES + INCLUDE_FILES, report)
+        report['sources'] = {
+            name: {'sha256': digest, 'bytes': (temp / Path(name).name).stat().st_size}
+            for name, digest in report.pop('source_sha256').items()
+        }
         for name in ('upf_dump.f90', 'upf_reader_driver.f90'):
             shutil.copyfile(repo / 'tools' / name, temp / name)
         (temp / 'writer_driver.f90').write_text(WRITER_DRIVER)
         modules = [str(temp / Path(name).name) for name in SOURCE_FILES]
-        compiled = {}
-        for optimization in ('-O0', '-O3'):
-            flags = [optimization, '-cpp', '-std=f2008', '-ffree-line-length-none', '-ffp-contract=off', '-fno-fast-math', '-fcheck=bounds']
-            binary = temp / ('oracle-' + optimization[1:])
-            run([compiler, *flags, *modules, 'upf_dump.f90', 'upf_reader_driver.f90', '-o', binary], cwd=temp, env=env)
-            compiled[optimization] = (binary, flags)
+        compiled = harness.compile_oracles(
+            compiler, temp, [*modules, 'upf_dump.f90', 'upf_reader_driver.f90'], env,
+            ('-cpp', *harness.FORTRAN_FLAGS, '-fcheck=bounds'),
+        )
         writer = temp / 'schema-writer'
         run([compiler, *compiled['-O0'][1], *modules, 'upf_dump.f90', 'writer_driver.f90', '-o', writer], cwd=temp, env=env)
         cases = []
         for name, path, blob, features in FIXTURES:
-            actual_blob = run(['git', '-C', source, 'rev-parse', f'{REFERENCE_COMMIT}:{path}'], cwd=repo).stdout.strip()
-            if actual_blob != blob:
-                raise RuntimeError('Fixture blob mismatch: ' + name)
-            data = subprocess.run(['git', '-C', str(source), 'show', blob], capture_output=True, check=True, ).stdout
+            data = harness.pinned_blob(source, path, expected=blob)
             location = temp / name; location.write_bytes(data)
             fixture = {'name': name, 'path': location, 'features': features, 'blob': blob, 'sha256': sha(data), 'legacy': features.startswith('v1')}
             if fixture['legacy']:
@@ -378,7 +337,7 @@ def main():
             for optimization, (binary, flags) in compiled.items():
                 for case in selected:
                     oracles[reader, optimization, case['name']] = invoke([binary, case['path'], reader], temp, env)
-            for profile in profiles:
+            for profile in args.profiles:
                 name = 'upf-probe' if reader == 'new' else 'upf-v1-probe'
                 binary = build_rust(repo, profile, name, env)
                 for case in selected:
@@ -396,7 +355,7 @@ def main():
                             if expected['exit_code'] != 0 or actual['exit_code'] != 0:
                                 entry['passed'] = False
                         report['runs'].append(entry)
-    report['rust_sources_after'] = {name: sha((repo / name).read_bytes()) for name in RUST_FILES}
+    report['rust_sources_after'] = harness.source_hashes(RUST_FILES)
     report['source_snapshot_unchanged'] = report['rust_sources'] == report['rust_sources_after']
     report['passed'] = all(row['passed'] for row in report['runs']) and report['source_snapshot_unchanged']
     report['summary'] = {
@@ -414,16 +373,8 @@ def main():
             for reader in readers for domain in ('defined', 'undefined-runtime')
         ],
     }
-    output = json.dumps(report, indent=2, sort_keys=True) + '\n'
-    if args.report:
-        args.report.write_text(output)
-    sys.stdout.write(output)
-    return 0 if report['passed'] else 1
+    return harness.write_report(args.report, report)
 
 
-if __name__ == '__main__':
-    try:
-        sys.exit(main())
-    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
-        print(f'UPF validation failed: {error}', file=sys.stderr)
-        sys.exit(2)
+if __name__ == "__main__":
+    harness.cli(main, "UPF")

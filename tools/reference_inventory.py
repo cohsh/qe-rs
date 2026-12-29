@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import collections
 import configparser
+from functools import cache
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -27,6 +28,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 COMMIT = "9f93ddec427d2b9a45bb72d828c6d324f62fcabd"
 TAG = "qe-7.6"
 URL = "https://gitlab.com/QEF/q-e.git"
+SUBMODULE_COUNT = 8
 SOURCE_CATEGORIES = {"source", "source_header", "source_template", "build_script"}
 LANGUAGES = {
     ".f": "Fortran", ".for": "Fortran", ".ftn": "Fortran",
@@ -73,10 +75,78 @@ EXTERNAL_DEPENDENCIES = (
 
 
 def git(repo: Path, *args: str) -> bytes:
-    result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True)
+    result = subprocess.run(["git", "--no-replace-objects", "-C", str(repo), *args], capture_output=True)
     if result.returncode:
         raise RuntimeError(f"git {' '.join(args)} failed: {result.stderr.decode(errors='replace').strip()}")
     return result.stdout
+
+
+def relative_path(path: str) -> PurePosixPath:
+    relative = PurePosixPath(path)
+    if not relative.parts or relative.is_absolute() or ".." in relative.parts or str(relative) != path:
+        raise ValueError(f"Invalid upstream path: {path}")
+    return relative
+
+
+@cache
+def pinned_commits() -> dict[str, str]:
+    """Read the QE and submodule revisions from the distributed lock."""
+    lock = json.loads((PROJECT / "reference/upstream-lock.json").read_bytes())
+    if lock["commit"] != COMMIT or len(lock["submodules"]) != SUBMODULE_COUNT:
+        raise ValueError("Unexpected QE revision or submodule count")
+    commits = {".": COMMIT}
+    for pin in lock["submodules"]:
+        prefix = str(relative_path(pin["path"]))
+        if prefix in commits or not re.fullmatch("[0-9a-f]{40}", pin["commit"]):
+            raise ValueError(f"Invalid submodule pin for {prefix}")
+        commits[prefix] = pin["commit"]
+    return commits
+
+
+@cache
+def repository_commit(source: Path, prefix: str) -> str:
+    commit = pinned_commits()[prefix]
+    if prefix != "." and git(source, "rev-parse", f"{COMMIT}:{prefix}").strip() != commit.encode():
+        raise ValueError(f"Pinned QE gitlink mismatch for {prefix}")
+    return commit
+
+
+def pinned_repositories(source: Path) -> dict[str, Path]:
+    """Require each working checkout to start at its own pinned repository root."""
+    source = source.resolve()
+    repositories = {}
+    for prefix in pinned_commits():
+        repo = source / prefix
+        if repo.resolve() != repo or git(repo, "rev-parse", "--show-toplevel").rstrip(b"\n") != bytes(repo):
+            raise ValueError(f"Unexpected checkout root for {prefix}")
+        expected = repository_commit(source, prefix)
+        if git(repo, "rev-parse", "HEAD").strip() != expected.encode():
+            raise ValueError(f"Wrong checkout revision for {prefix}")
+        repositories[prefix] = repo
+    return repositories
+
+
+@cache
+def inventory() -> dict[str, dict]:
+    index = json.loads((PROJECT / "reference/inventory.json").read_bytes())
+    if index["upstream_commit"] != COMMIT:
+        raise ValueError("Unexpected inventory revision")
+    return {item["path"]: item for item in index["artifacts"] if item["object_type"] == "blob"}
+
+
+def pinned_blob(source: Path, name: str, *, repositories=None, expected=None) -> bytes:
+    """Read the pinned object without depending on checkout state or file contents."""
+    entry = inventory().get(name)
+    if entry is None:
+        raise ValueError(f"Missing source object for {name}")
+    prefix = entry["repository"]
+    path = relative_path(name).relative_to(prefix)
+    commit = repository_commit(source, prefix)
+    repo = (repositories or {}).get(prefix, source / prefix)
+    oid = git(repo, "rev-parse", f"{commit}:{path}").decode().strip()
+    if oid != entry["oid"] or (expected is not None and oid != expected):
+        raise ValueError(f"Pinned blob mismatch for {name}")
+    return git(repo, "cat-file", "blob", oid)
 
 
 class BlobReader:
@@ -84,7 +154,7 @@ class BlobReader:
 
     def __init__(self, repo: Path):
         self.process = subprocess.Popen(
-            ["git", "-C", str(repo), "cat-file", "--batch"],
+            ["git", "--no-replace-objects", "-C", str(repo), "cat-file", "--batch"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
 
@@ -137,9 +207,7 @@ def submodules(repo: Path, commit: str, entries: list[dict]) -> list[dict]:
         path = parser.get(section, "path")
         if path not in links:
             raise RuntimeError(f"Submodule {path} has no pinned gitlink")
-        relative = PurePosixPath(path)
-        if relative.is_absolute() or ".." in relative.parts:
-            raise RuntimeError(f"Unsafe submodule path: {path}")
+        relative_path(path)
         records.append({"path": path, "url": parser.get(section, "url"), "commit": links.pop(path)})
     if links:
         raise RuntimeError(f"Gitlinks missing from .gitmodules: {sorted(links)}")
@@ -237,7 +305,7 @@ def generate(reference: Path) -> tuple[dict, dict]:
         raise RuntimeError(f"{TAG} resolves to {resolved}; expected {COMMIT}")
     root_entries = tree(reference, COMMIT)
     pins = submodules(reference, COMMIT, root_entries)
-    if len(pins) != 8:
+    if len(pins) != SUBMODULE_COUNT:
         raise RuntimeError(f"Expected eight QE 7.6 submodules, found {len(pins)}")
     lock = {
         "schema_version": 1, "name": "Quantum ESPRESSO", "tag": TAG, "url": URL,

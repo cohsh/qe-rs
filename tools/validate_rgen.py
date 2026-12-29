@@ -9,28 +9,20 @@ read. Array bounds and nonfinite/overflowing default-integer index estimates are
 outside the original valid calling domain and are tested by Rust unit tests.
 """
 
-import argparse
 from collections import Counter
-import hashlib
-import json
 import math
-import os
 from pathlib import Path
-import platform
 import random
-import shutil
-import subprocess
-import sys
 import tempfile
 
-from validate_recips import REFERENCE_COMMIT, bits_float, float_bits, is_nan_bits, run
+import oracle as harness
+from oracle import PROJECT as repo, bits_float, float_bits, is_nan_bits, run
 
 
-LAPACK_COMMIT = "12d825396fcef1e0a1b27be9f119f9e554621e55"
 I = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 RUST_FILES = ("src/blas.rs", "src/lattice/rgen.rs", "src/lattice.rs", "src/sort.rs",
               "src/diagnostics.rs", "src/bin/rgen_probe.rs", "tools/validate_rgen.py",
-              "tools/validate_recips.py", "Cargo.toml", "Cargo.lock")
+              "Cargo.toml", "Cargo.lock")
 DRIVER = r"""program rgen_oracle
   use kinds,only:DP,i8b
   use,intrinsic::iso_fortran_env,only:input_unit,output_unit
@@ -186,8 +178,7 @@ def protocol(case):
 
 
 def execute(executable, case, cwd, env, oracle):
-    process = subprocess.run([str(executable)], cwd=cwd, env=env, input=protocol(case),
-                             text=True,capture_output=True,check=False)
+    process = run([executable], cwd, protocol(case), env, check=False)
     words = process.stdout.split()
     if words and words[0] == "ERR" and len(words) == 3:
         record = {"kind":"ERR","code":int(words[1]),"message":bytes.fromhex(words[2]).decode("ascii"),"bits":()}
@@ -247,35 +238,15 @@ def compare(cases, expected, actual):
 
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--source",type=Path)
+    parser = harness.comparison_parser(__doc__, seed=0x5247454E, random_cases=256)
     parser.add_argument("--lapack",type=Path)
-    parser.add_argument("--profiles",choices=("both","debug","release"),default="both")
-    parser.add_argument("--random-cases",type=int,default=256)
-    parser.add_argument("--seed",type=lambda x:int(x,0),default=0x5247454E)
-    parser.add_argument("--fortran-compiler",default="gfortran")
-    parser.add_argument("--report",type=Path)
-    args=parser.parse_args()
-    if args.random_cases<0: parser.error("random-cases must be nonnegative")
-    repo=Path(__file__).resolve().parent.parent
-    source=(args.source or repo.parent/"q-e-7.6").resolve()
-    lapack=(args.lapack or source/"external/lapack").resolve()
-    compiler=shutil.which(args.fortran_compiler)
-    if not compiler: parser.error("Fortran compiler not found")
-    env=os.environ.copy()
-    for name in ("RUSTFLAGS","RUSTC","RUSTC_WRAPPER","RUSTC_WORKSPACE_WRAPPER"):env.pop(name,None)
-    env.update({"CARGO_ENCODED_RUSTFLAGS":"","CARGO_BUILD_JOBS":"1","CARGO_NET_OFFLINE":"true","OMP_NUM_THREADS":"1","OPENBLAS_NUM_THREADS":"1","MKL_NUM_THREADS":"1"})
+    args, source, compiler, env = harness.prepare(parser, serial=True)
     cases=make_corpus(args.seed,args.random_cases)
-    canonical=[{**case,"bits":[f"{x:016x}" for x in case["bits"]]}for case in cases]
-    report={
-        "reference_commit":REFERENCE_COMMIT,"lapack_commit":LAPACK_COMMIT,"source_sha256":{},
-        "rust_source_sha256":{name:hashlib.sha256((repo/name).read_bytes()).hexdigest()for name in RUST_FILES},
-        "oracle_driver_sha256":hashlib.sha256(DRIVER.encode()).hexdigest(),"capture_shim_sha256":hashlib.sha256(SHIM.encode()).hexdigest(),
-        "corpus_sha256":hashlib.sha256(json.dumps(canonical,sort_keys=True,separators=(",",":")).encode()).hexdigest(),
-        "platform":{"system":platform.system(),"release":platform.release(),"machine":platform.machine()},
-        "rustc":run(["rustc","--version"],cwd=repo).stdout.strip(),"cargo":run(["cargo","--version"],cwd=repo).stdout.strip(),
-        "python":platform.python_version(),"fortran_compiler":run([compiler,"--version"],cwd=repo).stdout.splitlines()[0],
-        "environment":{key:env.get(key)for key in ("CARGO_ENCODED_RUSTFLAGS","CARGO_BUILD_JOBS","CARGO_NET_OFFLINE","CARGO_TARGET_DIR","RUSTFLAGS","RUSTC","RUSTC_WRAPPER","RUSTC_WORKSPACE_WRAPPER","OMP_NUM_THREADS","OPENBLAS_NUM_THREADS","MKL_NUM_THREADS")},
+    report = {
+        **harness.metadata(compiler, env, __file__, RUST_FILES, env_key="environment"),
+        "lapack_commit": harness.LAPACK_COMMIT,
+        "oracle_driver_sha256": harness.sha(DRIVER.encode()), "capture_shim_sha256": harness.sha(SHIM.encode()),
+        "corpus_sha256": harness.corpus_hash(cases),
         "acceptance":"Predeclared exact non-NaN bits, NaN classification, and exact count/error/vector order; no post-hoc tolerance relaxation.",
         "seed":args.seed,"cases":len(cases),"case_operations":dict(Counter(c["op"]for c in cases)),"comparisons":[],"explicit_frontend_comparisons":[],
         "limits":[
@@ -288,55 +259,47 @@ def main():
             "Default -O0 and -O3 may lower original MATMUL differently. Their strict failures are retained; extra -ffrontend-optimize configurations are reported separately and do not change the original acceptance result.",
         ],
     }
-    profiles=("debug","release")if args.profiles=="both"else(args.profiles,)
     with tempfile.TemporaryDirectory(prefix="qe-rs-rgen-")as temporary:
         temp=Path(temporary)
-        specs=[(source,REFERENCE_COMMIT,"Modules/"+name+".f90")for name in ("kind","sort","rgen")]+[(lapack,LAPACK_COMMIT,"BLAS/SRC/dnrm2.f")]
-        for repository,commit,name in specs:
-            data=subprocess.run(["git","-C",str(repository),"show",f"{commit}:{name}"],capture_output=True,check=True,).stdout
-            (temp/Path(name).name).write_bytes(data)
-            report["source_sha256"][name]=hashlib.sha256(data).hexdigest()
+        paths = ("Modules/kind.f90", "Modules/sort.f90", "Modules/rgen.f90", "external/lapack/BLAS/SRC/dnrm2.f")
+        files = harness.stage_sources(source, temp, paths, report, lapack=args.lapack)
+        # Retain the original submodule-relative DNRM2 key in this report.
+        report["source_sha256"]["BLAS/SRC/dnrm2.f"] = report["source_sha256"].pop(paths[-1])
         (temp/"driver.f90").write_text(DRIVER)
         (temp/"shim.f90").write_text(SHIM)
         expected={}
         report["fortran_matmul_lowering"]={}
-        for label,optimization,frontend in (("default-O0","-O0",False),("default-O3","-O3",False),("frontend-O0","-O0",True),("frontend-O3","-O3",True)):
-            flags=[optimization,"-std=f2008","-ffree-line-length-none","-ffp-contract=off","-fno-fast-math"]
-            if frontend:flags.append("-ffrontend-optimize")
-            executable=temp/("oracle-"+label)
-            run([compiler,*flags,"kind.f90","sort.f90","rgen.f90","dnrm2.f","shim.f90","driver.f90","-o",executable],cwd=temp,env=env)
-            expected[label]=([execute(executable,case,temp,env,True)for case in cases],flags)
-            assembly=temp/(label+".s")
-            run([compiler,*flags,"-S","rgen.f90","-o",assembly],cwd=temp,env=env)
-            report["fortran_matmul_lowering"][label]={"flags":flags,"runtime_matmul_references":[line.strip()for line in assembly.read_text().splitlines()if"matmul_r8"in line]}
+        for variant, extra in (("default", ()), ("frontend", ("-ffrontend-optimize",))):
+            compiled = harness.compile_oracles(compiler, temp, [*files, "shim.f90", "driver.f90"], env,
+                                               (*harness.FORTRAN_FLAGS, *extra), prefix=variant + "-")
+            for opt, (executable, flags) in compiled.items():
+                label = f"{variant}-{opt[1:]}"
+                expected[label] = ([execute(executable, case, temp, env, True) for case in cases], flags)
+                assembly = temp / (label + ".s")
+                run([compiler, *flags, "-S", "rgen.f90", "-o", assembly], cwd=temp, env=env)
+                report["fortran_matmul_lowering"][label] = {
+                    "flags": flags, "runtime_matmul_references": [
+                        line.strip() for line in assembly.read_text().splitlines() if "matmul_r8" in line
+                    ],
+                }
         self_check=compare(cases,expected["default-O0"][0],expected["default-O3"][0])
         for example in self_check["failure_examples"]:
             for issue in example["issues"]:
                 if"fortran"in issue:issue["fortran_default_O0"]=issue.pop("fortran")
                 if"rust"in issue:issue["fortran_default_O3"]=issue.pop("rust")
         report["original_fortran_O0_vs_O3"]=self_check
-        for profile in profiles:
-            command=["cargo","build","--offline","--locked","--features","oracle-probe","--bin","rgen-probe","--message-format=json"]
-            if profile=="release":command.append("--release")
-            build=run(command,cwd=repo,env=env)
-            artifacts=[json.loads(line)for line in build.stdout.splitlines()]
-            executables=[item["executable"]for item in artifacts if item.get("reason")=="compiler-artifact"and item.get("target",{}).get("name")=="rgen-probe"and item.get("executable")]
-            if len(executables)!=1:raise RuntimeError("Missing Rust probe executable")
-            actual=[execute(executables[0],case,repo,env,False)for case in cases]
+        for profile in args.profiles:
+            executable = harness.build_rust(repo, profile, "rgen-probe", env)
+            actual = [execute(executable, case, repo, env, False) for case in cases]
             for label,(wanted,flags)in expected.items():
                 entry=compare(cases,wanted,actual)
                 entry.update({"rust_profile":profile,"fortran_flags":flags,"configuration":label})
                 report["explicit_frontend_comparisons"if label.startswith("frontend")else"comparisons"].append(entry)
-    report["passed"]=all(entry["failed_cases"]==0 for entry in report["comparisons"])
-    report["explicit_frontend_passed"]=all(entry["failed_cases"]==0 for entry in report["explicit_frontend_comparisons"])
-    output=json.dumps(report,indent=2,sort_keys=True)+"\n"
-    if args.report:args.report.write_text(output)
-    sys.stdout.write(output)
-    return 0 if report["passed"]else 1
+    report["explicit_frontend_passed"] = all(
+        entry["failed_cases"] == 0 for entry in report["explicit_frontend_comparisons"]
+    )
+    return harness.finish(args, report)
 
 
-if __name__=="__main__":
-    try:sys.exit(main())
-    except(OSError,RuntimeError,ValueError,subprocess.SubprocessError)as error:
-        print(f"rgen validation failed: {error}",file=sys.stderr)
-        sys.exit(2)
+if __name__ == "__main__":
+    harness.cli(main, "rgen")

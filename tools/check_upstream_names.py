@@ -13,13 +13,14 @@ import importlib.util
 import json
 from pathlib import Path
 import re
-import subprocess
 import sys
 import time
 
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REFERENCE = ROOT.parent / "q-e-7.6"
+INVENTORY = ROOT / "tools/reference_inventory.py"
+INVENTORY_SHA = "227a2aaae56f51a4aad82dbebeee41873bf19f7d582a8cc0b49b79cf3f763db6"
 LEXER = ROOT / "tools/name_lexer.py"
 LEXER_SHA = "dbf1c5aae283aa5731f93fadbd36d64302e025441fa253529ac1a82ac74b39ff"
 BEEF_GENERATED_HELPER = ROOT / "tools/beef_generated_names.py"
@@ -102,6 +103,7 @@ def main():
     reference = args.reference.resolve()
     args.output.mkdir(parents=True, exist_ok=False, mode=0o700)
     sys.dont_write_bytecode = True
+    inventory, _ = load_helper(INVENTORY, INVENTORY_SHA)
     lexer, lexer_bytes = load_helper(LEXER, LEXER_SHA)
     beef_generated, beef_helper_bytes = load_helper(BEEF_GENERATED_HELPER, BEEF_GENERATED_HELPER_SHA)
     beef_interface, interface_helper_bytes = load_helper(BEEF_INTERFACE_HELPER, BEEF_INTERFACE_HELPER_SHA)
@@ -109,8 +111,8 @@ def main():
     port = json.loads(port_bytes)
     naming_bytes = (ROOT / "reference/upstream-names.json").read_bytes()
     expected_counts = json.loads(naming_bytes)["expected_implemented_subset_counts"]
-    assert subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=reference, text=True).strip() == port["upstream_commit"]
-    assert subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=reference / "external/lapack", text=True).strip() == "12d825396fcef1e0a1b27be9f119f9e554621e55"
+    repositories = inventory.pinned_repositories(reference)
+    assert port["upstream_commit"] == inventory.COMMIT
     entries = port["entries"]
     rows, module_rows, type_rows, constant_rows, candidates, source_hashes = [], [], [], [], [], {}
     module_parent_hashes, module_reads_consistent = {}, True
@@ -119,13 +121,9 @@ def main():
     for entry in entries:
         source_path = entry["source_path"]
         source = reference / source_path
-        if source_path.startswith("external/lapack/"):
-            repo, local_path = reference / "external/lapack", source_path[len("external/lapack/"):]
-        else:
-            repo, local_path = reference, source_path
-        original_bytes = subprocess.check_output(["git", "show", "HEAD:" + local_path], cwd=repo)
-        assert source.read_bytes() == original_bytes, source_path
-        assert subprocess.check_output(["git", "rev-parse", "HEAD:" + local_path], cwd=repo, text=True).strip() == entry["source_blob"], source_path
+        original_bytes = inventory.pinned_blob(reference, source_path, repositories=repositories,
+                                               expected=entry["source_blob"])
+        assert source.resolve() == source and source.read_bytes() == original_bytes, source_path
         original = original_bytes.decode("utf-8", errors="replace")
         rust_paths = entry.get("rust_paths", [])
         rust = {p: (ROOT / p).read_bytes() for p in rust_paths}
@@ -244,6 +242,8 @@ def main():
         "schema": 1,
         "recorded_ns": time.time_ns(),
         "checker_sha256": sha(Path(__file__).read_bytes()),
+        "inventory_helper_sha256": INVENTORY_SHA,
+        "checked_revisions": inventory.pinned_commits(),
         "lexer_sha256": LEXER_SHA,
         "port_map_sha256": sha(port_bytes),
         "naming_policy_sha256": sha(naming_bytes),
@@ -273,6 +273,7 @@ def main():
     actual_counts = {"artifacts": len(entries), "procedures": len(rows), "modules": len(module_rows), "derived_types": len(type_rows), "constants": len(constant_rows)}
     result["coverage"] = {"expected": expected_counts, "actual": actual_counts, "passed": actual_counts == expected_counts and all(n > 0 for n in actual_counts.values()) and len(rows) == port["standalone_translated_routine_count"]}
     result["source_identity_retained"] = module_reads_consistent and all(sha((ROOT / p).read_bytes()) == digest for p, digest in module_parent_hashes.items()) and all(sha((ROOT / p).read_bytes()) == digest for row in source_hashes.values() for p, digest in row["rust"].items()) and (ROOT / "reference/port-map.json").read_bytes() == port_bytes and (ROOT / "reference/upstream-names.json").read_bytes() == naming_bytes and BEEF_GENERATED_HELPER.read_bytes() == beef_helper_bytes and all(sha((reference / p).read_bytes()) == report["source_sha256"] for p, report in generated_reports.items()) and BEEF_INTERFACE_HELPER.read_bytes() == interface_helper_bytes and sha(LEXER.read_bytes()) == LEXER_SHA and all(sha((reference / p).read_bytes()) == report["source_sha256"] for p, report in interface_reports.items())
+    result["source_identity_retained"] &= sha(INVENTORY.read_bytes()) == INVENTORY_SHA
     result["passed"] = result["coverage"]["passed"] and result["source_identity_retained"] and all(r["passed"] for group in [rows, module_rows, type_rows, constant_rows] for r in group)
     (args.output / "report.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({"passed": result["passed"], "procedures": len(rows), "modules": len(module_rows), "derived_types": len(type_rows), "constants": len(constant_rows)}))

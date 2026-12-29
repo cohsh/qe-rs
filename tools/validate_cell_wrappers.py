@@ -10,22 +10,19 @@ fatal errors, and new_alat for ibrav=0, are never read. Rust partial mutations a
 recorded separately without treating them as successful reference outputs.
 """
 
-import argparse
 from collections import Counter
-import hashlib
-import json
 import math
-import os
 from pathlib import Path
-import platform
 import random
-import shutil
-import subprocess
 import sys
 import tempfile
 
-from validate_cell import BRAVAIS, IDENTITY, INVALID_BRAVAIS, SHAPE, SOURCE_FILES, VECTOR_SEED
-from validate_recips import REFERENCE_COMMIT, bits_float, float_bits, is_nan_bits, run
+import oracle as harness
+from oracle import PROJECT as repo, bits_float, float_bits, is_nan_bits, run
+from validate_cell import (
+    BRAVAIS, IDENTITY, INVALID_BRAVAIS, SHAPE, SOURCE_FILES, VECTOR_SEED,
+    compile_cell, protocol, record_cases,
+)
 
 
 RUST_FILES = (
@@ -33,7 +30,7 @@ RUST_FILES = (
     "src/cell/conversions.rs", "src/cell/bravais.rs", "src/cell/mod.rs",
     "src/constants.rs", "src/diagnostics.rs", "src/lib.rs", "Cargo.toml", "Cargo.lock",
     "tools/cell_wrapper_probe.rs", "tools/validate_cell_wrappers.py",
-    "tools/validate_cell.py", "tools/validate_recips.py",
+    "tools/validate_cell.py",
 )
 CAPTURE_SHIM = r"""module wrapper_capture
   use, intrinsic :: iso_fortran_env, only: output_unit, error_unit
@@ -147,13 +144,8 @@ def case(name, category, op, ibrav, values, *, raw=False):
             "bits": tuple(values) if raw else tuple(float_bits(x) for x in values)}
 
 
-def protocol(item):
-    return (f"{item['op']} {item['ibrav']}" + "".join(f" {word:016x}" for word in item["bits"]) + "\n").encode("ascii")
-
-
 def execute(executable, item, cwd, env):
-    process = subprocess.run([str(executable)], cwd=cwd, env=env,
-                             input=protocol(item), capture_output=True, check=False)
+    process = run([executable], cwd, protocol(item).encode("ascii"), env, check=False, text=False)
     lines = process.stderr.decode("ascii").splitlines()
     records = [line for line in lines if line.startswith("@RESULT ")]
     if len(records) != 1 or process.returncode not in (0, 86):
@@ -219,18 +211,6 @@ def make_corpus(seed, random_cases, generated):
     return cases
 
 
-def rust_probe(repo, profile, env):
-    command = ["cargo", "build", "--offline", "--locked", "--features", "oracle-probe", "--bin", "cell-wrapper-probe", "--message-format=json"]
-    if profile == "release":
-        command.append("--release")
-    result = run(command, cwd=repo, env=env)
-    for line in result.stdout.splitlines():
-        item = json.loads(line)
-        if item.get("reason") == "compiler-artifact" and item.get("target", {}).get("name") == "cell-wrapper-probe" and item.get("executable"):
-            return Path(item["executable"])
-    raise RuntimeError("Cargo did not report cell-wrapper-probe executable")
-
-
 def compare(cases, expected, actual):
     counts = Counter()
     failures = []
@@ -279,36 +259,10 @@ def compare(cases, expected, actual):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--source", type=Path)
-    parser.add_argument("--profiles", choices=("both", "debug", "release"), default="both")
-    parser.add_argument("--random-cases", type=int, default=64)
-    parser.add_argument("--seed", type=lambda value: int(value, 0), default=0x57524150)
-    parser.add_argument("--fortran-compiler", default="gfortran")
-    parser.add_argument("--report", type=Path, required=True)
-    args = parser.parse_args()
-    if args.random_cases < 0:
-        parser.error("--random-cases must be nonnegative")
-    repo = Path(__file__).resolve().parent.parent
-    source = (args.source or repo.parent / "q-e-7.6").resolve()
-    compiler = shutil.which(args.fortran_compiler)
-    if not compiler:
-        parser.error(f"Missing compiler: {args.fortran_compiler}")
-    env = os.environ.copy()
-    for key in ("RUSTFLAGS", "RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"):
-        env.pop(key, None)
-    env.update({"CARGO_ENCODED_RUSTFLAGS": "", "CARGO_BUILD_JOBS": "1", "CARGO_NET_OFFLINE": "true", "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"})
-    profiles = ("debug", "release") if args.profiles == "both" else (args.profiles,)
+    parser = harness.comparison_parser(__doc__, seed=0x57524150, random_cases=64, required_report=True)
+    args, source, compiler, env = harness.prepare(parser, serial=True)
     report = {
-        "reference_commit": REFERENCE_COMMIT, "reference_repository": "pinned Git objects", "source_sha256": {},
-        "rust_source_sha256": {name: hashlib.sha256((repo / name).read_bytes()).hexdigest() for name in RUST_FILES},
-        "oracle_driver_sha256": hashlib.sha256(FORTRAN_DRIVER.encode("utf-8")).hexdigest(),
-        "capture_shim_sha256": hashlib.sha256(CAPTURE_SHIM.encode("utf-8")).hexdigest(),
-        "platform": {"system": platform.system(), "release": platform.release(), "machine": platform.machine()},
-        "rustc": run(["rustc", "--version"], cwd=repo).stdout.strip(),
-        "cargo": run(["cargo", "--version"], cwd=repo).stdout.strip(), "python": platform.python_version(),
-        "fortran_compiler": run([compiler, "--version"], cwd=repo).stdout.splitlines()[0],
-        "rust_build_environment": {key: env.get(key) for key in ("CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_JOBS", "CARGO_NET_OFFLINE", "RUSTFLAGS", "RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "CARGO_BUILD_TARGET", "CARGO_TARGET_DIR")},
+        **harness.metadata(compiler, env, __file__, RUST_FILES),
         "acceptance": "Exact stdout bytes at unit 6, exit/error identity, defined output non-NaN bitwise equality and NaN classification.",
         "seed": args.seed, "comparisons": [],
         "limits": [
@@ -323,18 +277,8 @@ def main():
     }
     with tempfile.TemporaryDirectory(prefix="qe-rs-wrappers-") as temporary:
         temp = Path(temporary)
-        for name in SOURCE_FILES:
-            data = subprocess.run(["git", "-C", str(source), "show", f"{REFERENCE_COMMIT}:{name}"], capture_output=True, check=True, ).stdout
-            (temp / Path(name).name).write_bytes(data)
-            report["source_sha256"][name] = hashlib.sha256(data).hexdigest()
-        (temp / "capture.f90").write_text(CAPTURE_SHIM, encoding="utf-8")
-        (temp / "driver.f90").write_text(FORTRAN_DRIVER, encoding="utf-8")
-        oracles = {}
-        for optimization in ("-O0", "-O3"):
-            flags = [optimization, "-std=f2008", "-ffree-line-length-none", "-ffp-contract=off", "-fno-fast-math"]
-            executable = temp / ("oracle-" + optimization[1:])
-            run([compiler, *flags, "kind.f90", "constants.f90", "io_global.f90", "capture.f90", "volume.f90", "latgen.f90", "driver.f90", "-o", executable], cwd=temp, env=env)
-            oracles[optimization] = (executable, flags)
+        files = harness.stage_sources(source, temp, SOURCE_FILES, report)
+        oracles = compile_cell(compiler, temp, files, env, report, CAPTURE_SHIM, FORTRAN_DRIVER)
         generated = {}
         for ibrav in BRAVAIS:
             seed_case = case(f"seed-{ibrav}", "seed", "gen", ibrav, SHAPE + IDENTITY)
@@ -343,29 +287,14 @@ def main():
                 raise RuntimeError(f"Failed valid seed: {ibrav}")
             generated[ibrav] = tuple(bits_float(word) for word in seed_output["record"]["bits"][6:15])
         cases = make_corpus(args.seed, args.random_cases, generated)
-        canonical = [{**item, "bits": [f"{word:016x}" for word in item["bits"]]} for item in cases]
-        report["corpus_sha256"] = hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
-        report["cases"] = len(cases)
-        report["case_operations"] = dict(Counter(item["op"] for item in cases))
-        report["case_categories"] = dict(Counter(item["category"] for item in cases))
+        record_cases(report, cases)
         expected = {optimization: [execute(executable, item, temp, env) for item in cases] for optimization, (executable, _) in oracles.items()}
-        for profile in profiles:
-            executable = rust_probe(repo, profile, env)
+        for profile in args.profiles:
+            executable = harness.build_rust(repo, profile, "cell-wrapper-probe", env)
             actual = [execute(executable, item, repo, env) for item in cases]
-            for optimization, wanted in expected.items():
-                entry = compare(cases, wanted, actual)
-                entry.update({"rust_profile": profile, "fortran_flags": oracles[optimization][1]})
-                report["comparisons"].append(entry)
-    report["passed"] = all(row["failed_cases"] == 0 for row in report["comparisons"])
-    output = json.dumps(report, indent=2, sort_keys=True) + "\n"
-    args.report.write_text(output, encoding="utf-8")
-    sys.stdout.write(output)
-    return 0 if report["passed"] else 1
+            harness.compare_profile(report, profile, oracles, cases, expected, actual, compare)
+    return harness.finish(args, report)
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
-        print(f"cell wrapper validation failed: {error}", file=sys.stderr)
-        sys.exit(2)
+    harness.cli(main, "cell wrapper")

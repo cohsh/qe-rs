@@ -12,27 +12,19 @@ not inferred from the observed result. CUDA, OpenMP and QE integration are
 outside this local evidence and remain part of the full project's scope.
 """
 
-import argparse
 from collections import Counter
-import hashlib
-import json
 import math
-import os
 from pathlib import Path
-import platform
 import random
-import shutil
-import struct
-import subprocess
-import sys
 import tempfile
 
+import oracle as harness
+from oracle import PROJECT as repo, bits_float, float_bits, run
 
-REFERENCE_COMMIT = "9f93ddec427d2b9a45bb72d828c6d324f62fcabd"
+
 SOURCE_FILES = ("upflib/upf_kinds.f90", "upflib/upf_const.f90", "upflib/ylmr2.f90")
 ABS_TOLERANCE = 2.0e-13
 REL_TOLERANCE = 2.0e-13
-FORTRAN_FLAGS = ("-cpp", "-std=f2008", "-ffree-line-length-none", "-ffp-contract=off", "-fno-fast-math")
 FORTRAN_DRIVER = """program ylmr2_oracle
   use upf_kinds, only: DP, i8b
   use, intrinsic :: iso_fortran_env, only: input_unit, output_unit, iostat_end
@@ -81,22 +73,6 @@ ERROR_SHIM = """subroutine upf_error(calling_routine, message, ierr)
   stop
 end subroutine upf_error
 """
-
-
-def run(command, *, cwd, input_text=None, env=None):
-    result = subprocess.run([str(arg) for arg in command], cwd=cwd, input=input_text,
-                            text=True, capture_output=True, env=env, check=False)
-    if result.returncode:
-        raise RuntimeError(f"Command failed ({result.returncode}): {command!r}\n{result.stdout}\n{result.stderr}")
-    return result
-
-
-def float_bits(value):
-    return struct.unpack(">Q", struct.pack(">d", value))[0]
-
-
-def bits_float(value):
-    return struct.unpack(">d", struct.pack(">Q", value))[0]
 
 
 def norm(vector):
@@ -194,18 +170,6 @@ def parse_output(output, cases):
     return results
 
 
-def rust_probe(repo, profile, env):
-    command = ["cargo", "build", "--features", "oracle-probe", "--bin", "ylmr2-probe", "--message-format=json"]
-    if profile == "release":
-        command.append("--release")
-    result = run(command, cwd=repo, env=env)
-    for line in result.stdout.splitlines():
-        item = json.loads(line)
-        if item.get("reason") == "compiler-artifact" and item.get("target", {}).get("name") == "ylmr2-probe" and item.get("executable"):
-            return Path(item["executable"])
-    raise RuntimeError("Cargo did not report the ylmr2-probe executable")
-
-
 def compare(cases, expected, actual):
     counts = Counter()
     classes = Counter()
@@ -268,43 +232,18 @@ def compare(cases, expected, actual):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--source", type=Path)
-    parser.add_argument("--profiles", choices=("both", "debug", "release"), default="both")
-    parser.add_argument("--seed", type=lambda value: int(value, 0), default=0x5145594c4d)
-    parser.add_argument("--random-vectors", type=int, default=128)
-    parser.add_argument("--fortran-compiler", default="gfortran")
-    parser.add_argument("--report", type=Path)
-    args = parser.parse_args()
-    if args.random_vectors < 0:
-        parser.error("--random-vectors must be nonnegative")
-    repo = Path(__file__).resolve().parents[1]
-    source = (args.source or repo.parent / "q-e-7.6").resolve()
-    compiler = shutil.which(args.fortran_compiler)
-    if compiler is None:
-        parser.error(f"Fortran compiler is unavailable: {args.fortran_compiler}")
-    env = os.environ.copy()
-    for name in ("RUSTFLAGS", "RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"):
-        env.pop(name, None)
-    env["CARGO_ENCODED_RUSTFLAGS"] = ""
+    parser = harness.comparison_parser(__doc__, seed=0x5145594c4d, random_vectors=128)
+    args, source, compiler, env = harness.prepare(parser)
     cases, fatal_cases = corpus(args.seed, args.random_vectors)
     all_cases = cases + fatal_cases
     inputs = serialize(cases)
-    profiles = ("debug", "release") if args.profiles == "both" else (args.profiles,)
     report = {
-        "reference_commit": REFERENCE_COMMIT, "reference_repository": "pinned Git objects", "source_sha256": {},
-        "rust_source_sha256": {name: hashlib.sha256((repo / name).read_bytes()).hexdigest()
-                               for name in ("src/upf/spherical.rs", "tests/spherical.rs", "tools/ylmr2_probe.rs", "src/constants.rs")},
-        "validator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "oracle_driver_sha256": hashlib.sha256(FORTRAN_DRIVER.encode()).hexdigest(),
-        "error_capture_shim_sha256": hashlib.sha256(ERROR_SHIM.encode()).hexdigest(),
-        "corpus_sha256": hashlib.sha256(serialize(all_cases).encode("ascii")).hexdigest(),
-        "platform": {"system": platform.system(), "release": platform.release(), "machine": platform.machine()},
-        "rustc": run(["rustc", "--version"], cwd=repo, env=env).stdout.strip(),
-        "cargo": run(["cargo", "--version"], cwd=repo, env=env).stdout.strip(),
-        "python": platform.python_version(), "fortran_compiler": run([compiler, "--version"], cwd=repo).stdout.splitlines()[0],
-        "rust_build_environment": {"CARGO_ENCODED_RUSTFLAGS": "", "RUSTFLAGS": None, "RUSTC": None,
-                                   "RUSTC_WRAPPER": None, "RUSTC_WORKSPACE_WRAPPER": None},
+        **harness.metadata(compiler, env, __file__, (
+            "src/upf/spherical.rs", "tests/spherical.rs", "tools/ylmr2_probe.rs", "src/constants.rs",
+        )),
+        "oracle_driver_sha256": harness.sha(FORTRAN_DRIVER.encode()),
+        "error_capture_shim_sha256": harness.sha(ERROR_SHIM.encode()),
+        "corpus_sha256": harness.sha(serialize(all_cases).encode("ascii")),
         "seed": args.seed, "random_vectors_per_lmax": args.random_vectors, "cases": len(all_cases),
         "fixed_vectors_per_lmax": len(cases[0]["g"]),
         "vector_rows_evaluated": sum(case["ng"] for case in cases if case["ng"] > 0 and case["lmax2"] > 0),
@@ -321,40 +260,23 @@ def main():
     }
     with tempfile.TemporaryDirectory(prefix="qe-rs-ylmr2-") as temporary:
         temp = Path(temporary)
-        for name in SOURCE_FILES:
-            data = subprocess.run(["git", "-C", str(source), "show", f"{REFERENCE_COMMIT}:{name}"],
-                                  capture_output=True, check=True, ).stdout
-            report["source_sha256"][name] = hashlib.sha256(data).hexdigest()
-            (temp / Path(name).name).write_bytes(data)
+        files = harness.stage_sources(source, temp, SOURCE_FILES, report)
         (temp / "driver.f90").write_text(FORTRAN_DRIVER, encoding="utf-8")
         (temp / "upf_error.f90").write_text(ERROR_SHIM, encoding="utf-8")
         oracle = {}
-        for optimization in ("-O0", "-O3"):
-            executable = temp / f"oracle-{optimization[1:]}"
-            run([compiler, optimization, *FORTRAN_FLAGS, "upf_kinds.f90", "upf_const.f90", "ylmr2.f90",
-                 "upf_error.f90", "driver.f90", "-o", executable], cwd=temp)
+        compiled = harness.compile_oracles(compiler, temp, [*files, "upf_error.f90", "driver.f90"],
+                                           env, ("-cpp", *harness.FORTRAN_FLAGS))
+        for optimization, (executable, _) in compiled.items():
             expected = parse_output(run([executable], cwd=temp, input_text=inputs).stdout, cases)
             for case in fatal_cases:
                 expected.extend(parse_output(run([executable], cwd=temp, input_text=serialize([case])).stdout, [case]))
             oracle[optimization] = expected
-        for profile in profiles:
-            executable = rust_probe(repo, profile, env)
+        for profile in args.profiles:
+            executable = harness.build_rust(repo, profile, "ylmr2-probe", env)
             actual = parse_output(run([executable], cwd=repo, input_text=serialize(all_cases), env=env).stdout, all_cases)
-            for optimization, expected in oracle.items():
-                comparison = compare(all_cases, expected, actual)
-                comparison.update({"rust_profile": profile, "fortran_flags": [optimization, *FORTRAN_FLAGS]})
-                report["comparisons"].append(comparison)
-    report["passed"] = all(item["failures"] == 0 for item in report["comparisons"])
-    output = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
-    if args.report:
-        args.report.write_text(output, encoding="utf-8")
-    sys.stdout.write(output)
-    return 0 if report["passed"] else 1
+            harness.compare_profile(report, profile, compiled, all_cases, oracle, actual, compare)
+    return harness.finish(args, report, failures="failures")
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
-        print(f"ylmr2 validation failed: {error}", file=sys.stderr)
-        sys.exit(2)
+    harness.cli(main, "ylmr2")

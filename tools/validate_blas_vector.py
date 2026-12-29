@@ -8,25 +8,15 @@ No tolerance is used. Bounds/index-overflow precondition errors are tested
 in Rust, never by invoking undefined Fortran array/index arithmetic.
 """
 
-import argparse
 from collections import Counter
-import hashlib
-import json
 import math
-import os
-from pathlib import Path
-import platform
 import random
-import shutil
-import struct
-import subprocess
-import sys
-import tempfile
 
-REFERENCE_COMMIT = "9f93ddec427d2b9a45bb72d828c6d324f62fcabd"
-LAPACK_COMMIT = "12d825396fcef1e0a1b27be9f119f9e554621e55"
+import oracle as harness
+from oracle import float_bits as bits, is_nan_bits as is_nan
+
 ROUTINES = ("dasum", "daxpy", "dcopy", "ddot", "dscal", "dswap", "idamax")
-FLAGS = ("-ffp-contract=off", "-fno-fast-math", "-fcheck=bounds")
+FLAGS = (*harness.FP_FLAGS, "-fcheck=bounds")
 DRIVER = """program blas_vector_oracle
   use, intrinsic :: iso_fortran_env, only: real64, int64, input_unit, output_unit, iostat_end
   implicit none
@@ -88,22 +78,6 @@ DRIVER = """program blas_vector_oracle
   end do
 end program blas_vector_oracle
 """
-
-
-def run(command, cwd, input_text=None, env=None):
-    proc = subprocess.run([str(x) for x in command], cwd=cwd, input=input_text, text=True,
-                          capture_output=True, env=env, check=False)
-    if proc.returncode:
-        raise RuntimeError(f"Command exited {proc.returncode}: {command!r}\n{proc.stdout}\n{proc.stderr}")
-    return proc
-
-
-def bits(value):
-    return struct.unpack(">Q", struct.pack(">d", value))[0]
-
-
-def is_nan(word):
-    return word & 0x7ff0000000000000 == 0x7ff0000000000000 and word & 0x000fffffffffffff != 0
 
 
 def corpus(seed, random_cases):
@@ -246,84 +220,29 @@ def compare(cases, expected, actual):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source',type=Path)
-    parser.add_argument('--report',type=Path)
-    parser.add_argument('--seed',type=lambda v:int(v,0),default=0x5145424c4153)
-    parser.add_argument('--random-cases',type=int,default=320)
-    parser.add_argument('--fortran-compiler',default='gfortran')
-    args=parser.parse_args()
-    if args.random_cases < 0:
-        parser.error('--random-cases must be nonnegative')
-    repo=Path(__file__).resolve().parents[1]
-    source=(args.source or repo.parent/'q-e-7.6').resolve()
-    dependency=source/'external/lapack'
-    compiler=shutil.which(args.fortran_compiler)
-    if compiler is None:
-        parser.error('Fortran compiler unavailable')
-    gitlink=run(['git','-C',source,'ls-tree',REFERENCE_COMMIT,'external/lapack'],repo).stdout.split()
-    if len(gitlink) < 3 or gitlink[2] != LAPACK_COMMIT:
-        raise RuntimeError('Pinned QE LAPACK gitlink mismatch')
-    env=os.environ.copy()
-    for name in ('RUSTFLAGS','RUSTC','RUSTC_WRAPPER','RUSTC_WORKSPACE_WRAPPER'):
-        env.pop(name,None)
-    env['CARGO_ENCODED_RUSTFLAGS']=''
+    parser = harness.comparison_parser(__doc__, seed=0x5145424c4153, random_cases=320)
+    args, source, compiler, env = harness.prepare(parser)
     cases=corpus(args.seed,args.random_cases)
     input_text=serialize(cases)
-    hash_file=lambda name:hashlib.sha256((repo/name).read_bytes()).hexdigest()
-    report=dict(reference_commit=REFERENCE_COMMIT,lapack_commit=LAPACK_COMMIT,reference_repository="pinned Git objects",
-                source_sha256={},rust_source_sha256={name:hash_file(name) for name in
-                ('Cargo.toml','Cargo.lock','src/blas.rs','src/blas/vector.rs','tools/blas_vector_probe.rs','tests/blas_vector.rs')},
-                validator_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-                oracle_driver_sha256=hashlib.sha256(DRIVER.encode()).hexdigest(),
-                corpus_sha256=hashlib.sha256(input_text.encode('ascii')).hexdigest(),
+    rust_files = ("Cargo.toml", "Cargo.lock", "src/blas.rs", "src/blas/vector.rs",
+                  "tools/blas_vector_probe.rs", "tests/blas_vector.rs")
+    report = dict(harness.metadata(compiler, env, __file__, rust_files),
+                lapack_commit=harness.LAPACK_COMMIT,
+                oracle_driver_sha256=harness.sha(DRIVER.encode()),
+                corpus_sha256=harness.sha(input_text.encode('ascii')),
                 seed=args.seed,random_cases_per_routine=args.random_cases,cases=len(cases),
                 cases_by_routine=dict(Counter(ROUTINES[c['mode']] for c in cases)),
                 case_categories=dict(Counter(c['category'] for c in cases)),
-                platform=dict(system=platform.system(),release=platform.release(),machine=platform.machine()),
-                rustc=run(['rustc','--version'],repo,env=env).stdout.strip(),
-                cargo=run(['cargo','--version'],repo,env=env).stdout.strip(),python=platform.python_version(),
-                fortran_compiler=run([compiler,'--version'],repo).stdout.splitlines()[0],
-                rust_build_environment={key:env.get(key) for key in ('CARGO_ENCODED_RUSTFLAGS','RUSTFLAGS','RUSTC','RUSTC_WRAPPER','RUSTC_WORKSPACE_WRAPPER')},
                 acceptance='Arithmetic non-NaN bitwise/NaN classification; copies, swaps, untouched buffers all bits; integer results exact',
                 bounds_policy='Nonaliasing slices; Rust rejects insufficient storage and default-integer32 index overflow before mutation; oracle cases stay within defined source arithmetic',
                 limits='Standalone serial CPU only; no QE executable/MPI/GPU integration or floating-point trap/flag compatibility',comparisons=[])
-    with tempfile.TemporaryDirectory(prefix='qe-rs-blas-vector-') as tmp:
-        temp=Path(tmp)
-        for name in ROUTINES:
-            path=f'BLAS/SRC/{name}.f'
-            data=subprocess.check_output(['git','-C',str(dependency),'show',f'{LAPACK_COMMIT}:{path}'],)
-            report['source_sha256']['external/lapack/'+path]=hashlib.sha256(data).hexdigest()
-            (temp/(name+'.f')).write_bytes(data)
-        (temp/'driver.f90').write_text(DRIVER)
-        oracle={}
-        for opt in ('-O0','-O3'):
-            executable=temp/('oracle-'+opt[1:])
-            run([compiler,opt,*FLAGS,*[name+'.f' for name in ROUTINES],'driver.f90','-o',executable],temp)
-            oracle[opt]=parse_output(run([executable],temp,input_text).stdout,cases)
-        for profile in ('debug','release'):
-            command=['cargo','build','--offline','--locked','--features','oracle-probe','--bin','blas-vector-probe','--message-format=json']
-            if profile == 'release':
-                command.append('--release')
-            build=run(command,repo,env=env)
-            artifacts=[json.loads(line) for line in build.stdout.splitlines()]
-            executable=next(a['executable'] for a in artifacts if a.get('reason')=='compiler-artifact' and a.get('target',{}).get('name')=='blas-vector-probe' and a.get('executable'))
-            actual=parse_output(run([executable],repo,input_text,env).stdout,cases)
-            for opt,expected in oracle.items():
-                item=compare(cases,expected,actual)
-                item.update(rust_profile=profile,fortran_flags=[opt,*FLAGS])
-                report['comparisons'].append(item)
-    report['passed']=all(c['failed_cases']==0 for c in report['comparisons'])
-    output=json.dumps(report,indent=2,sort_keys=True)+'\n'
-    if args.report:
-        args.report.write_text(output)
-    sys.stdout.write(output)
-    return 0 if report['passed'] else 1
+    harness.compare_batches(
+        args, source, compiler, env, report, name="blas-vector-probe",
+        sources=[f"external/lapack/BLAS/SRC/{name}.f" for name in ROUTINES], driver=DRIVER, flags=FLAGS,
+        cases=cases, inputs=input_text, parse_output=parse_output, compare=compare,
+    )
+    return harness.finish(args, report)
 
 
-if __name__ == '__main__':
-    try:
-        sys.exit(main())
-    except (OSError,RuntimeError,subprocess.SubprocessError,ValueError) as error:
-        print(f'BLAS vector validation failed: {error}',file=sys.stderr)
-        sys.exit(2)
+if __name__ == "__main__":
+    harness.cli(main, "BLAS vector")

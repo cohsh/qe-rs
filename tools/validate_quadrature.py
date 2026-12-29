@@ -7,23 +7,17 @@ Undefined Fortran array accesses are diagnosed separately with bounds checking;
 the Rust rejection of those inputs is not claimed as upstream numerical behavior.
 """
 
-import argparse
 from collections import Counter
-import hashlib
-import json
 import math
-import os
 from pathlib import Path
-import platform
 import random
-import shutil
-import struct
-import subprocess
 import sys
 import tempfile
 
+import oracle as harness
+from oracle import PROJECT as repo, float_bits as bits, is_nan_bits as is_nan, run
 
-COMMIT = "9f93ddec427d2b9a45bb72d828c6d324f62fcabd"
+
 SOURCE_FILES = ("upflib/upf_kinds.f90", "upflib/simpsn.f90")
 FORTRAN_DRIVER = """program quadrature_oracle
   use upf_kinds, only: DP, i8b
@@ -75,22 +69,6 @@ ERROR_SHIM = """subroutine upf_error(routine, message, code)
   stop 8
 end subroutine upf_error
 """
-
-
-def execute(command, *, cwd, input_text=None, env=None, check=True):
-    result = subprocess.run([str(x) for x in command], cwd=cwd, input=input_text,
-                            text=True, capture_output=True, env=env, )
-    if check and result.returncode:
-        raise RuntimeError(f"Command failed ({result.returncode}): {command!r}\n{result.stdout}\n{result.stderr}")
-    return result
-
-
-def bits(value):
-    return struct.unpack(">Q", struct.pack(">d", value))[0]
-
-
-def is_nan(word):
-    return word & 0x7FF0000000000000 == 0x7FF0000000000000 and bool(word & 0xFFFFFFFFFFFFF)
 
 
 def case(name, category, operation, mesh, func, rab):
@@ -193,25 +171,8 @@ def compare(cases, expected, actual):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path)
-    parser.add_argument("--random-cases", type=int, default=512)
-    parser.add_argument("--seed", type=lambda x: int(x, 0), default=0x51554144)
-    parser.add_argument("--profiles", choices=("both", "debug", "release"), default="both")
-    parser.add_argument("--fortran-compiler", default="gfortran")
-    parser.add_argument("--report", type=Path)
-    args = parser.parse_args()
-    if args.random_cases < 0:
-        parser.error("--random-cases must be nonnegative")
-    repo = Path(__file__).resolve().parents[1]
-    source = (args.source or repo.parent / "q-e-7.6").resolve()
-    compiler = shutil.which(args.fortran_compiler)
-    if compiler is None:
-        parser.error("Fortran compiler is unavailable")
-    rust_env = os.environ.copy()
-    for name in ("RUSTFLAGS", "RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"):
-        rust_env.pop(name, None)
-    rust_env["CARGO_ENCODED_RUSTFLAGS"] = ""
+    parser = harness.comparison_parser(__doc__, seed=0x51554144, random_cases=512)
+    args, source, compiler, env = harness.prepare(parser)
     cases = corpus(args.seed, args.random_cases)
     input_text = encode(cases)
     fatal = [case(f"cp90-error-{mesh}", "upstream-fatal", "C", mesh,
@@ -221,96 +182,58 @@ def main():
                       [bits(1.0)] * max(1, mesh + 3), [bits(1.0)] * max(1, mesh + 3))
                  for op, sizes in (("S", (-1, 0, 2)), ("H", (-1, 0, 40, 80, 120))) for mesh in sizes]
     report = {
-        "reference_commit": COMMIT, "reference_repository": "pinned Git objects", "source_sha256": {},
-        "rust_source_sha256": {name: hashlib.sha256((repo / name).read_bytes()).hexdigest()
-                               for name in ("src/upf/quadrature.rs", "tools/quadrature_probe.rs")},
-        "validator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "oracle_driver_sha256": hashlib.sha256(FORTRAN_DRIVER.encode()).hexdigest(),
-        "fatal_error_shim_sha256": hashlib.sha256(ERROR_SHIM.encode()).hexdigest(),
-        "corpus_sha256": hashlib.sha256(input_text.encode()).hexdigest(),
-        "error_corpus_sha256": hashlib.sha256(encode(fatal + undefined).encode()).hexdigest(),
+        **harness.metadata(compiler, env, __file__, ("src/upf/quadrature.rs", "tools/quadrature_probe.rs")),
+        "oracle_driver_sha256": harness.sha(FORTRAN_DRIVER.encode()),
+        "fatal_error_shim_sha256": harness.sha(ERROR_SHIM.encode()),
+        "corpus_sha256": harness.sha(input_text.encode()),
+        "error_corpus_sha256": harness.sha(encode(fatal + undefined).encode()),
         "seed": args.seed, "cases": len(cases), "case_categories": dict(Counter(c["category"] for c in cases)),
         "cases_by_routine": dict(Counter(c["operation"] for c in cases)),
-        "platform": {"system": platform.system(), "release": platform.release(), "machine": platform.machine()},
-        "rustc": execute(["rustc", "--version"], cwd=repo).stdout.strip(),
-        "cargo": execute(["cargo", "--version"], cwd=repo).stdout.strip(),
-        "python": platform.python_version(),
-        "fortran_compiler": execute([compiler, "--version"], cwd=repo).stdout.splitlines()[0],
-        "rust_build_environment": {"CARGO_ENCODED_RUSTFLAGS": "", "RUSTFLAGS": None,
-                                   "RUSTC": None, "RUSTC_WRAPPER": None, "RUSTC_WORKSPACE_WRAPPER": None},
         "nan_policy": "classification", "nan_policy_description": "Identical non-NaN bits; NaN classification; immutable function tails/suffixes retain all input bits",
         "comparisons": [], "fatal_diagnostics": [], "undefined_domains": [],
         "limits": "Three standalone sequential CPU kernels only. Fortran sources are unmodified; upf_error is replaced solely to record and terminate fatal calls. Rust rejects original out-of-bounds inputs. No UPF workflow, GPU/OpenACC, trapping or exception-flag validation.",
     }
     with tempfile.TemporaryDirectory(prefix="qe-rs-quadrature-") as temporary:
         temp = Path(temporary)
-        for name in SOURCE_FILES:
-            data = subprocess.run(["git", "-C", str(source), "show", f"{COMMIT}:{name}"],
-                                  capture_output=True, check=True, ).stdout
-            report["source_sha256"][name] = hashlib.sha256(data).hexdigest()
-            (temp / Path(name).name).write_bytes(data)
+        files = harness.stage_sources(source, temp, SOURCE_FILES, report)
         (temp / "driver.f90").write_text(FORTRAN_DRIVER)
         (temp / "error_shim.f90").write_text(ERROR_SHIM)
         expected = {}
         errors = {}
-        flags_by_optimization = {}
-        for optimization in ("-O0", "-O3"):
-            executable = temp / f"oracle-{optimization[1:]}"
-            flags = [optimization, "-std=f2008", "-ffree-line-length-none", "-ffp-contract=off", "-fno-fast-math", "-fcheck=bounds"]
-            flags_by_optimization[optimization] = flags
-            execute([compiler, *flags, "upf_kinds.f90", "simpsn.f90", "error_shim.f90", "driver.f90", "-o", executable], cwd=temp)
-            expected[optimization] = parse_output(execute([executable], cwd=temp, input_text=input_text).stdout, cases)
+        compiled = harness.compile_oracles(compiler, temp, [*files, "error_shim.f90", "driver.f90"],
+                                           env, (*harness.FORTRAN_FLAGS, "-fcheck=bounds"))
+        for optimization, (executable, _) in compiled.items():
+            expected[optimization] = parse_output(run([executable], cwd=temp, input_text=input_text).stdout, cases)
             errors[optimization] = []
             for c in fatal:
-                observed = execute([executable], cwd=temp, input_text=encode([c]), check=False)
+                observed = run([executable], cwd=temp, input_text=encode([c]), check=False)
                 passed = observed.returncode == 8 and observed.stdout.strip() == "QE simpson_cp90 8 few mesh points"
                 report["fatal_diagnostics"].append({"case": c["name"], "fortran_optimization": optimization,
                                                      "exit_code": observed.returncode, "diagnostic": observed.stdout.strip(), "passed": passed})
                 errors[optimization].append(observed.stdout.strip())
             for c in undefined:
-                observed = execute([executable], cwd=temp, input_text=encode([c]), check=False)
+                observed = run([executable], cwd=temp, input_text=encode([c]), check=False)
                 report["undefined_domains"].append({"case": c["name"], "fortran_optimization": optimization,
                                                     "exit_code": observed.returncode, "bounds_error_observed": observed.returncode != 0 and "bound" in observed.stderr.lower()})
-        profiles = ("debug", "release") if args.profiles == "both" else (args.profiles,)
-        for profile in profiles:
-            command = ["cargo", "build", "--offline", "--locked", "--features", "oracle-probe", "--bin", "quadrature-probe", "--message-format=json"]
-            if profile == "release":
-                command.append("--release")
-            built = execute(command, cwd=repo, env=rust_env)
-            executable = None
-            for line in built.stdout.splitlines():
-                item = json.loads(line)
-                if item.get("reason") == "compiler-artifact" and item.get("target", {}).get("name") == "quadrature-probe" and item.get("executable"):
-                    executable = item["executable"]
-            if executable is None:
-                raise RuntimeError("Cargo did not report the quadrature probe executable")
-            actual = parse_output(execute([executable], cwd=repo, env=rust_env, input_text=input_text).stdout, cases)
-            fatal_actual = execute([executable], cwd=repo, env=rust_env, input_text=encode(fatal)).stdout.splitlines()
-            bounds_actual = execute([executable], cwd=repo, env=rust_env, input_text=encode(undefined)).stdout.splitlines()
+        for profile in args.profiles:
+            executable = harness.build_rust(repo, profile, "quadrature-probe", env)
+            actual = parse_output(run([executable], cwd=repo, env=env, input_text=input_text).stdout, cases)
+            fatal_actual = run([executable], cwd=repo, env=env, input_text=encode(fatal)).stdout.splitlines()
+            bounds_actual = run([executable], cwd=repo, env=env, input_text=encode(undefined)).stdout.splitlines()
             if len(bounds_actual) != len(undefined) or not all(line.startswith("BOUNDS ") for line in bounds_actual):
                 raise RuntimeError("Rust did not reject every undefined upstream mesh")
             for optimization in expected:
                 comparison = compare(cases, expected[optimization], actual)
-                comparison.update({"rust_profile": profile, "fortran_flags": flags_by_optimization[optimization],
+                comparison.update({"rust_profile": profile, "fortran_flags": compiled[optimization][1],
                                    "fatal_diagnostics_match": fatal_actual == errors[optimization],
                                    "undefined_domains_rejected": len(bounds_actual)})
                 if not comparison["fatal_diagnostics_match"]:
                     comparison["failures"] += 1
                 report["comparisons"].append(comparison)
-    report["passed"] = (all(c["failures"] == 0 for c in report["comparisons"])
-                        and all(c["passed"] for c in report["fatal_diagnostics"])
-                        and all(c["bounds_error_observed"] for c in report["undefined_domains"]))
-    report["all_bits_equal"] = all(c["exact_bit_matches"] == c["output_values"] for c in report["comparisons"])
-    output = json.dumps(report, indent=2, sort_keys=True) + "\n"
-    if args.report:
-        args.report.write_text(output)
-    sys.stdout.write(output)
-    return 0 if report["passed"] else 1
+    diagnostics = (all(c["passed"] for c in report["fatal_diagnostics"])
+                   and all(c["bounds_error_observed"] for c in report["undefined_domains"]))
+    return harness.finish(args, report, failures="failures", values="output_values", diagnostics=diagnostics)
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
-        print(f"quadrature validation failed: {error}", file=sys.stderr)
-        sys.exit(2)
+    harness.cli(main, "quadrature")

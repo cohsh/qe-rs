@@ -8,26 +8,16 @@ Insufficient Rust slices are tested separately: such calls violate the original
 Fortran calling preconditions and are never passed to the Fortran routines.
 """
 
-import argparse
 from collections import Counter
-import hashlib
-import json
 import math
-import os
-from pathlib import Path
-import platform
 import random
-import shutil
-import struct
-import subprocess
-import sys
-import tempfile
+
+import oracle as harness
+from oracle import float_bits
 
 
-REFERENCE_COMMIT = "9f93ddec427d2b9a45bb72d828c6d324f62fcabd"
 SOURCE_FILES = ("Modules/kind.f90", "Modules/sort.f90")
 ROUTINES = ("hpsort_eps", "hpsort", "ihpsort")
-FORTRAN_FLAGS = ("-std=f2008", "-ffree-line-length-none", "-ffp-contract=off", "-fno-fast-math")
 FORTRAN_DRIVER = """program sort_oracle
   use kinds, only: DP, i8b
   use, intrinsic :: iso_fortran_env, only: input_unit, output_unit, iostat_end
@@ -86,20 +76,6 @@ FORTRAN_DRIVER = """program sort_oracle
   enddo
 end program sort_oracle
 """
-
-
-def run(command, *, cwd, input_text=None, env=None):
-    result = subprocess.run(
-        [str(arg) for arg in command], cwd=cwd, input=input_text,
-        text=True, capture_output=True, env=env, check=False,
-    )
-    if result.returncode:
-        raise RuntimeError(f"Command failed ({result.returncode}): {command!r}\n{result.stdout}\n{result.stderr}")
-    return result
-
-
-def float_bits(value):
-    return struct.unpack(">Q", struct.pack(">d", value))[0]
 
 
 def corpus(seed, random_cases):
@@ -205,18 +181,6 @@ def parse_output(output, cases):
     return records
 
 
-def rust_probe(repo, profile, env):
-    command = ["cargo", "build", "--features", "oracle-probe", "--bin", "sort-probe", "--message-format=json"]
-    if profile == "release":
-        command.append("--release")
-    result = run(command, cwd=repo, env=env)
-    for line in result.stdout.splitlines():
-        item = json.loads(line)
-        if item.get("reason") == "compiler-artifact" and item.get("target", {}).get("name") == "sort-probe" and item.get("executable"):
-            return Path(item["executable"])
-    raise RuntimeError("Cargo did not report the sort-probe executable")
-
-
 def compare(cases, expected, actual):
     counts = Counter()
     by_routine = {routine: Counter() for routine in ROUTINES}
@@ -246,41 +210,14 @@ def compare(cases, expected, actual):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--source", type=Path, help="Reference Git repository; worktree content is never read")
-    parser.add_argument("--profiles", choices=("both", "debug", "release"), default="both")
-    parser.add_argument("--seed", type=lambda value: int(value, 0), default=0x5145534f5254)
-    parser.add_argument("--random-cases", type=int, default=768, help="Random arrays per routine")
-    parser.add_argument("--fortran-compiler", default="gfortran")
-    parser.add_argument("--report", type=Path)
-    args = parser.parse_args()
-    if args.random_cases < 0:
-        parser.error("--random-cases must be nonnegative")
-    repo = Path(__file__).resolve().parents[1]
-    source = (args.source or repo.parent / "q-e-7.6").resolve()
-    compiler = shutil.which(args.fortran_compiler)
-    if compiler is None:
-        parser.error(f"Fortran compiler is unavailable: {args.fortran_compiler}")
-    env = os.environ.copy()
-    for name in ("RUSTFLAGS", "RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"):
-        env.pop(name, None)
-    env["CARGO_ENCODED_RUSTFLAGS"] = ""
+    parser = harness.comparison_parser(__doc__, seed=0x5145534f5254, random_cases=768)
+    args, source, compiler, env = harness.prepare(parser)
     cases = corpus(args.seed, args.random_cases)
     input_text = serialize(cases)
-    profiles = ("debug", "release") if args.profiles == "both" else (args.profiles,)
     report = {
-        "reference_commit": REFERENCE_COMMIT, "reference_repository": "pinned Git objects", "source_sha256": {},
-        "rust_source_sha256": {name: hashlib.sha256((repo / name).read_bytes()).hexdigest()
-                               for name in ("src/sort.rs", "tools/sort_probe.rs", "tests/sort.rs")},
-        "validator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "oracle_driver_sha256": hashlib.sha256(FORTRAN_DRIVER.encode()).hexdigest(),
-        "corpus_sha256": hashlib.sha256(input_text.encode("ascii")).hexdigest(),
-        "platform": {"system": platform.system(), "release": platform.release(), "machine": platform.machine()},
-        "rustc": run(["rustc", "--version"], cwd=repo, env=env).stdout.strip(),
-        "cargo": run(["cargo", "--version"], cwd=repo, env=env).stdout.strip(),
-        "python": platform.python_version(), "fortran_compiler": run([compiler, "--version"], cwd=repo).stdout.splitlines()[0],
-        "rust_build_environment": {"CARGO_ENCODED_RUSTFLAGS": "", "RUSTFLAGS": None, "RUSTC": None,
-                                   "RUSTC_WRAPPER": None, "RUSTC_WORKSPACE_WRAPPER": None},
+        **harness.metadata(compiler, env, __file__, ("src/sort.rs", "tools/sort_probe.rs", "tests/sort.rs")),
+        "oracle_driver_sha256": harness.sha(FORTRAN_DRIVER.encode()),
+        "corpus_sha256": harness.sha(input_text.encode("ascii")),
         "seed": args.seed, "random_arrays_per_routine": args.random_cases, "cases": len(cases),
         "case_categories": dict(Counter(case["category"] for case in cases)),
         "cases_by_routine": dict(Counter(ROUTINES[case["mode"]] for case in cases)),
@@ -289,38 +226,13 @@ def main():
         "limits": "Standalone routines only; local compiler/hardware evidence, no QE integration or floating-point exception/trapping guarantee",
         "comparisons": [],
     }
-    with tempfile.TemporaryDirectory(prefix="qe-rs-sort-") as temporary:
-        temp = Path(temporary)
-        for name in SOURCE_FILES:
-            data = subprocess.run(["git", "-C", str(source), "show", f"{REFERENCE_COMMIT}:{name}"],
-                                  capture_output=True, check=True, ).stdout
-            report["source_sha256"][name] = hashlib.sha256(data).hexdigest()
-            (temp / Path(name).name).write_bytes(data)
-        (temp / "driver.f90").write_text(FORTRAN_DRIVER, encoding="utf-8")
-        oracle = {}
-        for optimization in ("-O0", "-O3"):
-            executable = temp / f"oracle-{optimization[1:]}"
-            flags = [optimization, *FORTRAN_FLAGS]
-            run([compiler, *flags, "kind.f90", "sort.f90", "driver.f90", "-o", executable], cwd=temp)
-            oracle[optimization] = parse_output(run([executable], cwd=temp, input_text=input_text).stdout, cases)
-        for profile in profiles:
-            executable = rust_probe(repo, profile, env)
-            actual = parse_output(run([executable], cwd=repo, env=env, input_text=input_text).stdout, cases)
-            for optimization, expected in oracle.items():
-                comparison = compare(cases, expected, actual)
-                comparison.update({"rust_profile": profile, "fortran_flags": [optimization, *FORTRAN_FLAGS]})
-                report["comparisons"].append(comparison)
-    report["passed"] = all(item["failed_cases"] == 0 for item in report["comparisons"])
-    output = json.dumps(report, indent=2, sort_keys=True) + "\n"
-    if args.report:
-        args.report.write_text(output, encoding="utf-8")
-    sys.stdout.write(output)
-    return 0 if report["passed"] else 1
+    harness.compare_batches(
+        args, source, compiler, env, report, name="sort-probe",
+        sources=SOURCE_FILES, driver=FORTRAN_DRIVER,
+        cases=cases, inputs=input_text, parse_output=parse_output, compare=compare,
+    )
+    return harness.finish(args, report)
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
-        print(f"sort validation failed: {error}", file=sys.stderr)
-        sys.exit(2)
+    harness.cli(main, "sort")
