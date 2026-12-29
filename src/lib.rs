@@ -17,6 +17,8 @@ pub mod lapack;
 pub mod lattice;
 pub mod math;
 pub mod md5;
+#[doc(alias = "PHonon")]
+pub mod ph;
 pub mod pw;
 pub mod smearing;
 pub mod sort;

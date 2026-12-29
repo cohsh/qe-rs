@@ -14,3 +14,6 @@ This distribution translates selected components of Quantum ESPRESSO 7.6 and its
 - The Wannier90 coordinate conversions and home-cell translation use vector-major Rust arrays. The forward transform shares the component calculation with QE lattice generation. The reciprocal vectors supplied to Wannier90 include the factor of two pi.
 - EPW now uses the same finite-temperature occupation and smearing derivative as PW. The EPW branch at nonpositive temperature and the serial sum over bands and k points follow the original utilities module.
 - Numerical comparisons share a source loader, build steps and report checks. The BLAS probes share the input frame, storage checks and output routines for their respective protocols.
+- The PHonon port provides `d2mxc` for positive local densities. Its callers in the nonlinear response calculation remain open. The Rust routine keeps the source powers and rounded coefficients.
+- XClib shares the Perdew–Zunger parameter sets across the correlation kernels and density derivatives, including the PHonon second derivative. The finite-size correction retains its own evaluation order.
+- The declaration checker and translation guides share Fortran and C source analysis. Independent probes compare PHonon and XClib results with the pinned Fortran and C implementations.

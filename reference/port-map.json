@@ -1053,7 +1053,7 @@
       ],
       "source_blob": "c1b7be93a713740957b3aa2fce529710b1b89314",
       "source_path": "XClib/pbecor.c",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "gcor2",
         "corpbe",
@@ -2108,11 +2108,22 @@
         "fermi_dirac"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph.rs"
+      ],
+      "source_blob": "a8e0b1be9f4c6992a9f7a4c8f003248ffc63290a",
+      "source_path": "PHonon/PH/d2mxc.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "d2mxc"
+      ]
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 473,
+  "standalone_translated_routine_count": 474,
   "supported_qe_executables": [],
   "upstream_commit": "9f93ddec427d2b9a45bb72d828c6d324f62fcabd",
   "whole_project_complete": false

@@ -19,7 +19,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `LR_Modules` | 0 / 79 | 0.00% | 0 | 0 | 0 |
 | `Modules` | 12 / 205 | 5.85% | 8 | 1 | 3 |
 | `NEB` | 0 / 38 | 0.00% | 0 | 0 | 0 |
-| `PHonon` | 0 / 260 | 0.00% | 0 | 0 | 0 |
+| `PHonon` | 1 / 260 | 0.38% | 1 | 0 | 0 |
 | `PIOUD` | 0 / 22 | 0.00% | 0 | 0 | 0 |
 | `PP` | 0 / 150 | 0.00% | 0 | 0 | 0 |
 | `PW` | 8 / 325 | 2.46% | 1 | 0 | 7 |
@@ -27,7 +27,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `QEHeat` | 0 / 19 | 0.00% | 0 | 0 | 0 |
 | `TDDFPT` | 0 / 87 | 0.00% | 0 | 0 | 0 |
 | `UtilXlib` | 4 / 86 | 4.65% | 0 | 4 | 0 |
-| `XClib` | 18 / 31 | 58.06% | 7 | 6 | 5 |
+| `XClib` | 18 / 31 | 58.06% | 8 | 6 | 4 |
 | `XSpectra` | 0 / 33 | 0.00% | 0 | 0 | 0 |
 | `atomic` | 0 / 119 | 0.00% | 0 | 0 | 0 |
 | `configure` | 0 / 1 | 0.00% | 0 | 0 | 0 |

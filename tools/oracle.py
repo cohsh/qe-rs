@@ -43,6 +43,16 @@ def bits_float(value):
     return struct.unpack(">d", struct.pack(">Q", value))[0]
 
 
+def finite_match(left, right, tolerance, *, exact_zero=False):
+    """Compare binary64 words relative to one plus the reference magnitude."""
+    a, b = bits_float(left), bits_float(right)
+    error = abs(a - b)
+    ok = math.isfinite(error) and error <= tolerance * (1 + abs(a))
+    if exact_zero and (a == 0 or b == 0):
+        ok = left == right
+    return ok, error
+
+
 def is_nan_bits(value):
     return value & 0x7FF0000000000000 == 0x7FF0000000000000 and bool(value & 0x000FFFFFFFFFFFFF)
 
@@ -56,13 +66,21 @@ def corpus_hash(cases):
     return sha(json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("ascii"))
 
 
+COMPILERS = {"fortran": "gfortran", "c": "cc"}
+
+
+def add_compiler(parser, language):
+    parser.add_argument(f"--{language}-compiler", default=COMPILERS[language])
+
+
 def comparison_parser(description, *, seed=None, random_cases=None, random_vectors=None,
-                      required_report=False):
+                      required_report=False, language="fortran"):
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--source", type=Path, help="QE Git repository (only pinned objects are read)")
     parser.add_argument("--report", type=Path, required=required_report)
     parser.add_argument("--profiles", choices=("both", "debug", "release"), default="both")
-    parser.add_argument("--fortran-compiler", default="gfortran")
+    add_compiler(parser, language)
+    parser.set_defaults(language=language)
     if seed is not None:
         parser.add_argument("--seed", type=lambda value: int(value, 0), default=seed)
     for option, default in (("--random-cases", random_cases), ("--random-vectors", random_vectors)):
@@ -78,9 +96,10 @@ def prepare(parser, *, serial=False, c_locale=False):
             parser.error(f"--{key.replace('_', '-')} must be nonnegative")
     args.profiles = ("debug", "release") if args.profiles == "both" else (args.profiles,)
     source = (args.source or PROJECT.parent / "q-e-7.6").resolve()
-    compiler = shutil.which(args.fortran_compiler)
+    requested = getattr(args, args.language + "_compiler")
+    compiler = shutil.which(requested)
     if not compiler:
-        parser.error(f"Fortran compiler is unavailable: {args.fortran_compiler}")
+        parser.error(f"Compiler is unavailable: {requested}")
     env = os.environ.copy()
     for key in RUST_OVERRIDES:
         env.pop(key, None)
@@ -97,7 +116,8 @@ def source_hashes(files):
     return {name: sha((PROJECT / name).read_bytes()) for name in files}
 
 
-def metadata(compiler, env, validator, rust_files, *, env_key="rust_build_environment"):
+def metadata(compiler, env, validator, rust_files, *, env_key="rust_build_environment",
+             language="fortran"):
     if any(name.endswith("_probe.rs") and b"mod probe_values;" in (PROJECT / name).read_bytes()
            for name in rust_files):
         rust_files = (*rust_files, "tools/probe_values.rs")
@@ -112,7 +132,7 @@ def metadata(compiler, env, validator, rust_files, *, env_key="rust_build_enviro
         "rustc": run(["rustc", "--version"], PROJECT, env=env).stdout.strip(),
         "cargo": run(["cargo", "--version"], PROJECT, env=env).stdout.strip(),
         "python": platform.python_version(),
-        "fortran_compiler": run([compiler, "--version"], PROJECT, env=env).stdout.splitlines()[0],
+        f"{language}_compiler": run([compiler, "--version"], PROJECT, env=env).stdout.splitlines()[0],
         env_key: {key: env.get(key) for key in keys},
     }
 
@@ -224,22 +244,28 @@ def compare_three_vectors(cases, expected, actual, nan_policy):
     }
 
 
-def compare_profile(report, profile, compiled, cases, expected, actual, compare):
+def compare_profile(report, profile, compiled, cases, expected, actual, compare, *, language="fortran"):
     """Compare one probe run with the observations at every reference optimization."""
     for opt, (_, flags) in compiled.items():
         row = compare(cases, expected[opt], actual)
-        row.update(rust_profile=profile, fortran_flags=flags)
+        row.update(rust_profile=profile, **{f"{language}_flags": flags})
         report["comparisons"].append(row)
 
 
 def compare_batches(args, source, compiler, env, report, *, name, sources, driver,
-                    cases, inputs, parse_output, compare, flags=FORTRAN_FLAGS):
+                    cases, inputs, parse_output, compare, flags=FORTRAN_FLAGS, language="fortran"):
     """Build and run drivers that consume the same batch in each process."""
     with tempfile.TemporaryDirectory(prefix=f"qe-rs-{name}-") as temporary:
         temp = Path(temporary)
         files = stage_sources(source, temp, sources, report)
-        (temp / "driver.f90").write_text(driver, encoding="utf-8")
-        compiled = compile_oracles(compiler, temp, [*files, "driver.f90"], env, flags)
+        if language == "c":
+            # The C probe includes the pinned file so it can call static definitions.
+            driver_file, units = "driver.c", ["driver.c", "-lm"]
+        else:
+            driver_file, units = "driver.f90", [*files, "driver.f90"]
+        with (temp / driver_file).open("x", encoding="utf-8") as handle:
+            handle.write(driver)
+        compiled = compile_oracles(compiler, temp, units, env, flags)
         expected = {}
         for opt, (executable, _) in compiled.items():
             output = run([executable], temp, inputs, env).stdout
@@ -247,7 +273,7 @@ def compare_batches(args, source, compiler, env, report, *, name, sources, drive
         for profile in args.profiles:
             executable = build_rust(PROJECT, profile, name, env)
             actual = parse_output(run([executable], PROJECT, inputs, env).stdout, cases)
-            compare_profile(report, profile, compiled, cases, expected, actual, compare)
+            compare_profile(report, profile, compiled, cases, expected, actual, compare, language=language)
 
 
 def vector_batch(args, source, compiler, env, report, *, name, sources, driver,

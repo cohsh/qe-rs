@@ -102,9 +102,8 @@ def compare(cases, expected, actual):
             elif i == 10:
                 ok = left == right and a in (0.0, 0.5, 1.0)
             else:
-                error = abs(a - b)
+                ok, error = harness.finite_match(left, right, TOL)
                 maximum = max(maximum, error) if math.isfinite(error) else maximum
-                ok = math.isfinite(error) and error <= TOL * (1 + abs(a))
                 if (n == -99 and i < 4) or (n == 0 and i == 0) or i in (9, 12):
                     ok = ok and (a == 0.0) == (b == 0.0)
             if not ok:

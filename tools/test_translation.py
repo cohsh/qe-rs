@@ -75,6 +75,13 @@ end subroutine
         with self.assertRaisesRegex(ValueError, "found 0"):
             describe(raw, "sample.c", "C", "energy")
 
+    def test_qualified_rust_pattern_binds_original_coefficients(self):
+        raw = b"function f()\nreal(dp) :: a, b\nend\n"
+        rust = {"src/example.rs": b"fn f() { let params::Coefficients { a, b } = data; }"}
+        report = describe(raw, "sample.f90", "Fortran", "f", rust)
+        match, = report["routines"][0]["rust_matches"]
+        self.assertEqual(match["missing_bindings"], [])
+
     def test_preprocessing_outside_the_definition(self):
         raw = b"#define arg *p\nvoid set(double arg) {}"
         with self.assertRaisesRegex(ValueError, "preprocessing"):

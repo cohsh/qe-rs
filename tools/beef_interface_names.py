@@ -17,7 +17,7 @@ SOURCE_SHA256 = "101db3e4091f2a2888998c07b80221a95dd5b63c9f34bb98ad120b2f43ff9da
 SOURCE_BLOB = "b139f56b484b70d9bfafcc8c0f4ae32538e90007"
 SOURCE_LINES = 165
 QE_COMMIT = "9f93ddec427d2b9a45bb72d828c6d324f62fcabd"
-LEXER_SHA256 = "d1ff6bf270afb5d8d24f1d34122c1590dc4e9d6f360c8e590eb92c81a0a8fbe6"
+LEXER_SHA256 = "5681415c4fb6160b236f254edd01198aa5dd44a5ee96912b8acb30ecd4fdc80c"
 DIRECTIVES = [(21, "#if !defined(__NOBEEF)"), (72, "#endif"),
               (77, "#if !defined(__NOBEEF)"), (98, "#else"), (162, "#endif")]
 PUBLIC = ["beefx", "beeflocalcorr", "beeflocalcorrspin", "beefsetmode",

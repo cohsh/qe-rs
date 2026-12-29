@@ -613,40 +613,29 @@ pub fn dmxc_nc(
 // The private functions return Hartree derivatives. Their real fourth powers
 // must remain distinct from integer squares/cubes elsewhere in this module.
 fn dpz(rs: f64, iflg: i32) -> f64 {
-    const a: f64 = 0.0311;
-    #[allow(dead_code, reason = "Retain upstream unused functional parameter name")]
-    const b: f64 = -0.048;
-    const c: f64 = 0.0020;
-    const d: f64 = -0.0116;
-    const gc: f64 = -0.1423;
-    const b1: f64 = 1.0529;
-    const b2: f64 = 0.3334;
-    const a1: f64 = 7.0 * b1 / 6.0;
-    const a2: f64 = 4.0 * b2 / 3.0;
-    let dmrs = if iflg == 1 {
-        a / rs + 2.0 / 3.0 * c * (rs.ln() + 1.0) + (2.0 * d - c) / 3.0
-    } else {
-        let x = rs.sqrt();
-        let den = 1.0 + x * (b1 + x * b2);
-        let dmx = gc
-            * ((a1 + 2.0 * a2 * x) * den - 2.0 * (b1 + 2.0 * b2 * x) * (1.0 + x * (a1 + x * a2)))
-            / den.powi(3);
-        0.5 * dmx / x
-    };
-    -fpi * rs.powf(4.0) / 9.0 * dmrs
+    dpz_value(rs, iflg, corr_lda::PZ)
 }
 
 fn dpz_polarized(rs: f64, iflg: i32) -> f64 {
-    const a: f64 = 0.01555;
-    #[allow(dead_code, reason = "Retain upstream unused functional parameter name")]
-    const b: f64 = -0.0269;
-    const c: f64 = 0.0007;
-    const d: f64 = -0.0048;
-    const gc: f64 = -0.0843;
-    const b1: f64 = 1.3981;
-    const b2: f64 = 0.2611;
-    const a1: f64 = 7.0 * b1 / 6.0;
-    const a2: f64 = 4.0 * b2 / 3.0;
+    dpz_value(rs, iflg, corr_lda::PZ_POLARIZED)
+}
+
+fn dpz_value(rs: f64, iflg: i32, parameters: corr_lda::PzParameters) -> f64 {
+    #[allow(
+        unused_variables,
+        reason = "The constant b drops out of the derivative"
+    )]
+    let corr_lda::PzParameters {
+        a,
+        b,
+        c,
+        d,
+        gc,
+        b1,
+        b2,
+    } = parameters;
+    let a1 = 7.0 * b1 / 6.0;
+    let a2 = 4.0 * b2 / 3.0;
     let dmrs = if iflg == 1 {
         a / rs + 2.0 / 3.0 * c * (rs.ln() + 1.0) + (2.0 * d - c) / 3.0
     } else {

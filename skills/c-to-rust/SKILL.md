@@ -45,4 +45,4 @@ cargo test --locked --offline --test beef_pbecor_safety
 cargo build --locked --offline --features oracle-probe --bin beef-pbecor-probe
 ```
 
-For numerical evidence, use [qe-rs-verify](../qe-rs-verify/SKILL.md) with an independently compiled C caller. Match the input bits, valid alias layout, build definitions and call sequence. Compare defined outputs and retained bytes separately. Report the exercised configurations, unsupported branches and Rust-only safety checks. Building a probe alone establishes no numerical agreement.
+For numerical evidence, use [qe-rs-verify](../qe-rs-verify/SKILL.md) with the [independent C caller](../../VERIFY.md#phonon-and-xclib) and `--case pbecor`. Match the input bits, valid alias layout, build definitions and call sequence. Compare defined outputs and retained bytes separately. Report the exercised configurations, unsupported branches and Rust-only safety checks. Building a probe alone establishes no numerical agreement.

@@ -72,49 +72,91 @@ fn checked_index(
     Ok((value - 1) as usize)
 }
 
-/// Perdew–Zunger (`iflag=1`) or Ortiz–Ballone (`iflag=2`): `(ec, vc)`.
-pub fn pz(rs: f64, iflag: i32) -> Result<(f64, f64), CorrLdaIndexError> {
-    const a: [f64; 2] = [0.0311, 0.031091];
-    const b: [f64; 2] = [-0.048, -0.046644];
-    const c: [f64; 2] = [0.0020, 0.00419];
-    const d: [f64; 2] = [-0.0116, -0.00983];
-    const gc: [f64; 2] = [-0.1423, -0.103756];
-    const b1: [f64; 2] = [1.0529, 0.56371];
-    const b2: [f64; 2] = [0.3334, 0.27358];
-    // Rust-only zero-based table subscript; retain the original dummy value.
-    let iflag_index = checked_index("pz", "iflag", iflag, 2)?;
+// These rounded constants also occur in PHonon under different names.
+pub(crate) const pi43: f64 = 1.61199195401647;
+pub(crate) const pi34: f64 = 0.6203504908994;
 
+/// One column of the original parameter tables, shared by the energy,
+/// potential and density derivatives. The polarized set has its own values.
+#[derive(Clone, Copy)]
+pub(crate) struct PzParameters {
+    pub(crate) a: f64,
+    pub(crate) b: f64,
+    pub(crate) c: f64,
+    pub(crate) d: f64,
+    pub(crate) gc: f64,
+    pub(crate) b1: f64,
+    pub(crate) b2: f64,
+}
+
+pub(crate) const PZ: PzParameters = PzParameters {
+    a: 0.0311,
+    b: -0.048,
+    c: 0.0020,
+    d: -0.0116,
+    gc: -0.1423,
+    b1: 1.0529,
+    b2: 0.3334,
+};
+
+pub(super) const PZ_POLARIZED: PzParameters = PzParameters {
+    a: 0.01555,
+    b: -0.0269,
+    c: 0.0007,
+    d: -0.0048,
+    gc: -0.0843,
+    b1: 1.3981,
+    b2: 0.2611,
+};
+
+const PZ_TABLE: [PzParameters; 2] = [
+    PZ,
+    PzParameters {
+        a: 0.031091,
+        b: -0.046644,
+        c: 0.00419,
+        d: -0.00983,
+        gc: -0.103756,
+        b1: 0.56371,
+        b2: 0.27358,
+    },
+];
+
+// pzKZK takes the logarithm before the branch and uses it again below.
+fn pz_values(rs: f64, parameters: PzParameters, lnrs: Option<f64>) -> (f64, f64) {
+    let PzParameters {
+        a,
+        b,
+        c,
+        d,
+        gc,
+        b1,
+        b2,
+    } = parameters;
     let (ec, vc);
     if rs < 1.0 {
-        let lnrs = rs.ln();
-        ec = a[iflag_index] * lnrs
-            + b[iflag_index]
-            + c[iflag_index] * rs * lnrs
-            + d[iflag_index] * rs;
-        vc = a[iflag_index] * lnrs
-            + (b[iflag_index] - a[iflag_index] / 3.0)
-            + 2.0 / 3.0 * c[iflag_index] * rs * lnrs
-            + (2.0 * d[iflag_index] - c[iflag_index]) / 3.0 * rs;
+        let lnrs = lnrs.unwrap_or_else(|| rs.ln());
+        ec = a * lnrs + b + c * rs * lnrs + d * rs;
+        vc = a * lnrs + (b - a / 3.0) + 2.0 / 3.0 * c * rs * lnrs + (2.0 * d - c) / 3.0 * rs;
     } else {
         let rs12 = rs.sqrt();
-        let ox = 1.0 + b1[iflag_index] * rs12 + b2[iflag_index] * rs;
-        let dox = 1.0 + 7.0 / 6.0 * b1[iflag_index] * rs12 + 4.0 / 3.0 * b2[iflag_index] * rs;
-        ec = gc[iflag_index] / ox;
+        let ox = 1.0 + b1 * rs12 + b2 * rs;
+        let dox = 1.0 + 7.0 / 6.0 * b1 * rs12 + 4.0 / 3.0 * b2 * rs;
+        ec = gc / ox;
         vc = ec * dox / ox;
     }
-    Ok((ec, vc))
+    (ec, vc)
+}
+
+/// Perdew–Zunger (`iflag=1`) or Ortiz–Ballone (`iflag=2`): `(ec, vc)`.
+pub fn pz(rs: f64, iflag: i32) -> Result<(f64, f64), CorrLdaIndexError> {
+    let iflag_index = checked_index("pz", "iflag", iflag, 2)?;
+    Ok(pz_values(rs, PZ_TABLE[iflag_index], None))
 }
 
 /// Finite-size PZ correction, returning `(ec, vc)` with unchanged `vol` bits.
 #[must_use]
 pub fn pzKZK(rs: f64, vol: &mut f64) -> (f64, f64) {
-    const a: [f64; 2] = [0.0311, 0.031091];
-    const b: [f64; 2] = [-0.048, -0.046644];
-    const c: [f64; 2] = [0.0020, 0.00419];
-    const d: [f64; 2] = [-0.0116, -0.00983];
-    const gc: [f64; 2] = [-0.1423, -0.103756];
-    const b1: [f64; 2] = [1.0529, 0.56371];
-    const b2: [f64; 2] = [0.3334, 0.27358];
     const a1: f64 = -2.2037;
     const g1: f64 = 0.1182;
     const g2: f64 = 1.1656;
@@ -133,19 +175,7 @@ pub fn pzKZK(rs: f64, vol: &mut f64) -> (f64, f64) {
 
     for kr in 0..2 {
         let lnrsk = rsk.ln();
-        if rsk < 1.0 {
-            ec0[kr] = a[iflag] * lnrsk + b[iflag] + c[iflag] * rsk * lnrsk + d[iflag] * rsk;
-            vc0[kr] = a[iflag] * lnrsk
-                + (b[iflag] - a[iflag] / 3.0)
-                + 2.0 / 3.0 * c[iflag] * rsk * lnrsk
-                + (2.0 * d[iflag] - c[iflag]) / 3.0 * rsk;
-        } else {
-            let rs12 = rsk.sqrt();
-            let ox = 1.0 + b1[iflag] * rs12 + b2[iflag] * rsk;
-            let dox = 1.0 + 7.0 / 6.0 * b1[iflag] * rs12 + 4.0 / 3.0 * b2[iflag] * rsk;
-            ec0[kr] = gc[iflag] / ox;
-            vc0[kr] = ec0[kr] * dox / ox;
-        }
+        (ec0[kr], vc0[kr]) = pz_values(rsk, PZ_TABLE[iflag], Some(lnrsk));
 
         let grs = g1 * rsk * lnrsk + g2 * rsk + g3 * rsk.powf(1.5) + g4 * rsk.powf(2.0);
         let grsp = g1 * lnrsk + g1 + g2 + 1.5 * g3 * rsk.powf(0.5) + 2.0 * g4 * rsk;
@@ -241,7 +271,6 @@ pub fn vwn1_rpa(rs: f64) -> (f64, f64) {
 pub fn lyp(rs: f64) -> (f64, f64) {
     const a: f64 = 0.04918;
     const b: f64 = 0.132 * 2.87123400018819108;
-    const pi43: f64 = 1.61199195401647;
     const c: f64 = 0.2533 * pi43;
     const d: f64 = 0.349 * pi43;
 
@@ -299,7 +328,6 @@ pub fn pw(rs: f64, iflag: i32) -> Result<(f64, f64), CorrLdaIndexError> {
 /// Wigner correlation, returning `(ec, vc)`.
 #[must_use]
 pub fn wignerc(rs: f64) -> (f64, f64) {
-    const pi34: f64 = 0.6203504908994;
     let rho13 = pi34 / rs;
     let vc = -rho13 * ((0.943656 + 8.8963 * rho13) / (1.0 + 12.57 * rho13).powi(2));
     let ec = -0.738 * rho13 * (0.959 / (1.0 + 12.57 * rho13));
@@ -331,29 +359,8 @@ pub fn gl(rs: f64) -> (f64, f64) {
 /// Fully polarized Perdew–Zunger correlation: `(ec, vc)`.
 #[must_use]
 pub fn pz_polarized(rs: f64) -> (f64, f64) {
-    const a: f64 = 0.01555;
-    const b: f64 = -0.0269;
-    const c: f64 = 0.0007;
-    const d: f64 = -0.0048;
-    const gc: f64 = -0.0843;
-    const b1: f64 = 1.3981;
-    const b2: f64 = 0.2611;
     const xcprefact: f64 = 0.022575584;
-    const pi34: f64 = 0.6203504908994;
-
-    let (ec, vc);
-    if rs < 1.0 {
-        let lnrs = rs.ln();
-        ec = a * lnrs + b + c * rs * lnrs + d * rs;
-        vc = a * lnrs + (b - a / 3.0) + 2.0 / 3.0 * c * rs * lnrs + (2.0 * d - c) / 3.0 * rs;
-    } else {
-        let rs12 = rs.sqrt();
-        let ox = 1.0 + b1 * rs12 + b2 * rs;
-        let dox = 1.0 + 7.0 / 6.0 * b1 * rs12 + 4.0 / 3.0 * b2 * rs;
-        ec = gc / ox;
-        vc = ec * dox / ox;
-    }
-    (ec, vc)
+    pz_values(rs, PZ_POLARIZED, None)
 }
 
 /// PZ spin interpolation, returning `(ec, vc_up, vc_dw)`.

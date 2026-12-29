@@ -1,6 +1,6 @@
 # qe-rs
 
-An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/tree/qe-7.6). The library implements parts of the plane-wave startup sequence, lattice calculations, pseudopotential readers, exchange and correlation, occupations and band weights at a supplied Fermi energy, linear algebra, and selected EPW and Wannier90 routines.
+An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/tree/qe-7.6). The library implements parts of the plane-wave startup sequence, lattice calculations, pseudopotential readers, exchange and correlation, the PHonon second density derivative of the exchange-correlation potential, occupations and band weights at a supplied Fermi energy, linear algebra, and selected EPW and Wannier90 routines.
 
 **Early development.** The Rust library and its test probes are available. The port cannot yet run a complete density functional theory calculation or replace a Quantum ESPRESSO executable.
 
@@ -8,12 +8,12 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**149 / 9,988 source files (1.49%)** have Rust mappings covering 473 routines.
+**150 / 9,988 source files (1.50%)** have Rust mappings covering 474 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | `PW` | `▌···················` | 8 / 325 | 2.46% | 1 | 0 | 7 |
-| `PHonon` | `····················` | 0 / 260 | 0.00% | 0 | 0 | 0 |
+| `PHonon` | `▏···················` | 1 / 260 | 0.38% | 1 | 0 | 0 |
 | `PP` | `····················` | 0 / 150 | 0.00% | 0 | 0 | 0 |
 | `EPW` | `▏···················` | 1 / 142 | 0.70% | 1 | 0 | 0 |
 | `external/wannier90` | `▏···················` | 1 / 129 | 0.78% | 1 | 0 | 0 |
@@ -23,7 +23,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `FFTXlib` | `█▊··················` | 4 / 47 | 8.51% | 0 | 0 | 4 |
 | `UtilXlib` | `▉···················` | 4 / 86 | 4.65% | 0 | 4 | 0 |
 | `upflib` | `███████▎············` | 22 / 61 | 36.07% | 9 | 11 | 2 |
-| `XClib` | `███████████▋········` | 18 / 31 | 58.06% | 7 | 6 | 5 |
+| `XClib` | `███████████▋········` | 18 / 31 | 58.06% | 8 | 6 | 4 |
 | `external/lapack` | `▎···················` | 79 / 6,249 | 1.26% | 35 | 0 | 44 |
 | `Other sources` | `····················` | 0 / 2,143 | 0.00% | 0 | 0 | 0 |
 
@@ -40,7 +40,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 62 have numerical comparisons for the mapped scope, 22 have partial checks and 65 have implementation records only.
+Of the mapped files, 64 have numerical comparisons for the mapped scope, 22 have partial checks and 64 have implementation records only.
 
 <!-- port-status:end -->
 

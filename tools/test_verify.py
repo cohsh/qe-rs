@@ -82,6 +82,20 @@ class ComparisonEvidence(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 verify.verify(Path(tmp), out, ["recips"], "gfortran", True)
 
+    def test_c_builds_require_c_flags(self):
+        self.report["cases_by_routine"] = dict(gcor2=1, corpbe=1, corpbespin=1)
+        for row in self.rows:
+            row.update(output_values=14, retained_values=4)
+        with self.assertRaises(KeyError):
+            verify.report_counts("pbecor", self.report)
+        for row in self.rows:
+            row["c_flags"] = row.pop("fortran_flags")
+        self.assertEqual(verify.report_counts("pbecor", self.report)["comparison_records"], 4)
+
+        self.rows[0]["retained_values"] = 0
+        with self.assertRaisesRegex(ValueError, "retained"):
+            verify.report_counts("pbecor", self.report)
+
     def test_every_comparison_driver_is_registered(self):
         paths = {file.stem.removeprefix("validate_") for file in Path(__file__).parent.glob("validate_*.py")}
         self.assertCountEqual(paths, verify.DRIVERS)

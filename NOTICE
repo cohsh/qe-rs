@@ -315,3 +315,8 @@ EPW occupations and density of states (2026-12-29):
   Copyright (C) 2010-2016 Samuel Ponce', Roxana Margine, Carla Verdi, Feliciano Giustino
   The fixed QE commit and GPL terms above apply. The EPW/License text
   matches licenses/QE-GPL-2.0.txt in this distribution.
+
+PHonon exchange-correlation response (2026-12-29):
+  PHonon/PH/d2mxc.f90 -> src/ph.rs
+  Copyright (C) 2001 PWSCF group
+  The fixed QE commit and GPL terms above apply.

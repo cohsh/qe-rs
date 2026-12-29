@@ -13,7 +13,7 @@ git -C q-e-7.6 submodule update --init --depth 1
 
 ## Run a comparison suite
 
-Set `QE_REFERENCE` to the absolute path of that checkout and `RESULTS` to a **new** private directory outside both source trees. Use Python 3.10 or later with assertions enabled, Git, GNU Fortran, a compatible linker and the [Rust toolchain](README.md#build-and-test). The smearing comparison uses GNU linker section garbage collection to omit uncalled wrappers. Record the tested Rust revision, providers and hardware with the local results.
+Set `QE_REFERENCE` to the absolute path of that checkout and `RESULTS` to a **new** private directory outside both source trees. Use Python 3.10 or later with assertions enabled, Git, GNU Fortran, a compatible C11 compiler and linker and the [Rust toolchain](README.md#build-and-test). The smearing comparison uses GNU linker section garbage collection to omit uncalled wrappers. Record the tested Rust revision, providers and hardware with the local results.
 
 ```sh
 umask 077
@@ -45,7 +45,7 @@ The integration tests use the fixtures distributed with this project. Consult [t
 
 ## Independent numerical comparisons
 
-Use GNU Fortran, a compatible host compiler and a Rust toolchain on the same platform. Set `TMPDIR` and `CARGO_TARGET_DIR` to private locations outside the checkout. The comparison drivers build the original Fortran separately. They record their input selection, compilation settings and comparison results.
+Use the Rust and reference toolchains on the same platform. Select the reference compilers with `--fortran-compiler` and `--c-compiler` (defaults `gfortran` and `cc`). Set `TMPDIR` and `CARGO_TARGET_DIR` to private locations outside the checkout. The comparison drivers build the original Fortran or C separately. They record their input selection, compilation settings and comparison results.
 
 ```sh
 python3 -B tools/validate_recips.py --source "$QE_REFERENCE" --nan-policy classification --report "$RESULTS/recips.json"
@@ -57,7 +57,20 @@ For a new comparison, register the driver in [verify.py](tools/verify.py) and us
 
 The same batch compares EPW `fermi_dirac` at finite and zero temperature and `dos_ef_seq` in states per Ry per unit cell. Zero-temperature output must match bitwise. The reference driver takes the two complete, unedited functions from the pinned EPW utilities module. It records the source hash and line spans and compiles them in isolation with the serial dependencies. This tests the functions independently of the other EPW procedures.
 
-The [Wannier90 comparison](tools/validate_w90_utility.py) compiles the pinned constants, I/O and utility modules. It requires exact binary64 words for the fractional vector, its Cartesian image and the translated vector. Cases include a left-handed skew cell, signed zero and points on either side of a unit-cell boundary. Reciprocal lattice vectors include the factor of two pi. Both new comparisons use GNU linker section collection to omit uncalled dependencies.
+The [Wannier90 comparison](tools/validate_w90_utility.py) compiles the pinned constants, I/O and utility modules. It requires exact binary64 words for the fractional vector, its Cartesian image and the translated vector. Cases include a left-handed skew cell, signed zero and points on either side of a unit-cell boundary. Reciprocal lattice vectors include the factor of two pi. The occupation and coordinate comparisons use GNU linker section collection to omit uncalled dependencies.
+
+## PHonon and XClib
+
+Use the same [suite](#run-a-comparison-suite) to check the density response, the shared correlation parameters and the C pointer paths.
+
+```sh
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
+  --case d2mxc --case pz --case pbecor
+```
+
+- [d2mxc](tools/validate_d2mxc.py) generates an independent Fortran caller from the pinned declaration. It tests positive densities around the transition at unit radius, the callers' small-density cutoff and a logarithmic range of densities. The result must be positive, finite and within 64 binary64 epsilons of the reference in relative error. The finite-difference Rust test exercises the first derivative independently of that comparison.
+- [pz](tools/validate_pz.py) checks both parameter choices, the fully polarized fit and the finite-size correction. It compares the energy and potential in Hartree units and checks retained arguments exactly. The allowance is 16 binary64 epsilons times one plus the reference magnitude, increased to 128 for the finite-size interpolation. Zeros must agree bitwise.
+- [pbecor](tools/validate_pbecor.py) compiles a C11 caller that includes the unmodified C file to reach the static helper. It checks `gcor2`, `corpbe` and `corpbespin` with initialized cells, selected shared destinations, repeated calls, early returns and negative nonzero flags. Each untouched cell must keep its own input bits. Computed cells must be finite, agree bitwise for zero and stay within 128 binary64 epsilons times one plus the C reference magnitude. The Rust-only invalid-pointer tests remain separate.
 
 ## Interpreting a strict failure
 

@@ -153,7 +153,8 @@ def rust_functions(raw):
         body = text[brace + 1:finish]
         bindings = set(args)
         for declaration in re.finditer(r'\b(?:let|for)\s+([^;=]+?)(?:=|\bin\b)', body):
-            pattern = declaration.group(1).split(':', 1)[0]
+            # A qualified struct pattern can bind fields after the path.
+            pattern = re.split(r'(?<!:):(?!:)', declaration.group(1), maxsplit=1)[0]
             bindings.update(name for name in re.findall(r'\b[A-Za-z_]\w*', pattern)
                             if name not in ('mut', 'ref'))
         consts = re.findall(r'\bconst\s+([A-Za-z_]\w*)\s*:', body)

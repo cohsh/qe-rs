@@ -8,10 +8,14 @@ from pathlib import Path
 import subprocess
 import sys
 
-from oracle import PROJECT, pinned_commits, REFERENCE_COMMIT, THREAD_COUNTS, sha, source_hashes
+from oracle import COMPILERS, add_compiler, PROJECT, pinned_commits, REFERENCE_COMMIT, THREAD_COUNTS, sha, source_hashes
 
 DRIVERS = ("recips", "cell", "cell_wrappers", "sort", "quadrature", "ylmr2",
-           "rgen", "blas_vector", "upf", "smearing", "w90_utility")
+           "rgen", "blas_vector", "upf", "smearing", "w90_utility", "d2mxc", "pz", "pbecor")
+
+
+def language(name):
+    return "c" if name == "pbecor" else "fortran"
 
 
 def report_counts(name, report, *, details=None):
@@ -48,6 +52,15 @@ def report_counts(name, report, *, details=None):
             raise ValueError("diagnostics cannot replace the default rgen comparison")
         if name == "smearing" and any(3 * row["retained_values"] != 4 * report["cases"] for row in rows):
             raise ValueError("incomplete inactive spin coverage")
+        if name in ("pz", "pbecor"):
+            counts = report["cases_by_routine"]
+            if sum(counts.values()) != report["cases"] or len(counts) != 3 or min(counts.values()) <= 0:
+                raise ValueError("incomplete correlation routines")
+            if name == "pz" and any(row["output_values"] != 2 * report["cases"] for row in rows):
+                raise ValueError("incomplete energy or potential")
+            if name == "pbecor" and any(not 0 < row["retained_values"] < row["output_values"]
+                                         for row in rows):
+                raise ValueError("missing retained or computed PBE cells")
         inputs = [(None, None)]
         undefined = len(report.get("undefined_domains", []))
         count, scale, failed = {
@@ -59,8 +72,9 @@ def report_counts(name, report, *, details=None):
         if any(row.get(count) != scale * report["cases"] for row in rows):
             raise ValueError("incomplete numerical comparison")
         failed_records = sum(row.get(failed) != 0 for row in rows)
+    flag_key = language(name) + "_flags"
     observed = Counter((row.get("reader"), row.get("case"), row["rust_profile"],
-                        row["fortran_flags"][0]) for row in rows)
+                        row[flag_key][0]) for row in rows)
     expected = Counter((*item, *pair) for item in inputs for pair in pairs)
     cases = len(report["inputs"]) if name == "upf" else report["cases"]
     if type(cases) is not int or cases < 1 or not rows or observed != expected:
@@ -83,7 +97,7 @@ def candidate_hashes():
     return source_hashes(paths)
 
 
-def verify(source, output, drivers, compiler, rust_tests):
+def verify(source, output, drivers, compiler, rust_tests, c_compiler=COMPILERS["c"]):
     drivers = tuple(dict.fromkeys(drivers))
     if not drivers or not set(drivers).issubset(DRIVERS):
         raise ValueError("select at least one registered comparison")
@@ -134,8 +148,9 @@ def verify(source, output, drivers, compiler, rust_tests):
         return False
     for name in drivers:
         path = output / f"{name}.json"
+        lang = language(name)
         command = [sys.executable, "-B", f"tools/validate_{name}.py", "--source", source,
-                   "--fortran-compiler", compiler, "--report", path]
+                   f"--{lang}-compiler", c_compiler if lang == "c" else compiler, "--report", path]
         if name == "upf":
             command.extend(["--reader", "both"])
         step(name, command, path)
@@ -149,7 +164,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="new directory outside both source trees")
-    parser.add_argument("--fortran-compiler", default="gfortran")
+    for lang in COMPILERS:
+        add_compiler(parser, lang)
     parser.add_argument("--rust-tests", action="store_true", help="run all Rust tests before comparisons")
     parser.add_argument("--case", choices=DRIVERS, action="append", help="repeat to select drivers, default all")
     args = parser.parse_args()
@@ -161,7 +177,7 @@ def main():
         parser.error("enable Python assertions")
     os.umask(0o077)
     return int(not verify(source, output, args.case or DRIVERS,
-                          args.fortran_compiler, args.rust_tests))
+                          args.fortran_compiler, args.rust_tests, args.c_compiler))
 
 
 if __name__ == "__main__":
