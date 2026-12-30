@@ -121,8 +121,13 @@ def corpus(seed, random_cases):
             xq = (0.0, 0.0, 0.0) if i == 0 else (0.25, -0.125, 0.0625)
             shifts = [rng.randint(-2, 2) for _ in range(9)]
             matrices = [rng.randint(-16, 16) / 32 for _ in range(3 * MATRIX)]
-            data = (*tau, *rotations[which], *at, *bg, *xq, *shifts, *irt, *matrices)
-            yield linear_nat, nsym, iflg, tuple(harness.float_bits(float(x)) for x in data)
+            # Keep every original sample and add a signed-zero transfer
+            # through compact_dyn, scompact_dyn and compact_epf.
+            for signed in ((False, True) if i == which == 0 else (False,)):
+                if signed:
+                    matrices[MATRIX] = matrices[2*MATRIX] = -0.0
+                data = (*tau, *rotations[which], *at, *bg, *xq, *shifts, *irt, *matrices)
+                yield linear_nat, nsym, iflg, tuple(harness.float_bits(float(x)) for x in data)
 
 
 def compare(cases, expected, actual):

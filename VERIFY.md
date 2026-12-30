@@ -115,7 +115,7 @@ Each driver compares the two Rust profiles with both Fortran optimization levels
 
 | Driver | Observations and acceptance |
 | --- | --- |
-| [rotations](tools/validate_rotations.py) | The two vectors, scalars, modified rotation parameters and result occupy 42 words. Check untouched positions bitwise. Complex rotation generators allow 64 epsilons of their own precision. Other arithmetic requires exact words or matching NaN classification. |
+| [rotations](tools/validate_rotations.py) | The two vectors, scalars, modified rotation parameters and result occupy 42 words. Check untouched positions bitwise. Complex rotation generators allow 64 epsilons of their own precision. Other arithmetic requires exact words or matching NaN classification. The report splits accepted bit differences into NaN encodings, zero signs and finite rounding. |
 | [complex_vector](tools/validate_complex_vector.py) | Run eleven complex Level 1 operations on the same pair of finite, padded vectors and require all 203 output words to agree, including signed zeros. |
 | [real_matrix](tools/validate_real_matrix.py) | Compare 21 real BLAS routines with unit and nonunit diagonals, full, band and packed matrices, products and solves. All 182 words must match bitwise. |
 | [structured_blas](tools/validate_structured_blas.py) | Check the complete destination of eleven complex BLAS operations, including inactive triangles, leading padding and packed tails. Exercise both sides and triangles, conjugation and signed strides with finite inputs. |

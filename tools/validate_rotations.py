@@ -189,6 +189,8 @@ def updated_fields(name, n, ix, iy, initial, ref):
 def compare(cases, expected, actual):
     exact = failures = retained = 0
     examples = []
+    accepted = Counter()
+    diagnostics = []
     max_error = 0.0
     for i, ((name, _, n, ix, iy, initial), ref, got) in enumerate(zip(cases, expected, actual, strict=True)):
         failed = False
@@ -206,12 +208,24 @@ def compare(cases, expected, actual):
                 ok = left == right
                 if not ok and name not in ("sswap", "scopy"):
                     ok = harness.is_nan_bits(left) and harness.is_nan_bits(right)
-            if not ok:
-                failed = True
-                if len(examples) < 8:
-                    examples.append(dict(case=i, routine=name, field=j, reference=f"{left:016x}", rust=f"{right:016x}"))
+            if not ok or left != right:
+                if not ok:
+                    failed = True
+                    samples = examples
+                else:
+                    if harness.is_nan_bits(left):
+                        kind = "nan_encoding"
+                    elif harness.bits_float(left) == harness.bits_float(right) == 0.0:
+                        kind = "zero_sign"
+                    else:
+                        kind = "finite_rounding"
+                    accepted[kind] += 1
+                    samples = diagnostics
+                if len(samples) < 8:
+                    samples.append(dict(case=i, routine=name, field=j, reference=f"{left:016x}", rust=f"{right:016x}"))
         failures += failed
     return dict(cases=len(cases), failed_cases=failures, output_values=WIDTH * len(cases), retained_values=retained,
+                accepted_differences=dict(accepted), accepted_examples=diagnostics,
                 exact_bit_matches=exact, maximum_complex_absolute_error=max_error, failure_examples=examples)
 
 

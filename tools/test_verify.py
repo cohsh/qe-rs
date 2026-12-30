@@ -88,6 +88,22 @@ class ComparisonEvidence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incomplete numerical"):
             verify.report_counts("norms", report)
 
+    def test_nan_encoding_diagnostics_never_excuse_changed_storage(self):
+        from validate_rotations import WIDTH, compare
+
+        initial = [0] * (WIDTH - 1)
+        cases = [("sdot", "ieee", 1, 1, 1, initial)]
+        expected = [*initial, 0xFFF8000000000000]
+        actual = [*initial, 0x7FF8000000000000]
+        result = compare(cases, [expected], [actual])
+        self.assertEqual(result["accepted_differences"], {"nan_encoding": 1})
+        self.assertEqual(result["failed_cases"], 0)
+        self.assertEqual(result["accepted_examples"][0]["field"], WIDTH - 1)
+        actual[0] = 1 << 63
+        result = compare(cases, [expected], [actual])
+        self.assertEqual(result["failed_cases"], 1)
+        self.assertEqual(result["failure_examples"][0]["field"], 0)
+
     def test_complete_rotation_outputs_and_inactive_storage(self):
         from validate_rotations import ROUTINES, WIDTH
 

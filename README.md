@@ -12,19 +12,19 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `█···················` | 16 / 325 | 4.92% | 2 | 1 | 13 |
-| `PHonon` | `▌···················` | 7 / 260 | 2.69% | 2 | 0 | 5 |
+| `PW` | `█···················` | 16 / 325 | 4.92% | 7 | 2 | 7 |
+| `PHonon` | `▌···················` | 7 / 260 | 2.69% | 7 | 0 | 0 |
 | `PP` | `····················` | 0 / 150 | 0.00% | 0 | 0 | 0 |
 | `EPW` | `▏···················` | 1 / 142 | 0.70% | 0 | 1 | 0 |
-| `external/wannier90` | `▏···················` | 1 / 129 | 0.78% | 0 | 1 | 0 |
+| `external/wannier90` | `▏···················` | 1 / 129 | 0.78% | 1 | 0 | 0 |
 | `CPV` | `····················` | 0 / 122 | 0.00% | 0 | 0 | 0 |
 | `NEB` | `····················` | 0 / 38 | 0.00% | 0 | 0 | 0 |
-| `Modules` | `█▎··················` | 13 / 205 | 6.34% | 8 | 1 | 4 |
+| `Modules` | `█▎··················` | 13 / 205 | 6.34% | 9 | 1 | 3 |
 | `FFTXlib` | `█▊··················` | 4 / 47 | 8.51% | 0 | 0 | 4 |
 | `UtilXlib` | `▉···················` | 4 / 86 | 4.65% | 0 | 4 | 0 |
 | `upflib` | `███████▎············` | 22 / 61 | 36.07% | 9 | 11 | 2 |
 | `XClib` | `███████████▋········` | 18 / 31 | 58.06% | 8 | 6 | 4 |
-| `external/lapack` | `▌···················` | 175 / 6,249 | 2.80% | 35 | 0 | 140 |
+| `external/lapack` | `▌···················` | 175 / 6,249 | 2.80% | 165 | 0 | 10 |
 | `Other sources` | `····················` | 0 / 2,143 | 0.00% | 0 | 0 | 0 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
@@ -40,7 +40,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 64 have numerical comparisons for the mapped scope, 25 have partial checks and 172 have implementation records only.
+Of the mapped files, 206 have numerical comparisons for the mapped scope, 25 have partial checks and 30 have implementation records only.
 
 <!-- port-status:end -->
 
