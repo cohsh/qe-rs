@@ -1,24 +1,14 @@
+// SSYR, SSYR2 added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS 3.7.0 BLAS/SRC/{dsyr,dsyr2}.f at QE7.6
 // external/lapack 12d825396fcef1e0a1b27be9f119f9e554621e55.
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Complete unregistered source candidates for DSYR and DSYR2.
+//! Real symmetric rank-one and rank-two updates of dense or packed storage.
 //!
-//! A is column major and disjoint from readonly X/Y; readonly X/Y may overlap
-//! and ALPHA is copied. Original INFO priority, global quicks, zero-column
-//! skips, four source paths, operand grouping and reached storage order are
-//! retained. Real symmetric diagonals use the same real assignments as the
-//! rest of the selected triangle; there is no conjugation or projection.
-//!
-//! Explicit source INTEGER32 expressions and each DO/stride post-final step
-//! are checked where reached. Completed A stores survive subsequent errors.
-//! Option<i32> retains the definedness of original locals not assigned in
-//! unit-stride branches. Private storage/start/error/source_do helpers and
-//! source_assigned are additional Rust names, not extra BLAS procedures.
-//! Native type/Clippy/tests, numerical comparison, flags/traps, Fortran ABI,
-//! non-ASCII character sets and configurations remain pending. No eager
-//! extent checks, snapshots, unsafe, FFI or reference delegates are used.
+//! Read-only vectors may overlap. The mutable matrix is disjoint. Explicit
+//! INTEGER steps are checked when reached and errors retain earlier stores.
+//! Unit-stride paths leave the unused vector cursors unassigned.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -27,51 +17,41 @@
     reason = "Retain original declarations, branches, operands and statement order"
 )]
 
+use super::access::Real;
+#[cfg(test)]
+use super::access::illegal;
 use super::access::{
-    MatrixError, MatrixResult, RankStrides, advance, illegal, rank_check, rank_next, rank2_active,
+    MatrixError, MatrixResult, RankStrides, advance, rank_check, rank_next, rank2_active,
     source_add, source_do, source_sub, update_element, vector_get, x_get,
 };
 
-/// Original real symmetric rank-one update, with reached safe API errors.
-pub fn DSYR(
-    UPLO: u8,
-    N: i32,
-    ALPHA: f64,
-    X: &[f64],
-    INCX: i32,
-    A: &mut [f64],
-    LDA: i32,
-) -> Result<(), MatrixError> {
+// Original real symmetric rank-one update, with reached safe API errors.
+super::access::matrix_kernel! {
+fn dsyr_kernel<R:Real>(UPLO, N, ALPHA, X, INCX, A:out, LDA) [R] {
     symmetric_update(UPLO, N, ALPHA, X, INCX, None, A, Some(LDA))
 }
+}
 
-/// Original real symmetric rank-two update. X/Y may share readonly storage.
-pub fn DSYR2(
-    UPLO: u8,
-    N: i32,
-    ALPHA: f64,
-    X: &[f64],
-    INCX: i32,
-    Y: &[f64],
-    INCY: i32,
-    A: &mut [f64],
-    LDA: i32,
-) -> Result<(), MatrixError> {
+// Original real symmetric rank-two update. X/Y may share readonly storage.
+super::access::matrix_kernel! {
+fn dsyr2_kernel<R:Real>(UPLO, N, ALPHA, X, INCX, Y, INCY, A:out, LDA) [R] {
     symmetric_update(UPLO, N, ALPHA, X, INCX, Some((Y, INCY)), A, Some(LDA))
+}
 }
 
 /// Dense and packed real rank updates have the same operand order, including
 /// the diagonal. A packed nonunit path computes both K bounds before storing.
-pub(super) fn symmetric_update(
+pub(super) fn symmetric_update<R: Real>(
     UPLO: u8,
     N: i32,
-    ALPHA: f64,
-    X: &[f64],
+    ALPHA: R,
+    X: &[R],
     INCX: i32,
-    second: Option<(&[f64], i32)>,
-    A: &mut [f64],
+    second: Option<(&[R], i32)>,
+    A: &mut [R],
     LDA: Option<i32>,
 ) -> MatrixResult {
+    let zero = R::ZERO;
     let INCY = second.map(|(_, step)| step);
     let (upper, INFO) = rank_check(UPLO, N, INCX, INCY, LDA);
     if INFO != 0 {
@@ -81,9 +61,9 @@ pub(super) fn symmetric_update(
             (None, None) => b"DSPR  ",
             (None, Some(_)) => b"DSPR2 ",
         };
-        return Err(illegal(routine, INFO));
+        return Err(super::access::illegal_kind::<R>(routine, INFO));
     }
-    if N == 0 || ALPHA == 0.0 {
+    if N == 0 || ALPHA == zero {
         return Ok(());
     }
     let strides = RankStrides::new(N, INCX, INCY)?;
@@ -95,7 +75,7 @@ pub(super) fn symmetric_update(
         let (jx, jy) = (JX.unwrap_or(J), JY.unwrap_or(J));
         let active = match second {
             Some((Y, _)) => rank2_active(X, jx, Y, jy)?,
-            None => x_get(X, jx)? != 0.0,
+            None => x_get(X, jx)? != zero,
         };
         if active {
             let (TEMP1, TEMP2) = if let Some((Y, _)) = second {
@@ -136,6 +116,13 @@ pub(super) fn symmetric_update(
         }
     });
     Ok(())
+}
+
+super::access::matrix_entries! {
+    pub fn DSYR(UPLO, N, ALPHA, X, INCX, A:out, LDA) { "dsyr.f", f64, dsyr_kernel }
+    pub fn SSYR(UPLO, N, ALPHA, X, INCX, A:out, LDA) { "ssyr.f", f32, dsyr_kernel }
+    pub fn DSYR2(UPLO, N, ALPHA, X, INCX, Y, INCY, A:out, LDA) { "dsyr2.f", f64, dsyr2_kernel }
+    pub fn SSYR2(UPLO, N, ALPHA, X, INCX, Y, INCY, A:out, LDA) { "ssyr2.f", f32, dsyr2_kernel }
 }
 
 #[cfg(test)]

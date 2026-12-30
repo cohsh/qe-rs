@@ -1,26 +1,15 @@
+// SSYR2K added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS 3.7.0 BLAS/SRC/dsyr2k.f at QE7.6 LAPACK
 // 12d825396fcef1e0a1b27be9f119f9e554621e55. Original 12494 B, SHA256
 // 2fd0b81856753803792ba9150a18e23981a0b7fdd9c24b5d83e230baca032e81.
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Complete unregistered source candidate for the original DSYR2K body.
+//! Single and double precision real symmetric rank-2k updates.
 //!
-//! Real ALPHA/BETA, UPLO and TRANS=N/T/C preserve the original paths and
-//! source operand/grouping order. The N branch alone skips columns where
-//! both A(J,L) and B(J,L) are zero, and rereads the source values for TEMP1/2.
-//! T/C retains two independent dot accumulators and its BETA*C-first sum.
-//! Empty K loops retain branch-specific ALPHA*ZERO evaluation.
-//!
-//! Readonly A/B may overlap each other; mutable C is disjoint, coefficients
-//! are copied. Original mutable dummy/scalar aliases outside this safe API
-//! are not claimed. There is no eager full-array check or input snapshot.
-//! Original DSYR2K, twelve arguments, eight locals and real ONE/ZERO retain
-//! declaration spelling. Private matrix/error/DO helpers are Rust additions.
-//! Reached INTEGER32 post-final steps and native-sized array addresses are
-//! checked; completed stores survive errors. No unsafe, FFI or oracle is used.
-//! Type/Clippy/tests, numerical profiles, FP flags/traps, ABI/configurations
-//! and full-QE compatibility remain pending; this candidate is unregistered.
+//! The nontransposed path skips a column only if both coefficients vanish.
+//! The transposed paths accumulate two independent sums and add BETA*C
+//! first. Empty inner loops preserve their branch-specific evaluation.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -30,16 +19,35 @@
     reason = "Retain original arguments, declarations, branches and operand order"
 )]
 
-use super::access::{MatrixError, matrix_update};
+#[cfg(test)]
+use super::access::MatrixError;
+use super::access::Real;
 #[cfg(test)]
 use super::access::{XERBLA, source_do};
 use super::symmetric_rankk::symmetric_rank_k;
 
-matrix_update! {
-/// Rank-2k update of the triangle selected by UPLO.
-pub fn DSYR2K(UPLO, TRANS, N, K, ALPHA: f64, A, LDA, B, LDB, BETA: f64, C, LDC) {
-    symmetric_rank_k(UPLO, TRANS, N, K, ALPHA, A, LDA, Some((B, LDB)), BETA, C, LDC)
+// Rank-2k update of the triangle selected by UPLO.
+super::access::matrix_kernel! {
+fn dsyr2k_kernel<R:Real>(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) [R] {
+    symmetric_rank_k(
+        UPLO,
+        TRANS,
+        N,
+        K,
+        ALPHA,
+        A,
+        LDA,
+        Some((B, LDB)),
+        BETA,
+        C,
+        LDC,
+    )
 }
+}
+
+super::access::matrix_entries! {
+    pub fn DSYR2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) { "dsyr2k.f", f64, dsyr2k_kernel }
+    pub fn SSYR2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) { "ssyr2k.f", f32, dsyr2k_kernel }
 }
 
 #[cfg(test)]

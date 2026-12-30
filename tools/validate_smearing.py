@@ -17,7 +17,7 @@ UTILITIES = "EPW/src/utilities/utilities.f90"
 ELPHON = "PHonon/PH/elphon.f90"
 BAND_RUST = ("src/constants.rs", "src/math.rs", "src/smearing.rs", "src/pw/gweights.rs",
              "src/fortran/array.rs", "src/pw/sumkg.rs", "src/pw/efermig.rs")
-RUST_FILES = (*BAND_RUST, "src/epw/utilities.rs", "src/ph.rs", "tools/smearing_probe.rs")
+RUST_FILES = (*BAND_RUST, "src/epw/utilities.rs", "src/ph/mod.rs", "tools/smearing_probe.rs")
 # Allow for the recurrence through order ten, intrinsic functions and four additions.
 TOL = 64 * sys.float_info.epsilon
 DRIVER = """program smearing_oracle

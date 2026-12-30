@@ -70,7 +70,8 @@ def corpus(seed, random_cases):
         yield case("scaled", i, direct, reciprocal, vec)
 
 
-def check_utility(description, validator, seed, random_cases, generate, driver, files, acceptance, scope):
+def check_utility(description, validator, seed, random_cases, generate, driver, files, acceptance, scope,
+                  *, lapack=(), diagnose_vectorization=False):
     parser = harness.comparison_parser(description, seed=seed, random_cases=random_cases)
     args, source, compiler, env = harness.prepare(parser, serial=True)
     common = ("src/w90_utility.rs", "src/cell/mod.rs", "src/constants.rs", "src/fortran/mod.rs")
@@ -79,8 +80,13 @@ def check_utility(description, validator, seed, random_cases, generate, driver, 
         report["comparison_tools_sha256"].update(harness.source_hashes(("tools/validate_w90_utility.py",)))
     report.update(wannier90_commit=harness.pinned_commits()["external/wannier90"],
                   acceptance=acceptance, scope=scope)
-    return harness.vector_batch(args, source, compiler, env, report, validator=validator, sources=SOURCES,
+    sources = SOURCES
+    if lapack:
+        report.update(lapack_commit=harness.LAPACK_COMMIT)
+        sources += tuple("external/lapack/" + path for path in lapack)
+    return harness.vector_batch(args, source, compiler, env, report, validator=validator, sources=sources,
                                 driver=driver, cases=list(generate(args.seed, args.random_cases)),
+                                diagnose_vectorization=diagnose_vectorization,
                                 flags=("-ffree-line-length-none", *harness.FP_FLAGS, *harness.SECTION_FLAGS))
 
 

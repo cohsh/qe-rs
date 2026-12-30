@@ -1,0 +1,49 @@
+<PP_INFO>
+example
+</PP_INFO>
+<PP_HEADER>
+0 version
+H element
+NC
+F nlcc
+PBE
+1.0 z
+-0.5 energy
+10 20
+0 lmax
+3 mesh
+1 1 counts
+Wavefunctions
+1S 0 1.0
+</PP_HEADER>
+<PP_MESH>
+<PP_R>
+0.1 0.2 0.3
+</PP_R>
+<PP_RAB>
+0.01 0.02 0.03
+</PP_RAB>
+</PP_MESH>
+<PP_LOCAL>
+-1.0 -2.0 -3.0
+</PP_LOCAL>
+<PP_NONLOCAL>
+<PP_BETA>
+1 0 label
+2
+1.25 2.5
+1.0 2.0
+1S
+</PP_BETA>
+<PP_DIJ>
+1 entries
+1 1 3.5
+</PP_DIJ>
+</PP_NONLOCAL>
+<PP_PSWFC>
+1S
+1.0 2.0 3.0
+</PP_PSWFC>
+<PP_RHOATOM>
+4.0 5.0 6.0
+</PP_RHOATOM>

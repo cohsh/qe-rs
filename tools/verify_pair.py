@@ -53,8 +53,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     baseline = args.baseline.resolve()
     source, output = verify.validate_paths(parser, args, baseline)
+    requested = verify.selection(parser, args)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
-    requested = list(dict.fromkeys(args.case or verify.DRIVERS))
     common = ["--source", source]
     if args.jobs != verify.DEFAULT_JOBS:
         common.extend(["--jobs", str(args.jobs)])

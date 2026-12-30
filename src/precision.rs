@@ -35,6 +35,8 @@ pub(crate) trait Real:
     fn abs(self) -> Self;
     fn sqrt(self) -> Self;
     fn is_nan(self) -> bool;
+    fn is_finite(self) -> bool;
+    fn max(self, y: Self) -> Self;
     fn hypot(self, y: Self) -> Self;
     fn copysign(self, y: Self) -> Self;
 }
@@ -62,6 +64,12 @@ macro_rules! real_type {
             }
             fn is_nan(self) -> bool {
                 self.is_nan()
+            }
+            fn is_finite(self) -> bool {
+                self.is_finite()
+            }
+            fn max(self, y: Self) -> Self {
+                self.max(y)
             }
             fn hypot(self, y: Self) -> Self {
                 self.hypot(y)
@@ -96,7 +104,16 @@ pub(crate) fn lassq_step<R: Real>(value: R, scale: &mut R, sumsq: &mut R) {
 }
 
 pub(crate) fn lassq_step_if<R: Real>(value: R, scale: &mut R, sumsq: &mut R, force_rescale: bool) {
-    let magnitude = value.abs();
+    lassq_step_signed(value.abs(), scale, sumsq, force_rescale)
+}
+
+/// The packed Hermitian norm passes the signed diagonal to this step.
+pub(crate) fn lassq_step_signed<R: Real>(
+    magnitude: R,
+    scale: &mut R,
+    sumsq: &mut R,
+    force_rescale: bool,
+) {
     if *scale < magnitude || force_rescale {
         let ratio = *scale / magnitude;
         *sumsq = R::ONE + *sumsq * square(ratio);
@@ -136,15 +153,15 @@ pub(crate) fn scale_parts<T: Real>(value: Complex<T>, factor: T) -> Complex<T> {
     }
 }
 #[allow(non_snake_case)]
-pub(crate) fn DBLE(value: Complex<f64>) -> f64 {
+pub(crate) fn DBLE<T: Real>(value: Complex<T>) -> T {
     value.re
 }
 
 #[allow(non_snake_case)]
-pub(crate) fn DCONJG(value: Complex<f64>) -> Complex<f64> {
+pub(crate) fn DCONJG<T: Real>(value: Complex<T>) -> Complex<T> {
     value.conj()
 }
-pub(crate) fn complex_from_real(value: f64) -> Complex<f64> {
+pub(crate) fn complex_from_real<T: Real>(value: T) -> Complex<T> {
     Complex::from_real(value)
 }
 
@@ -157,9 +174,9 @@ pub(crate) fn complex_difference<T: Real>(left: Complex<T>, right: Complex<T>) -
 
 /// Fortran intrinsic complex division. Divide each numerator directly.
 /// LAPACK DLADIV has a separate contract using a scaled reciprocal.
-pub(crate) fn complex_quotient(left: Complex<f64>, right: Complex<f64>) -> Complex<f64> {
-    if right.re == 0.0 && right.im == 0.0 {
-        return scale_parts(left, f64::INFINITY.copysign(right.re));
+pub(crate) fn complex_quotient<T: Real>(left: Complex<T>, right: Complex<T>) -> Complex<T> {
+    if right.re == T::ZERO && right.im == T::ZERO {
+        return scale_parts(left, T::from_f64(f64::INFINITY).copysign(right.re));
     }
     // Divide through by the larger denominator component.
     let swap = right.re.abs() < right.im.abs();
@@ -173,12 +190,20 @@ pub(crate) fn complex_quotient(left: Complex<f64>, right: Complex<f64>) -> Compl
     let real = a + b * ratio;
     let imag = if swap { a * ratio - b } else { b - a * ratio };
     if (!real.is_finite() || !imag.is_finite() || !denominator.is_finite())
-        && [a, b, c, d].into_iter().all(f64::is_finite)
+        && [a, b, c, d].into_iter().all(T::is_finite)
     {
-        return crate::lapack::ZLADIV(left, right);
+        return crate::lapack::complex_division::complex_ladiv(left, right);
     }
     Complex {
         re: real / denominator,
         im: imag / denominator,
     }
 }
+
+// Preserve each precision-specific entry while sharing the typed kernel.
+macro_rules! precision_entries {
+    ($(pub fn $name:ident($($arg:ident:$ty:ty),+) -> $out:ty { $kernel:ident })+) => {
+        $(pub fn $name($($arg:$ty),+) -> $out { $kernel($($arg),+) })+
+    }
+}
+pub(crate) use precision_entries;

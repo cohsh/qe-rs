@@ -1,3 +1,4 @@
+// CHERK added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS 3.7.0 BLAS/SRC/zherk.f at QE7.6 LAPACK gitlink
 // 12d825396fcef1e0a1b27be9f119f9e554621e55. Original12226B SHA256
 // d389027837afaa83ba8825982122c0d7fca95a602c8e8eb8854a4cd910b45359.
@@ -17,116 +18,27 @@ use super::access::*;
 
 use crate::precision::complex_from_real as DCMPLX;
 
-/// Complete original `C := ALPHA*A*A**H + BETA*C` or `ALPHA*A**H*A + BETA*C`.
-/// Only the selected triangle is stored. Additional safe errors retain every
-/// preceding source store; argument INFO validation always precedes quicks.
-pub fn ZHERK(
-    UPLO: u8,
-    TRANS: u8,
-    N: i32,
-    K: i32,
-    ALPHA: f64,
-    A: &[Complex64],
-    LDA: i32,
-    BETA: f64,
-    C: &mut [Complex64],
-    LDC: i32,
-) -> Result<(), MatrixError> {
-    const ONE: f64 = 1.0;
-    const ZERO: f64 = 0.0;
-    let mut TEMP;
-    let mut RTEMP;
-    let mut I;
-    let mut INFO;
-    let mut J;
-    let mut L;
-    let NROWA;
-    let UPPER;
-
-    if LSAME(TRANS, b'N') {
-        NROWA = N;
-    } else {
-        NROWA = K;
-    }
-    UPPER = LSAME(UPLO, b'U');
-
-    INFO = 0;
-    if !UPPER && !LSAME(UPLO, b'L') {
-        INFO = 1;
-    } else if !LSAME(TRANS, b'N') && !LSAME(TRANS, b'C') {
-        INFO = 2;
-    } else if N < 0 {
-        INFO = 3;
-    } else if K < 0 {
-        INFO = 4;
-    } else if LDA < 1.max(NROWA) {
-        INFO = 7;
-    } else if LDC < 1.max(N) {
-        INFO = 10;
-    }
-    if INFO != 0 {
-        return Err(illegal(b"ZHERK ", INFO));
-    }
-
-    if N == 0 || ((ALPHA == ZERO || K == 0) && BETA == ONE) {
+// Complete original `C := ALPHA*A*A**H + BETA*C` or `ALPHA*A**H*A + BETA*C`.
+// Only the selected triangle is stored. Additional safe errors retain every
+// preceding source store; argument INFO validation always precedes quicks.
+super::access::matrix_kernel! {
+fn zherk_kernel<R:Real>(UPLO, TRANS, N, K, ALPHA:R, A, LDA, BETA:R, C:out, LDC) [Complex<R>] {
+    let zero = R::ZERO;
+    let (mut TEMP, mut RTEMP, mut I, mut J, mut L);
+    let Some(UPPER)=rank_triangle(b"ZHERK ",UPLO,TRANS,N,K,ALPHA,LDA,None,BETA,C,LDC)? else {
         return Ok(());
-    }
+    };
+    let one = R::ONE;
 
-    if ALPHA == ZERO {
-        if UPPER {
-            if BETA == ZERO {
-                source_do!(J, 1_i32, N, {
-                    source_do!(I, 1_i32, J, {
-                        matrix_set(C, I, J, LDC, "C", complex_from_real(ZERO))?;
-                    });
-                });
-            } else {
-                source_do!(J, 1_i32, N, {
-                    source_do!(
-                        I,
-                        1_i32,
-                        J.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?,
-                        {
-                            let value = real_complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
-                            matrix_set(C, I, J, LDC, "C", value)?;
-                        }
-                    );
-                    let value = BETA * DBLE(matrix_get(C, J, J, LDC, "C")?);
-                    matrix_set(C, J, J, LDC, "C", complex_from_real(value))?;
-                });
-            }
-        } else if BETA == ZERO {
-            source_do!(J, 1_i32, N, {
-                source_do!(I, J, N, {
-                    matrix_set(C, I, J, LDC, "C", complex_from_real(ZERO))?;
-                });
-            });
-        } else {
-            source_do!(J, 1_i32, N, {
-                let value = BETA * DBLE(matrix_get(C, J, J, LDC, "C")?);
-                matrix_set(C, J, J, LDC, "C", complex_from_real(value))?;
-                source_do!(
-                    I,
-                    J.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-                    N,
-                    {
-                        let value = real_complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    }
-                );
-            });
-        }
-        return Ok(());
-    }
 
     if LSAME(TRANS, b'N') {
         if UPPER {
             source_do!(J, 1_i32, N, {
-                if BETA == ZERO {
+                if BETA == zero {
                     source_do!(I, 1_i32, J, {
-                        matrix_set(C, I, J, LDC, "C", complex_from_real(ZERO))?;
+                        matrix_set(C, I, J, LDC, "C", complex_from_real(zero))?;
                     });
-                } else if BETA != ONE {
+                } else if BETA != one {
                     source_do!(
                         I,
                         1_i32,
@@ -143,7 +55,7 @@ pub fn ZHERK(
                     matrix_set(C, J, J, LDC, "C", complex_from_real(value))?;
                 }
                 source_do!(L, 1_i32, K, {
-                    if matrix_get(A, J, L, LDA, "A")? != DCMPLX(ZERO) {
+                    if matrix_get(A, J, L, LDA, "A")? != DCMPLX(zero) {
                         TEMP = real_complex_product(ALPHA, DCONJG(matrix_get(A, J, L, LDA, "A")?));
                         source_do!(
                             I,
@@ -165,11 +77,11 @@ pub fn ZHERK(
             });
         } else {
             source_do!(J, 1_i32, N, {
-                if BETA == ZERO {
+                if BETA == zero {
                     source_do!(I, J, N, {
-                        matrix_set(C, I, J, LDC, "C", complex_from_real(ZERO))?;
+                        matrix_set(C, I, J, LDC, "C", complex_from_real(zero))?;
                     });
-                } else if BETA != ONE {
+                } else if BETA != one {
                     let value = BETA * DBLE(matrix_get(C, J, J, LDC, "C")?);
                     matrix_set(C, J, J, LDC, "C", complex_from_real(value))?;
                     source_do!(
@@ -186,7 +98,7 @@ pub fn ZHERK(
                     matrix_set(C, J, J, LDC, "C", complex_from_real(value))?;
                 }
                 source_do!(L, 1_i32, K, {
-                    if matrix_get(A, J, L, LDA, "A")? != DCMPLX(ZERO) {
+                    if matrix_get(A, J, L, LDA, "A")? != DCMPLX(zero) {
                         TEMP = real_complex_product(ALPHA, DCONJG(matrix_get(A, J, L, LDA, "A")?));
                         let value = DBLE(matrix_get(C, J, J, LDC, "C")?)
                             + DBLE(complex_product(TEMP, matrix_get(A, J, L, LDA, "A")?));
@@ -214,7 +126,7 @@ pub fn ZHERK(
                 1_i32,
                 J.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?,
                 {
-                    TEMP = complex_from_real(ZERO);
+                    TEMP = complex_from_real(zero);
                     source_do!(L, 1_i32, K, {
                         TEMP = complex_sum(
                             TEMP,
@@ -224,7 +136,7 @@ pub fn ZHERK(
                             ),
                         );
                     });
-                    if BETA == ZERO {
+                    if BETA == zero {
                         let value = real_complex_product(ALPHA, TEMP);
                         matrix_set(C, I, J, LDC, "C", value)?;
                     } else {
@@ -236,7 +148,7 @@ pub fn ZHERK(
                     }
                 }
             );
-            RTEMP = ZERO;
+            RTEMP = zero;
             source_do!(L, 1_i32, K, {
                 RTEMP = DBLE(complex_sum(
                     complex_from_real(RTEMP),
@@ -246,7 +158,7 @@ pub fn ZHERK(
                     ),
                 ));
             });
-            if BETA == ZERO {
+            if BETA == zero {
                 let value = ALPHA * RTEMP;
                 matrix_set(C, J, J, LDC, "C", complex_from_real(value))?;
             } else {
@@ -256,7 +168,7 @@ pub fn ZHERK(
         });
     } else {
         source_do!(J, 1_i32, N, {
-            RTEMP = ZERO;
+            RTEMP = zero;
             source_do!(L, 1_i32, K, {
                 RTEMP = DBLE(complex_sum(
                     complex_from_real(RTEMP),
@@ -266,7 +178,7 @@ pub fn ZHERK(
                     ),
                 ));
             });
-            if BETA == ZERO {
+            if BETA == zero {
                 let value = ALPHA * RTEMP;
                 matrix_set(C, J, J, LDC, "C", complex_from_real(value))?;
             } else {
@@ -278,7 +190,7 @@ pub fn ZHERK(
                 J.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
                 N,
                 {
-                    TEMP = complex_from_real(ZERO);
+                    TEMP = complex_from_real(zero);
                     source_do!(L, 1_i32, K, {
                         TEMP = complex_sum(
                             TEMP,
@@ -288,7 +200,7 @@ pub fn ZHERK(
                             ),
                         );
                     });
-                    if BETA == ZERO {
+                    if BETA == zero {
                         let value = real_complex_product(ALPHA, TEMP);
                         matrix_set(C, I, J, LDC, "C", value)?;
                     } else {
@@ -303,6 +215,12 @@ pub fn ZHERK(
         });
     }
     Ok(())
+}
+}
+
+super::access::matrix_entries! {
+    pub fn ZHERK(UPLO, TRANS, N, K, ALPHA:f64, A, LDA, BETA:f64, C:out, LDC) { "zherk.f", Complex64, zherk_kernel }
+    pub fn CHERK(UPLO, TRANS, N, K, ALPHA:f32, A, LDA, BETA:f32, C:out, LDC) { "cherk.f", Complex32, zherk_kernel }
 }
 
 #[cfg(test)]

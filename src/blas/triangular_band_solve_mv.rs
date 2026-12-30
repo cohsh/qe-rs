@@ -1,3 +1,4 @@
+// STBSV, CTBSV, ZTBSV added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS3.7.0 BLAS/SRC/dtbsv.f at QE7.6
 // external/lapack 12d825396fcef1e0a1b27be9f119f9e554621e55.
 // Copyright University of Tennessee, University of California Berkeley,
@@ -11,6 +12,15 @@ use super::complex_triangular_mv::triangular_entry;
 triangular_entry! {
     /// Solve op(A)*X=X with the original scalar triangular band algorithm.
     pub fn DTBSV(UPLO, TRANS, DIAG, N, (K), A: &[f64], (LDA), X, INCX) { Solve, b"DTBSV " }
+}
+triangular_entry! {
+    pub fn STBSV(UPLO, TRANS, DIAG, N, (K), A: &[f32], (LDA), X, INCX) { Solve, b"STBSV " }
+}
+triangular_entry! {
+    pub fn CTBSV(UPLO, TRANS, DIAG, N, (K), A: &[Complex32], (LDA), X, INCX) { Solve, b"CTBSV " }
+}
+triangular_entry! {
+    pub fn ZTBSV(UPLO, TRANS, DIAG, N, (K), A: &[Complex64], (LDA), X, INCX) { Solve, b"ZTBSV " }
 }
 
 #[cfg(test)]

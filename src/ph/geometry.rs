@@ -29,6 +29,7 @@ pub enum GeometryError {
     Array(ArrayError),
     Matrix(MatrixError),
     Vector(VectorError),
+    Qe(crate::diagnostics::QeError),
 }
 }
 
@@ -40,13 +41,13 @@ impl std::fmt::Display for GeometryError {
 
 impl std::error::Error for GeometryError {}
 
-type Result<T = ()> = std::result::Result<T, GeometryError>;
-type Cartesian = [f64; 3];
-type Tensor = [Cartesian; 3];
-type Image = [i32; 48];
+pub(super) type Result<T = ()> = std::result::Result<T, GeometryError>;
+pub(super) type Cartesian = [f64; 3];
+pub(super) type Tensor = [Cartesian; 3];
+pub(super) type Image = [i32; 48];
 type Translations = [Cartesian; 48];
 
-fn require(required: usize, lengths: &[usize]) -> Result {
+pub(super) fn require(required: usize, lengths: &[usize]) -> Result {
     if let Some(&actual) = lengths.iter().find(|&&len| len < required) {
         return Err(ArrayError::LengthMismatch {
             expected: required,
@@ -57,7 +58,7 @@ fn require(required: usize, lengths: &[usize]) -> Result {
     Ok(())
 }
 
-fn subscript(index: i32, length: usize) -> Result<usize> {
+pub(super) fn subscript(index: i32, length: usize) -> Result<usize> {
     if index < 1 || index as usize > length {
         return Err(ArrayError::IndexOutOfBounds {
             axis: 0,
@@ -70,13 +71,13 @@ fn subscript(index: i32, length: usize) -> Result<usize> {
     Ok(index as usize - 1)
 }
 
-fn order(nat: i32) -> Result<usize> {
+pub(super) fn order(nat: i32) -> Result<usize> {
     nat.checked_mul(3)
         .map(extent)
         .ok_or(ArrayError::SizeOverflow.into())
 }
 
-fn square_size(n: usize) -> Result<usize> {
+pub(super) fn square_size(n: usize) -> Result<usize> {
     n.checked_mul(n).ok_or(ArrayError::SizeOverflow.into())
 }
 
@@ -204,16 +205,35 @@ fn tensor_sum(
 ) -> Result {
     for i in 0..3 {
         for j in 0..3 {
-            let mut work = Complex64::default();
-            for k in 0..3 {
-                for l in 0..3 {
-                    work = complex_sum(work, term(i, j, k, l)?);
-                }
-            }
+            let work = tensor_entry(|k, l| term(i, j, k, l))?;
             store(i, j, work);
         }
     }
     Ok(())
+}
+
+pub(super) fn tensor_entry(term: impl Fn(usize, usize) -> Result<Complex64>) -> Result<Complex64> {
+    let mut work = Complex64::default();
+    for k in 0..3 {
+        for l in 0..3 {
+            work = complex_sum(work, term(k, l)?);
+        }
+    }
+    Ok(work)
+}
+
+pub(super) fn rotated_term(
+    s: &[[i32; 3]; 3],
+    i: usize,
+    j: usize,
+    k: usize,
+    l: usize,
+    value: Complex64,
+) -> Result<Complex64> {
+    let factor = s[k][i]
+        .checked_mul(s[l][j])
+        .ok_or(ArrayError::SizeOverflow)?;
+    Ok(real_complex_product(f64::from(factor), value))
 }
 
 /// Transform a single 3 by 3 complex tensor. Positive iflg selects the
@@ -252,7 +272,7 @@ pub fn trntnsc(phi: &mut [Complex64; 9], at: &Tensor, bg: &Tensor, iflg: i32) ->
 }
 
 // Column-major phi(icart,jcart,na,nb) with zero-based arguments.
-fn block(nat: usize, na: usize, nb: usize) -> usize {
+pub(super) fn block(nat: usize, na: usize, nb: usize) -> usize {
     9 * (na + nat * nb)
 }
 
@@ -282,13 +302,8 @@ pub fn rotate_and_add_dyn(
             let phase = translation_phase(*sxq, shift, true);
             tensor_sum(
                 |i, j, k, l| {
-                    let factor = s[ism1][k][i]
-                        .checked_mul(s[ism1][l][j])
-                        .ok_or(ArrayError::SizeOverflow)?;
-                    let first = real_complex_product(
-                        f64::from(factor),
-                        phi[block(nat, na, nb) + k + 3 * l],
-                    );
+                    let first =
+                        rotated_term(&s[ism1], i, j, k, l, phi[block(nat, na, nb) + k + 3 * l])?;
                     Ok(complex_product(first, phase))
                 },
                 |i, j, work| {
@@ -364,17 +379,16 @@ pub fn epf_pattern_to_cart(
 }
 
 // The first product always uses beta zero, followed by a normal or
-// accumulating second product. The source leading dimension is 3*nat.
-fn pattern_products(
-    nat: i32,
+// accumulating second product. PHonon uses 3*nat and EPW uses nbnd.
+pub(crate) fn pattern_products(
+    m: usize,
     u: &[Complex64],
     r#dyn: &[Complex64],
     out: &mut [Complex64],
     add: bool,
 ) -> Result {
-    let m = order(nat)?;
+    let n = i32::try_from(m).map_err(|_| ArrayError::SizeOverflow)?;
     let mut work = workspace(square_size(m)?, ArrayError::AllocationFailure)?;
-    let n = m as i32;
     let one = Complex64::from_real(1.0);
     let zero = Complex64::default();
     let (right, left, beta) = if add {
@@ -396,7 +410,7 @@ pub fn rotate_pattern_add(
     r#dyn: &mut [Complex64],
     dynwrk: &[Complex64],
 ) -> Result {
-    pattern_products(nat, u, dynwrk, r#dyn, true)
+    pattern_products(order(nat)?, u, dynwrk, r#dyn, true)
 }
 
 /// Return the dynamical matrix in the Cartesian atom-pair layout.
@@ -406,8 +420,9 @@ pub fn dyn_pattern_to_cart(
     r#dyn: &[Complex64],
     phi: &mut [Complex64],
 ) -> Result {
-    let mut work2 = workspace(square_size(order(nat)?)?, ArrayError::AllocationFailure)?;
-    pattern_products(nat, u, r#dyn, &mut work2, false)?;
+    let m = order(nat)?;
+    let mut work2 = workspace(square_size(m)?, ArrayError::AllocationFailure)?;
+    pattern_products(m, u, r#dyn, &mut work2, false)?;
     scompact_dyn(nat, &work2, phi)
 }
 

@@ -277,12 +277,16 @@ def main(argv=None):
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("path", nargs="+", help="path relative to the pinned QE tree")
     parser.add_argument("--batch", action="store_true", help="summarize gaps and same-name candidates across files")
+    parser.add_argument("--connected", choices=("occupations", "pw-action"),
+                        help="expand changed paths using the selected Port2Rust graph before batch inspection")
     parser.add_argument("--drafts", action="store_true", help="include signature drafts or review reasons for unmapped definitions")
     parser.add_argument("--routine", help="one direct definition")
     parser.add_argument("--emit", choices=("json", "rust", "driver"), default="json")
     parser.add_argument("--input", action="append", default=[],
                         help="confirm a reviewed Fortran input without inline INTENT")
     args = parser.parse_args(argv)
+    if args.connected and not args.batch:
+        parser.error("--connected requires --batch")
     if args.drafts and not args.batch:
         parser.error("--drafts requires --batch")
     if args.batch and (args.routine is not None or args.emit != "json" or args.input):
@@ -311,8 +315,15 @@ def main(argv=None):
 
         with ref.pinned_blobs(source, repositories=repositories) as read:
             if args.batch:
-                sources = (load(path) for path in dict.fromkeys(args.path))
+                paths = dict.fromkeys(args.path)
+                if args.connected:
+                    from plan_occupations import plan
+                    selection = plan(paths, scope=args.connected, mapped=mapped)
+                    paths = selection["source_paths"]
+                sources = (load(path) for path in paths)
                 report = batch_summary(sources, mapped, inventory, drafts=args.drafts)
+                if args.connected:
+                    report["plan"] = selection
             else:
                 raw, report = load(args.path[0])
         if args.emit == "json":

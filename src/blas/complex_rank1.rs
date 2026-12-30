@@ -1,3 +1,4 @@
+// CGERU, CGERC added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS 3.7.0 BLAS/SRC/{zgeru,zgerc}.f at QE7.6
 // external/lapack 12d825396fcef1e0a1b27be9f119f9e554621e55.
 // Copyright University of Tennessee, University of California Berkeley,
@@ -16,48 +17,33 @@ use super::access::a_get as matrix_get;
 use super::access::a_set as matrix_set;
 use super::access::*;
 
-/// Original unconjugated rank-one update, retaining both stride branches.
-pub fn ZGERU(
-    M: i32,
-    N: i32,
-    ALPHA: Complex64,
-    X: &[Complex64],
-    INCX: i32,
-    Y: &[Complex64],
-    INCY: i32,
-    A: &mut [Complex64],
-    LDA: i32,
-) -> Result<(), MatrixError> {
+// Original unconjugated rank-one update, retaining both stride branches.
+super::access::matrix_kernel! {
+fn zgeru_kernel<R:Real>(M, N, ALPHA, X, INCX, Y, INCY, A:out, LDA) [Complex<R>] {
     rank_one(false, M, N, ALPHA, X, INCX, Y, INCY, A, LDA)
 }
-
-/// Original rank-one update with only Y conjugated, in source operand order.
-pub fn ZGERC(
-    M: i32,
-    N: i32,
-    ALPHA: Complex64,
-    X: &[Complex64],
-    INCX: i32,
-    Y: &[Complex64],
-    INCY: i32,
-    A: &mut [Complex64],
-    LDA: i32,
-) -> Result<(), MatrixError> {
-    rank_one(true, M, N, ALPHA, X, INCX, Y, INCY, A, LDA)
 }
 
-fn rank_one(
+// Original rank-one update with only Y conjugated, in source operand order.
+super::access::matrix_kernel! {
+fn zgerc_kernel<R:Real>(M, N, ALPHA, X, INCX, Y, INCY, A:out, LDA) [Complex<R>] {
+    rank_one(true, M, N, ALPHA, X, INCX, Y, INCY, A, LDA)
+}
+}
+
+fn rank_one<R: Real>(
     conjugate: bool,
     M: i32,
     N: i32,
-    ALPHA: Complex64,
-    X: &[Complex64],
+    ALPHA: Complex<R>,
+    X: &[Complex<R>],
     INCX: i32,
-    Y: &[Complex64],
+    Y: &[Complex<R>],
     INCY: i32,
-    A: &mut [Complex64],
+    A: &mut [Complex<R>],
     LDA: i32,
 ) -> Result<(), MatrixError> {
+    let zero = Complex::<R>::default();
     let op = |y| if conjugate { DCONJG(y) } else { y };
     let (mut TEMP, mut I, mut INFO, mut IX, mut J, mut JY, KX);
 
@@ -74,9 +60,12 @@ fn rank_one(
         INFO = 9;
     }
     if INFO != 0 {
-        return Err(illegal(if conjugate { b"ZGERC " } else { b"ZGERU " }, INFO));
+        return Err(super::access::illegal_kind::<R>(
+            if conjugate { b"ZGERC " } else { b"ZGERU " },
+            INFO,
+        ));
     }
-    if M == 0 || N == 0 || ALPHA == ZERO {
+    if M == 0 || N == 0 || ALPHA == zero {
         return Ok(());
     }
 
@@ -87,7 +76,7 @@ fn rank_one(
     }
     if INCX == 1 {
         source_do!(J, N, {
-            if vector_get(Y, JY, "Y")? != ZERO {
+            if vector_get(Y, JY, "Y")? != zero {
                 TEMP = complex_product(ALPHA, op(vector_get(Y, JY, "Y")?));
                 source_do!(I, M, {
                     let value = complex_sum(
@@ -106,7 +95,7 @@ fn rank_one(
             KX = negative_start(M, INCX)?;
         }
         source_do!(J, N, {
-            if vector_get(Y, JY, "Y")? != ZERO {
+            if vector_get(Y, JY, "Y")? != zero {
                 TEMP = complex_product(ALPHA, op(vector_get(Y, JY, "Y")?));
                 IX = KX;
                 source_do!(I, M, {
@@ -122,6 +111,13 @@ fn rank_one(
         });
     }
     Ok(())
+}
+
+super::access::matrix_entries! {
+    pub fn ZGERU(M, N, ALPHA, X, INCX, Y, INCY, A:out, LDA) { "zgeru.f", Complex64, zgeru_kernel }
+    pub fn CGERU(M, N, ALPHA, X, INCX, Y, INCY, A:out, LDA) { "cgeru.f", Complex32, zgeru_kernel }
+    pub fn ZGERC(M, N, ALPHA, X, INCX, Y, INCY, A:out, LDA) { "zgerc.f", Complex64, zgerc_kernel }
+    pub fn CGERC(M, N, ALPHA, X, INCX, Y, INCY, A:out, LDA) { "cgerc.f", Complex32, zgerc_kernel }
 }
 
 #[cfg(test)]

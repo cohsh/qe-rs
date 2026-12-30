@@ -1,20 +1,14 @@
+// SSPMV, SSBMV added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS 3.7.0 BLAS/SRC/dspmv.f and dsbmv.f at
 // QE7.6 external/lapack 12d825396fcef1e0a1b27be9f119f9e554621e55.
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Complete unregistered source candidates for original DSPMV and DSBMV.
+//! Packed and band real symmetric matrix-vector products in both precisions.
 //!
-//! AP/A and X are readonly and may overlap; mutable Y is disjoint. Original
-//! names, INFO priority, quicks, starts, scaling and late ALPHA return remain
-//! at their source points. Packed KK expressions, band window endpoints and
-//! moving upper KX/KY updates retain their original INTEGER32 grouping.
-//! Original real products/sums are used directly: no conjugation, projection,
-//! complex promotion, zero-X shortcut, eager extent check or matrix snapshot.
-//! Reached storage/integer errors retain all completed source stores. Helpers
-//! and source_do are Rust additions; no unsafe, FFI or legacy delegation.
-//! Type checking, tests, compiler/FP behavior, numerical profiles and native
-//! ABI/configuration validation remain pending; no full-QE credit is claimed.
+//! Each form uses the same update order as the dense entry. Band bounds,
+//! moving vector starts and packed offsets retain the original INTEGER
+//! arithmetic and skip padding outside the selected storage.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -33,13 +27,21 @@ use super::symmetric_mv::{Symmetric, symmetric_mv, symmetric_product};
 symmetric_product! {
 /// Original packed symmetric Y := ALPHA*A*X+BETA*Y.
 /// AP contains UPLO's columns consecutively; only reached entries are checked.
-pub fn DSPMV(UPLO, N, [], ALPHA, AP, [], X, INCX, BETA, Y, INCY) { Symmetric::Packed }
+pub fn DSPMV(UPLO, N, [], ALPHA:f64, AP, [], X, INCX, BETA, Y, INCY) { Symmetric::Packed }
+}
+
+symmetric_product! {
+pub fn SSPMV(UPLO, N, [], ALPHA:f32, AP, [], X, INCX, BETA, Y, INCY) { Symmetric::Packed }
 }
 
 symmetric_product! {
 /// Original symmetric band Y := ALPHA*A*X+BETA*Y.
 /// A is column-major with UPLO's band in the first K+1 rows of LDA.
-pub fn DSBMV(UPLO, N, [K], ALPHA, A, [LDA], X, INCX, BETA, Y, INCY) { Symmetric::Band(K, LDA) }
+pub fn DSBMV(UPLO, N, [K], ALPHA:f64, A, [LDA], X, INCX, BETA, Y, INCY) { Symmetric::Band(K, LDA) }
+}
+
+symmetric_product! {
+pub fn SSBMV(UPLO, N, [K], ALPHA:f32, A, [LDA], X, INCX, BETA, Y, INCY) { Symmetric::Band(K, LDA) }
 }
 
 #[cfg(test)]

@@ -1,25 +1,15 @@
+// SSYMM added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS 3.7.0 BLAS/SRC/dsymm.f at QE7.6 LAPACK
 // 12d825396fcef1e0a1b27be9f119f9e554621e55. Original 11181 B, SHA256
 // 8a5561ef5a49018c8fcb2f5e358124e1a34a2420345536fe879622d5929e39c0.
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Complete unregistered source candidate for the original DSYMM body.
+//! Real symmetric matrix multiplication in single and double precision.
 //!
-//! Real symmetric A uses only the selected triangle. All SIDE/UPLO and
-//! ALPHA/BETA paths retain their source operand order, grouping and reached
-//! reads/stores. A/B are readonly and may overlap each other; C is disjoint
-//! mutable storage and ALPHA/BETA are copied. Original mutable dummy/scalar
-//! aliases are not added to this ordinary safe API.
-//!
-//! Original DSYMM, twelve arguments, eight locals and real ONE/ZERO retain
-//! their declaration spelling. Private matrix/error helpers and source_do
-//! are additional Rust safety machinery. Explicit source INTEGER32 bounds
-//! and every reached post-final step are checked; completed C stores survive
-//! errors. There is no eager full-matrix check, snapshot, FFI or oracle call.
-//! Native type/Clippy/tests, numerical profiles, FP flags/traps and ABI/build
-//! configuration compatibility are pending. This candidate is not registered
-//! and grants no numerical/full-QE credit.
+//! Only the selected triangle of A is referenced. A and B may overlap
+//! each other. The mutable destination C is disjoint. Reached bounds errors
+//! preserve earlier stores and each source INTEGER step is checked.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -29,70 +19,32 @@
     reason = "Retain original arguments, declarations, branches and operand order"
 )]
 
+use super::access::Real;
 #[cfg(test)]
 use super::access::XERBLA;
 use super::access::{
-    LSAME, MatrixError, illegal, matrix_get, matrix_set, matrix_update, source_add, source_do,
-    source_sub,
+    LSAME, MatrixError, matrix_get, matrix_set, source_add, source_do, source_sub,
 };
 
-matrix_update! {
-/// Original C := ALPHA*A*B+BETA*C or ALPHA*B*A+BETA*C.
-/// UPLO selects the stored triangle of real symmetric A.
-/// Invalid original arguments return the existing structured XERBLA event.
-pub fn DSYMM(SIDE, UPLO, M, N, ALPHA: f64, A, LDA, B, LDB, BETA: f64, C, LDC) {
-    const ONE:f64=1.0;
-    const ZERO:f64=0.0;
-    let (mut TEMP1,mut TEMP2,mut I,mut J,mut K);
-    let NROWA=if LSAME(SIDE,b'L'){M}else{N};
-    let UPPER=LSAME(UPLO,b'U');
-    let mut INFO=0;
-    if !LSAME(SIDE, b'L') && !LSAME(SIDE, b'R') {
-        INFO = 1;
-    } else if !UPPER && !LSAME(UPLO, b'L') {
-        INFO = 2;
-    } else if M < 0 {
-        INFO = 3;
-    } else if N < 0 {
-        INFO = 4;
-    } else if LDA < 1.max(NROWA) {
-        INFO = 7;
-    } else if LDB < 1.max(M) {
-        INFO = 9;
-    } else if LDC < 1.max(M) {
-        INFO = 12;
-    }
-    if INFO != 0 {
-        return Err(illegal(b"DSYMM ", INFO));
-    }
-    if M == 0 || N == 0 || (ALPHA == ZERO && BETA == ONE) {
+// Original C := ALPHA*A*B+BETA*C or ALPHA*B*A+BETA*C.
+// UPLO selects the stored triangle of real symmetric A.
+// Invalid original arguments return the existing structured XERBLA event.
+super::access::matrix_kernel! {
+fn dsymm_kernel<R:Real>(SIDE, UPLO, M, N, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) [R] {
+    let (mut TEMP1, mut TEMP2, mut I, mut J, mut K);
+    let UPPER=super::access::structured_check::<R>(b"DSYMM ", SIDE,UPLO,M,N,LDA,LDB,LDC)?;
+    if super::access::quick_product(M,N,1,ALPHA,BETA,||super::access::scale_matrix(M, N, None, BETA, C, LDC))? {
         return Ok(());
     }
 
-    if ALPHA == ZERO {
-        if BETA == ZERO {
-            source_do!(J, 1_i32, N, 1_i32, {
-                source_do!(I, 1_i32, M, 1_i32, {
-                    matrix_set(C, I, J, LDC, "C", ZERO)?;
-                });
-            });
-        } else {
-            source_do!(J, 1_i32, N, 1_i32, {
-                source_do!(I, 1_i32, M, 1_i32, {
-                    let value = BETA * matrix_get(C, I, J, LDC, "C")?;
-                    matrix_set(C, I, J, LDC, "C", value)?;
-                });
-            });
-        }
-        return Ok(());
-    }
 
+    let zero = R::ZERO;
     if LSAME(SIDE, b'L') {
         if UPPER {
             source_do!(J, 1_i32, N, 1_i32, {
                 source_do!(I, 1_i32, M, 1_i32, {
                     TEMP1 = ALPHA * matrix_get(B, I, J, LDB, "B")?;
-                    TEMP2 = ZERO;
+                    TEMP2 = zero;
                     source_do!(K, 1_i32, source_sub(I, 1)?, 1_i32, {
                         let value =
                             matrix_get(C, K, J, LDC, "C")? + TEMP1 * matrix_get(A, K, I, LDA, "A")?;
@@ -100,7 +52,7 @@ pub fn DSYMM(SIDE, UPLO, M, N, ALPHA: f64, A, LDA, B, LDB, BETA: f64, C, LDC) {
                         TEMP2 =
                             TEMP2 + matrix_get(B, K, J, LDB, "B")? * matrix_get(A, K, I, LDA, "A")?;
                     });
-                    if BETA == ZERO {
+                    if BETA == zero {
                         let value = TEMP1 * matrix_get(A, I, I, LDA, "A")? + ALPHA * TEMP2;
                         matrix_set(C, I, J, LDC, "C", value)?;
                     } else {
@@ -115,7 +67,7 @@ pub fn DSYMM(SIDE, UPLO, M, N, ALPHA: f64, A, LDA, B, LDB, BETA: f64, C, LDC) {
             source_do!(J, 1_i32, N, 1_i32, {
                 source_do!(I, M, 1_i32, -1_i32, {
                     TEMP1 = ALPHA * matrix_get(B, I, J, LDB, "B")?;
-                    TEMP2 = ZERO;
+                    TEMP2 = zero;
                     source_do!(K, source_add(I, 1)?, M, 1_i32, {
                         let value =
                             matrix_get(C, K, J, LDC, "C")? + TEMP1 * matrix_get(A, K, I, LDA, "A")?;
@@ -123,7 +75,7 @@ pub fn DSYMM(SIDE, UPLO, M, N, ALPHA: f64, A, LDA, B, LDB, BETA: f64, C, LDC) {
                         TEMP2 =
                             TEMP2 + matrix_get(B, K, J, LDB, "B")? * matrix_get(A, K, I, LDA, "A")?;
                     });
-                    if BETA == ZERO {
+                    if BETA == zero {
                         let value = TEMP1 * matrix_get(A, I, I, LDA, "A")? + ALPHA * TEMP2;
                         matrix_set(C, I, J, LDC, "C", value)?;
                     } else {
@@ -138,7 +90,7 @@ pub fn DSYMM(SIDE, UPLO, M, N, ALPHA: f64, A, LDA, B, LDB, BETA: f64, C, LDC) {
     } else {
         source_do!(J, 1_i32, N, 1_i32, {
             TEMP1 = ALPHA * matrix_get(A, J, J, LDA, "A")?;
-            if BETA == ZERO {
+            if BETA == zero {
                 source_do!(I, 1_i32, M, 1_i32, {
                     let value = TEMP1 * matrix_get(B, I, J, LDB, "B")?;
                     matrix_set(C, I, J, LDC, "C", value)?;
@@ -178,6 +130,11 @@ pub fn DSYMM(SIDE, UPLO, M, N, ALPHA: f64, A, LDA, B, LDB, BETA: f64, C, LDC) {
     }
     Ok(())
 }
+}
+
+super::access::matrix_entries! {
+    pub fn DSYMM(SIDE, UPLO, M, N, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) { "dsymm.f", f64, dsymm_kernel }
+    pub fn SSYMM(SIDE, UPLO, M, N, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) { "ssymm.f", f32, dsymm_kernel }
 }
 
 #[cfg(test)]

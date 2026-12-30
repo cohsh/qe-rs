@@ -1,3 +1,4 @@
+// CHER2K added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS3.7.0 BLAS/SRC/zher2k.f at QE7.6
 // external/lapack 12d825396fcef1e0a1b27be9f119f9e554621e55.
 // Copyright University of Tennessee, University of California Berkeley,
@@ -16,106 +17,25 @@
 use super::access::c_set as matrix_set;
 use super::access::*;
 
-matrix_update! {
-/// Original Hermitian rank2k update; complex ALPHA and real BETA.
-pub fn ZHER2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA: f64, C, LDC) {
-    let mut TEMP1;
-    let mut TEMP2;
-    let mut I;
-    let mut INFO;
-    let mut J;
-    let mut L;
-    let NROWA;
-    let UPPER;
-    const ONE: f64 = 1.0;
-    const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
-
-    if LSAME(TRANS, b'N') {
-        NROWA = N;
-    } else {
-        NROWA = K;
-    }
-    UPPER = LSAME(UPLO, b'U');
-    INFO = 0;
-    if !UPPER && !LSAME(UPLO, b'L') {
-        INFO = 1;
-    } else if !LSAME(TRANS, b'N') && !LSAME(TRANS, b'C') {
-        INFO = 2;
-    } else if N < 0 {
-        INFO = 3;
-    } else if K < 0 {
-        INFO = 4;
-    } else if LDA < 1.max(NROWA) {
-        INFO = 7;
-    } else if LDB < 1.max(NROWA) {
-        INFO = 9;
-    } else if LDC < 1.max(N) {
-        INFO = 12;
-    }
-    if INFO != 0 {
-        return Err(illegal(b"ZHER2K", INFO));
-    }
-    if N == 0 || ((ALPHA == ZERO || K == 0) && BETA == ONE) {
+// Original Hermitian rank2k update; complex ALPHA and real BETA.
+super::access::matrix_kernel! {
+fn zher2k_kernel<R:Real>(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA:R, C:out, LDC) [Complex<R>] {
+    let zero = Complex::<R>::default();
+    let (mut TEMP1, mut TEMP2, mut I, mut J, mut L);
+    let Some(UPPER)=rank_triangle(b"ZHER2K",UPLO,TRANS,N,K,ALPHA,LDA,Some(LDB),BETA,C,LDC)? else {
         return Ok(());
-    }
+    };
+    let one = R::ONE;
 
-    if ALPHA == ZERO {
-        if UPPER {
-            if BETA == DBLE(ZERO) {
-                source_do!(J, 1_i32, N, {
-                    source_do!(I, 1_i32, J, {
-                        matrix_set(C, I, J, LDC, ZERO)?;
-                    });
-                });
-            } else {
-                source_do!(J, 1_i32, N, {
-                    source_do!(
-                        I,
-                        1_i32,
-                        J.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?,
-                        {
-                            let value = real_complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
-                            matrix_set(C, I, J, LDC, value)?;
-                        }
-                    );
-                    let value = BETA * DBLE(matrix_get(C, J, J, LDC, "C")?);
-                    matrix_set(C, J, J, LDC, complex_from_real(value))?;
-                });
-            }
-        } else {
-            if BETA == DBLE(ZERO) {
-                source_do!(J, 1_i32, N, {
-                    source_do!(I, J, N, {
-                        matrix_set(C, I, J, LDC, ZERO)?;
-                    });
-                });
-            } else {
-                source_do!(J, 1_i32, N, {
-                    let value = BETA * DBLE(matrix_get(C, J, J, LDC, "C")?);
-                    matrix_set(C, J, J, LDC, complex_from_real(value))?;
-                    source_do!(
-                        I,
-                        J.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-                        N,
-                        {
-                            let value = real_complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
-                            matrix_set(C, I, J, LDC, value)?;
-                        }
-                    );
-                });
-            }
-        }
-        return Ok(());
-    }
 
     if LSAME(TRANS, b'N') {
         if UPPER {
             source_do!(J, 1_i32, N, {
-                if BETA == DBLE(ZERO) {
+                if BETA == DBLE(zero) {
                     source_do!(I, 1_i32, J, {
-                        matrix_set(C, I, J, LDC, ZERO)?;
+                        matrix_set(C, I, J, LDC, zero)?;
                     });
-                } else if BETA != ONE {
+                } else if BETA != one {
                     source_do!(
                         I,
                         1_i32,
@@ -132,8 +52,8 @@ pub fn ZHER2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA: f64, C, LDC) {
                     matrix_set(C, J, J, LDC, complex_from_real(value))?;
                 }
                 source_do!(L, 1_i32, K, {
-                    if matrix_get(A, J, L, LDA, "A")? != ZERO
-                        || matrix_get(B, J, L, LDB, "B")? != ZERO
+                    if matrix_get(A, J, L, LDA, "A")? != zero
+                        || matrix_get(B, J, L, LDB, "B")? != zero
                     {
                         TEMP1 = complex_product(ALPHA, DCONJG(matrix_get(B, J, L, LDB, "B")?));
                         TEMP2 = DCONJG(complex_product(ALPHA, matrix_get(A, J, L, LDA, "A")?));
@@ -163,11 +83,11 @@ pub fn ZHER2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA: f64, C, LDC) {
             });
         } else {
             source_do!(J, 1_i32, N, {
-                if BETA == DBLE(ZERO) {
+                if BETA == DBLE(zero) {
                     source_do!(I, J, N, {
-                        matrix_set(C, I, J, LDC, ZERO)?;
+                        matrix_set(C, I, J, LDC, zero)?;
                     });
-                } else if BETA != ONE {
+                } else if BETA != one {
                     source_do!(
                         I,
                         J.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
@@ -184,8 +104,8 @@ pub fn ZHER2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA: f64, C, LDC) {
                     matrix_set(C, J, J, LDC, complex_from_real(value))?;
                 }
                 source_do!(L, 1_i32, K, {
-                    if matrix_get(A, J, L, LDA, "A")? != ZERO
-                        || matrix_get(B, J, L, LDB, "B")? != ZERO
+                    if matrix_get(A, J, L, LDA, "A")? != zero
+                        || matrix_get(B, J, L, LDB, "B")? != zero
                     {
                         TEMP1 = complex_product(ALPHA, DCONJG(matrix_get(B, J, L, LDB, "B")?));
                         TEMP2 = DCONJG(complex_product(ALPHA, matrix_get(A, J, L, LDA, "A")?));
@@ -218,8 +138,8 @@ pub fn ZHER2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA: f64, C, LDC) {
         if UPPER {
             source_do!(J, 1_i32, N, {
                 source_do!(I, 1_i32, J, {
-                    TEMP1 = ZERO;
-                    TEMP2 = ZERO;
+                    TEMP1 = zero;
+                    TEMP2 = zero;
                     source_do!(L, 1_i32, K, {
                         TEMP1 = complex_sum(
                             TEMP1,
@@ -237,7 +157,7 @@ pub fn ZHER2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA: f64, C, LDC) {
                         );
                     });
                     if I == J {
-                        if BETA == DBLE(ZERO) {
+                        if BETA == DBLE(zero) {
                             let value = DBLE(complex_sum(
                                 complex_product(ALPHA, TEMP1),
                                 complex_product(DCONJG(ALPHA), TEMP2),
@@ -252,7 +172,7 @@ pub fn ZHER2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA: f64, C, LDC) {
                             matrix_set(C, J, J, LDC, complex_from_real(value))?;
                         }
                     } else {
-                        if BETA == DBLE(ZERO) {
+                        if BETA == DBLE(zero) {
                             let value = complex_sum(
                                 complex_product(ALPHA, TEMP1),
                                 complex_product(DCONJG(ALPHA), TEMP2),
@@ -274,8 +194,8 @@ pub fn ZHER2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA: f64, C, LDC) {
         } else {
             source_do!(J, 1_i32, N, {
                 source_do!(I, J, N, {
-                    TEMP1 = ZERO;
-                    TEMP2 = ZERO;
+                    TEMP1 = zero;
+                    TEMP2 = zero;
                     source_do!(L, 1_i32, K, {
                         TEMP1 = complex_sum(
                             TEMP1,
@@ -293,7 +213,7 @@ pub fn ZHER2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA: f64, C, LDC) {
                         );
                     });
                     if I == J {
-                        if BETA == DBLE(ZERO) {
+                        if BETA == DBLE(zero) {
                             let value = DBLE(complex_sum(
                                 complex_product(ALPHA, TEMP1),
                                 complex_product(DCONJG(ALPHA), TEMP2),
@@ -308,7 +228,7 @@ pub fn ZHER2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA: f64, C, LDC) {
                             matrix_set(C, J, J, LDC, complex_from_real(value))?;
                         }
                     } else {
-                        if BETA == DBLE(ZERO) {
+                        if BETA == DBLE(zero) {
                             let value = complex_sum(
                                 complex_product(ALPHA, TEMP1),
                                 complex_product(DCONJG(ALPHA), TEMP2),
@@ -331,6 +251,11 @@ pub fn ZHER2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA: f64, C, LDC) {
     }
     Ok(())
 }
+}
+
+super::access::matrix_entries! {
+    pub fn ZHER2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA:f64, C:out, LDC) { "zher2k.f", Complex64, zher2k_kernel }
+    pub fn CHER2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA:f32, C:out, LDC) { "cher2k.f", Complex32, zher2k_kernel }
 }
 
 #[cfg(test)]

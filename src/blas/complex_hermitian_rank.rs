@@ -1,3 +1,4 @@
+// CHER, CHER2 added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS 3.7.0 BLAS/SRC/{zher,zher2}.f at QE7.6
 // external/lapack 12d825396fcef1e0a1b27be9f119f9e554621e55.
 // Copyright University of Tennessee, University of California Berkeley,
@@ -20,32 +21,32 @@
 use super::access::*;
 
 #[derive(Clone, Copy)]
-pub(super) enum Rank<'a> {
-    One(f64),
+pub(super) enum Rank<'a, R> {
+    One(R),
     Two {
-        ALPHA: Complex64,
-        Y: &'a [Complex64],
+        ALPHA: Complex<R>,
+        Y: &'a [Complex<R>],
         INCY: i32,
     },
 }
 
 #[derive(Clone, Copy)]
-struct Column<'a> {
-    X: &'a [Complex64],
-    TEMP1: Complex64,
-    second: Option<(&'a [Complex64], Complex64)>,
+struct Column<'a, R> {
+    X: &'a [Complex<R>],
+    TEMP1: Complex<R>,
+    second: Option<(&'a [Complex<R>], Complex<R>)>,
 }
 
-impl<'a> Rank<'a> {
+impl<'a, R: Real> Rank<'a, R> {
     fn column(
         self,
-        X: &'a [Complex64],
+        X: &'a [Complex<R>],
         JX: i32,
         JY: i32,
-    ) -> Result<Option<Column<'a>>, MatrixError> {
+    ) -> Result<Option<Column<'a, R>>, MatrixError> {
         match self {
             Self::One(ALPHA) => {
-                if x_get(X, JX)? == ZERO {
+                if x_get(X, JX)? == Complex::<R>::default() {
                     return Ok(None);
                 }
                 let TEMP = real_complex_product(ALPHA, DCONJG(x_get(X, JX)?));
@@ -71,15 +72,15 @@ impl<'a> Rank<'a> {
     }
 }
 
-impl Column<'_> {
+impl<R: Real> Column<'_, R> {
     fn updated(
         self,
-        old: Complex64,
+        old: Complex<R>,
         IX: i32,
         IY: i32,
         diagonal: bool,
         upper: bool,
-    ) -> Result<Complex64, MatrixError> {
+    ) -> Result<Complex<R>, MatrixError> {
         let x = x_get(self.X, IX)?;
         let first = if diagonal && !upper && self.second.is_none() {
             complex_product(self.TEMP1, x)
@@ -103,15 +104,16 @@ impl Column<'_> {
     }
 }
 
-pub(super) fn hermitian_update<'a>(
+pub(super) fn hermitian_update<'a, R: Real>(
     UPLO: u8,
     N: i32,
-    rank: Rank<'a>,
-    X: &'a [Complex64],
+    rank: Rank<'a, R>,
+    X: &'a [Complex<R>],
     INCX: i32,
-    A: &mut [Complex64],
+    A: &mut [Complex<R>],
     LDA: Option<i32>,
 ) -> Result<(), MatrixError> {
+    let zero = Complex::<R>::default();
     let INCY = match rank {
         Rank::One(_) => None,
         Rank::Two { INCY, .. } => Some(INCY),
@@ -124,12 +126,12 @@ pub(super) fn hermitian_update<'a>(
             (None, None) => b"ZHPR  ",
             (None, Some(_)) => b"ZHPR2 ",
         };
-        return Err(illegal(name, INFO));
+        return Err(super::access::illegal_kind::<R>(name, INFO));
     }
     if N == 0
         || match rank {
-            Rank::One(ALPHA) => ALPHA == DBLE(ZERO),
-            Rank::Two { ALPHA, .. } => ALPHA == ZERO,
+            Rank::One(ALPHA) => ALPHA == DBLE(zero),
+            Rank::Two { ALPHA, .. } => ALPHA == zero,
         }
     {
         return Ok(());
@@ -146,7 +148,7 @@ pub(super) fn hermitian_update<'a>(
         let jx = JX.unwrap_or(J);
         let jy = JY.unwrap_or(J);
         let update = rank.column(X, jx, jy)?;
-        let diagonal = |A: &mut [Complex64]| {
+        let diagonal = |A: &mut [Complex<R>]| {
             if let (None, Some(ld)) = (update, LDA) {
                 return project_diagonal(A, J, ld);
             }
@@ -211,32 +213,25 @@ pub(super) fn hermitian_update<'a>(
     Ok(())
 }
 
-/// Hermitian rank one update with real ALPHA and source-specific diagonals.
-pub fn ZHER(
-    UPLO: u8,
-    N: i32,
-    ALPHA: f64,
-    X: &[Complex64],
-    INCX: i32,
-    A: &mut [Complex64],
-    LDA: i32,
-) -> Result<(), MatrixError> {
+// Hermitian rank one update with real ALPHA and source-specific diagonals.
+super::access::matrix_kernel! {
+fn zher_kernel<R:Real>(UPLO, N, ALPHA:R, X, INCX, A:out, LDA) [Complex<R>] {
     hermitian_update(UPLO, N, Rank::One(ALPHA), X, INCX, A, Some(LDA))
 }
+}
 
-/// Hermitian rank two update, preserving ALPHA*conjg(Y) and conjg(ALPHA*X).
-pub fn ZHER2(
-    UPLO: u8,
-    N: i32,
-    ALPHA: Complex64,
-    X: &[Complex64],
-    INCX: i32,
-    Y: &[Complex64],
-    INCY: i32,
-    A: &mut [Complex64],
-    LDA: i32,
-) -> Result<(), MatrixError> {
+// Hermitian rank two update, preserving ALPHA*conjg(Y) and conjg(ALPHA*X).
+super::access::matrix_kernel! {
+fn zher2_kernel<R:Real>(UPLO, N, ALPHA, X, INCX, Y, INCY, A:out, LDA) [Complex<R>] {
     hermitian_update(UPLO, N, Rank::Two { ALPHA, Y, INCY }, X, INCX, A, Some(LDA))
+}
+}
+
+super::access::matrix_entries! {
+    pub fn ZHER(UPLO, N, ALPHA:f64, X, INCX, A:out, LDA) { "zher.f", Complex64, zher_kernel }
+    pub fn CHER(UPLO, N, ALPHA:f32, X, INCX, A:out, LDA) { "cher.f", Complex32, zher_kernel }
+    pub fn ZHER2(UPLO, N, ALPHA, X, INCX, Y, INCY, A:out, LDA) { "zher2.f", Complex64, zher2_kernel }
+    pub fn CHER2(UPLO, N, ALPHA, X, INCX, Y, INCY, A:out, LDA) { "cher2.f", Complex32, zher2_kernel }
 }
 
 #[cfg(test)]

@@ -10,9 +10,10 @@ import verify
 from port2rust_pin import core
 
 
-OBSERVATIONS = ("passed", "all_bits_equal", "comparisons", "runs", "summary", "undefined_domains",
+OBSERVATIONS = ("reference_vectorization", "passed", "all_bits_equal", "comparisons", "runs", "summary", "undefined_domains",
                 "fatal_diagnostics", "explicit_frontend_comparisons", "explicit_frontend_passed",
                 "original_fortran_O0_vs_O3", "fortran_matmul_lowering")
+RGEN_DETAILS = ("default_agreement", "matmul_diagnostics")
 DATA_ERRORS = (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError)
 
 
@@ -83,6 +84,10 @@ def evidence(directory, summary, name):
     else:
         report.pop("rust_source_sha256")
     records = {key: report.pop(key) for key in OBSERVATIONS if key in report}
+    if name == "rgen":
+        for key in RGEN_DETAILS:
+            if key in report:
+                records[key] = report.pop(key)
     for key in ("comparisons", "runs", "explicit_frontend_comparisons"):
         if key in records:
             report[key + "_flags"] = [row[language + "_flags"] for row in records[key]]
@@ -101,10 +106,19 @@ def compare_case(roots, summaries, name):
     (before, left, tools, failed), (after, right, current_tools, current_failed) = pair
     result = dict(tooling_changed=tools != current_tools, base_failed_records=failed,
                   current_failed_records=current_failed)
+    if name == "rgen":
+        # Additional diagnostics have their own input records. A difference
+        # between two available records must remain visible. Report newly
+        # added diagnostics separately when reading an older baseline.
+        added = [key for key in RGEN_DETAILS if key in right and key not in left]
+        if added:
+            result["added_diagnostics"] = added
+            for key in added:
+                del right[key]
     if before != after:
         result.update(status="incomparable", reason="comparison conditions differ")
     elif left != right:
-        result.update(status="changed", sections=[k for k in OBSERVATIONS if left.get(k) != right.get(k)])
+        result.update(status="changed", sections=[k for k in (*OBSERVATIONS, *RGEN_DETAILS) if left.get(k) != right.get(k)])
     else:
         result["status"] = "unchanged" if left["passed"] else "unchanged_failure"
     return result

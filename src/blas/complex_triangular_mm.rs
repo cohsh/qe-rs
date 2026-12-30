@@ -1,3 +1,4 @@
+// CTRMM added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS 3.7.0 BLAS/SRC/ztrmm.f at QE7.6 LAPACK
 // 12d825396fcef1e0a1b27be9f119f9e554621e55. Original14454B SHA256
 // ee1b99b0a8eaea1bef61d0448f34d852c7789a351a5d9c8eca5cda9862bc5ffb.
@@ -16,34 +17,14 @@
 
 use super::access::*;
 
-/// Original B := ALPHA*op(A)*B or ALPHA*B*op(A), in the source loop order.
-/// Unit diagonals, unused triangles and source-skipped entries are not read.
-/// Invalid original arguments produce the existing structured XERBLA event.
-pub fn ZTRMM(
-    SIDE: u8,
-    UPLO: u8,
-    TRANSA: u8,
-    DIAG: u8,
-    M: i32,
-    N: i32,
-    ALPHA: Complex64,
-    A: &[Complex64],
-    LDA: i32,
-    B: &mut [Complex64],
-    LDB: i32,
-) -> Result<(), MatrixError> {
-    let mut TEMP;
-    let mut I;
-    let mut INFO;
-    let mut J;
-    let mut K;
-    let NROWA;
-    let LSIDE;
-    let NOCONJ;
-    let NOUNIT;
-    let UPPER;
-    const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
-    const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
+// Original B := ALPHA*op(A)*B or ALPHA*B*op(A), in the source loop order.
+// Unit diagonals, unused triangles and source-skipped entries are not read.
+// Invalid original arguments produce the existing structured XERBLA event.
+super::access::matrix_kernel! {
+fn ztrmm_kernel<R:Real>(SIDE, UPLO, TRANSA, DIAG, M, N, ALPHA, A, LDA, B:out, LDB) [Complex<R>] {
+    let routine = b"ZTRMM ";
+    let (zero,one)=super::access::complex_constants::<R>();
+    let (mut TEMP, mut I, mut INFO, mut J, mut K, NROWA, LSIDE, NOCONJ, NOUNIT, UPPER);
 
     LSIDE = LSAME(SIDE, b'L');
     if LSIDE {
@@ -74,15 +55,15 @@ pub fn ZTRMM(
         INFO = 11;
     }
     if INFO != 0 {
-        return Err(illegal(b"ZTRMM ", INFO));
+        return Err(super::access::illegal_kind::<R>(routine, INFO));
     }
     if M == 0 || N == 0 {
         return Ok(());
     }
-    if ALPHA == ZERO {
+    if ALPHA == zero {
         source_do!(J, 1_i32, N, 1_i32, {
             source_do!(I, 1_i32, M, 1_i32, {
-                matrix_set(B, I, J, LDB, "B", ZERO)?;
+                matrix_set(B, I, J, LDB, "B", zero)?;
             });
         });
         return Ok(());
@@ -93,7 +74,7 @@ pub fn ZTRMM(
             if UPPER {
                 source_do!(J, 1_i32, N, 1_i32, {
                     source_do!(K, 1_i32, M, 1_i32, {
-                        if matrix_get(B, K, J, LDB, "B")? != ZERO {
+                        if matrix_get(B, K, J, LDB, "B")? != zero {
                             TEMP = complex_product(ALPHA, matrix_get(B, K, J, LDB, "B")?);
                             source_do!(
                                 I,
@@ -118,7 +99,7 @@ pub fn ZTRMM(
             } else {
                 source_do!(J, 1_i32, N, 1_i32, {
                     source_do!(K, M, 1_i32, -1_i32, {
-                        if matrix_get(B, K, J, LDB, "B")? != ZERO {
+                        if matrix_get(B, K, J, LDB, "B")? != zero {
                             TEMP = complex_product(ALPHA, matrix_get(B, K, J, LDB, "B")?);
                             matrix_set(B, K, J, LDB, "B", TEMP)?;
                             if NOUNIT {
@@ -262,7 +243,7 @@ pub fn ZTRMM(
                         J.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?,
                         1_i32,
                         {
-                            if matrix_get(A, K, J, LDA, "A")? != ZERO {
+                            if matrix_get(A, K, J, LDA, "A")? != zero {
                                 TEMP = complex_product(ALPHA, matrix_get(A, K, J, LDA, "A")?);
                                 source_do!(I, 1_i32, M, 1_i32, {
                                     let value = complex_sum(
@@ -291,7 +272,7 @@ pub fn ZTRMM(
                         N,
                         1_i32,
                         {
-                            if matrix_get(A, K, J, LDA, "A")? != ZERO {
+                            if matrix_get(A, K, J, LDA, "A")? != zero {
                                 TEMP = complex_product(ALPHA, matrix_get(A, K, J, LDA, "A")?);
                                 source_do!(I, 1_i32, M, 1_i32, {
                                     let value = complex_sum(
@@ -314,7 +295,7 @@ pub fn ZTRMM(
                         K.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?,
                         1_i32,
                         {
-                            if matrix_get(A, J, K, LDA, "A")? != ZERO {
+                            if matrix_get(A, J, K, LDA, "A")? != zero {
                                 if NOCONJ {
                                     TEMP = complex_product(ALPHA, matrix_get(A, J, K, LDA, "A")?);
                                 } else {
@@ -341,7 +322,7 @@ pub fn ZTRMM(
                             TEMP = complex_product(TEMP, DCONJG(matrix_get(A, K, K, LDA, "A")?));
                         }
                     }
-                    if TEMP != ONE {
+                    if TEMP != one {
                         source_do!(I, 1_i32, M, 1_i32, {
                             let value = complex_product(TEMP, matrix_get(B, I, K, LDB, "B")?);
                             matrix_set(B, I, K, LDB, "B", value)?;
@@ -356,7 +337,7 @@ pub fn ZTRMM(
                         N,
                         1_i32,
                         {
-                            if matrix_get(A, J, K, LDA, "A")? != ZERO {
+                            if matrix_get(A, J, K, LDA, "A")? != zero {
                                 if NOCONJ {
                                     TEMP = complex_product(ALPHA, matrix_get(A, J, K, LDA, "A")?);
                                 } else {
@@ -383,7 +364,7 @@ pub fn ZTRMM(
                             TEMP = complex_product(TEMP, DCONJG(matrix_get(A, K, K, LDA, "A")?));
                         }
                     }
-                    if TEMP != ONE {
+                    if TEMP != one {
                         source_do!(I, 1_i32, M, 1_i32, {
                             let value = complex_product(TEMP, matrix_get(B, I, K, LDB, "B")?);
                             matrix_set(B, I, K, LDB, "B", value)?;
@@ -395,10 +376,17 @@ pub fn ZTRMM(
     }
     Ok(())
 }
+}
+
+super::access::matrix_entries! {
+    pub fn ZTRMM(SIDE, UPLO, TRANSA, DIAG, M, N, ALPHA, A, LDA, B:out, LDB) { "ztrmm.f", Complex64, ztrmm_kernel }
+    pub fn CTRMM(SIDE, UPLO, TRANSA, DIAG, M, N, ALPHA, A, LDA, B:out, LDB) { "ctrmm.f", Complex32, ztrmm_kernel }
+}
 
 #[cfg(test)]
 mod tests {
-    use super::{component_bits as raw, poison_padding as poison, test_value as value, *};
+    use super::*;
+    use super::{component_bits as raw, poison_padding as poison, test_value as value};
 
     #[test]
     fn original_argument_priority_precedes_empty_and_alpha_zero_paths() {

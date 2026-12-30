@@ -1,3 +1,4 @@
+// CSYMM added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS 3.7.0 BLAS/SRC/zsymm.f at QE7.6 LAPACK
 // 12d825396fcef1e0a1b27be9f119f9e554621e55. Original11169B SHA256
 // 616b8038f605c0de9049f7a1876139581ba7e5d7c28f9efd1b3b4e06451dd6df.
@@ -16,15 +17,14 @@
 
 use super::access::*;
 
-matrix_update! {
-/// Original C := ALPHA*A*B+BETA*C or ALPHA*B*A+BETA*C.
-/// UPLO selects complex symmetric A; diagonal imaginary parts participate.
-/// Original invalid arguments produce the existing structured XERBLA event.
-pub fn ZSYMM(SIDE, UPLO, M, N, ALPHA, A, LDA, B, LDB, BETA: Complex64, C, LDC) {
-    super::complex_hermitian_mm::structured_mm(
-        false, SIDE, UPLO, M, N, ALPHA, A, LDA, B, LDB, BETA, C, LDC,
-    )
-}
+// Original C := ALPHA*A*B+BETA*C or ALPHA*B*A+BETA*C.
+// UPLO selects complex symmetric A; diagonal imaginary parts participate.
+// Original invalid arguments produce the existing structured XERBLA event.
+use super::complex_hermitian_mm::structured_mm;
+
+super::access::matrix_entries! {
+    pub fn ZSYMM(SIDE, UPLO, M, N, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) { "zsymm.f", Complex64, structured_mm(false) }
+    pub fn CSYMM(SIDE, UPLO, M, N, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) { "csymm.f", Complex32, structured_mm(false) }
 }
 
 #[cfg(test)]

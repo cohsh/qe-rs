@@ -1,3 +1,4 @@
+// SGEMM, SGEMV, SGER added from the same BLAS/SRC revision, 2026-12-30.
 // Direct translations of BLAS/SRC/{dgemm,dgemv,dger,lsame}.f at LAPACK commit
 // 12d825396fcef1e0a1b27be9f119f9e554621e55. Reference BLAS 3.7.0 / LSAME 3.1.
 // Copyright University of Tennessee, University of California Berkeley,
@@ -17,7 +18,8 @@
     clippy::assign_op_pattern
 )]
 
-use super::access::{MatrixResult, matrix_end, matrix_update, offset, span, storage, vector_start};
+use super::access::Real;
+use super::access::{matrix_end, offset, span, storage, vector_start};
 use super::matrix_in::{Disjoint, dgemm_in, dgemv_in};
 use crate::lapack::{XERBLA, XerblaOutput};
 use std::fmt;
@@ -66,12 +68,12 @@ pub(super) fn illegal(routine: &[u8], argument: i32) -> MatrixError {
     }
 }
 
-matrix_update! {
-/// C = alpha*op(A)*op(B) + beta*C. B's transpose changes its indexing only.
-/// M/N=0 and alpha/K quick returns follow argument validation. In particular,
-/// K=0 with transposed A still evaluates alpha*0 when beta!=1; it is not
-/// replaced by a generic beta scaling. beta=0 does not read initial C.
-pub fn DGEMM(TRANSA, TRANSB, M, N, [K], ALPHA: f64, A, LDA, B, LDB, BETA: f64, C, LDC) {
+// C = alpha*op(A)*op(B) + beta*C. B's transpose changes its indexing only.
+// M/N=0 and alpha/K quick returns follow argument validation. In particular,
+// K=0 with transposed A still evaluates alpha*0 when beta!=1; it is not
+// replaced by a generic beta scaling. beta=0 does not read initial C.
+super::access::matrix_kernel! {
+fn dgemm_kernel<R:Real>(TRANSA, TRANSB, M, N, K, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) [R] {
     let (mut data, A, B, C) = Disjoint::bind(A, B, C, ["b", "c"]);
     dgemm_in(
         &mut data, TRANSA, TRANSB, M, N, K, ALPHA, A, LDA, B, LDB, BETA, C, LDC,
@@ -79,22 +81,11 @@ pub fn DGEMM(TRANSA, TRANSB, M, N, [K], ALPHA: f64, A, LDA, B, LDB, BETA: f64, C
 }
 }
 
-/// y = alpha*op(A)*x + beta*y. Negative strides retain the original start
-/// index. Explicit start/update i32 overflow is rejected, including a final
-/// unused update; those calls are outside the source's defined integer domain.
-pub fn DGEMV(
-    TRANS: u8,
-    M: i32,
-    N: i32,
-    ALPHA: f64,
-    A: &[f64],
-    LDA: i32,
-    X: &[f64],
-    INCX: i32,
-    BETA: f64,
-    Y: &mut [f64],
-    INCY: i32,
-) -> MatrixResult {
+// y = alpha*op(A)*x + beta*y. Negative strides retain the original start
+// index. Explicit start/update i32 overflow is rejected, including a final
+// unused update; those calls are outside the source's defined integer domain.
+super::access::matrix_kernel! {
+fn dgemv_kernel<R:Real>(TRANS, M, N, ALPHA, A, LDA, X, INCX, BETA, Y:out, INCY) [R] {
     let (mut data, A, X, Y) = Disjoint::bind(A, X, Y, ["x", "y"]);
     dgemv_in(
         &mut data,
@@ -111,20 +102,13 @@ pub fn DGEMV(
         INCY,
     )
 }
+}
 
-/// A = alpha*x*y**T + A. A column with y==+0 or -0 is not read or written,
-/// even when alpha or x is NaN/Inf. Stride gaps and matrix padding are retained.
-pub fn DGER(
-    M: i32,
-    N: i32,
-    ALPHA: f64,
-    X: &[f64],
-    INCX: i32,
-    Y: &[f64],
-    INCY: i32,
-    A: &mut [f64],
-    LDA: i32,
-) -> Result<(), MatrixError> {
+// A = alpha*x*y**T + A. A column with y==+0 or -0 is not read or written,
+// even when alpha or x is NaN/Inf. Stride gaps and matrix padding are retained.
+super::access::matrix_kernel! {
+fn dger_kernel<R:Real>(M, N, ALPHA, X, INCX, Y, INCY, A:out, LDA) [R] {
+    let zero = R::ZERO;
     let INFO = if M < 0 {
         1
     } else if N < 0 {
@@ -139,9 +123,9 @@ pub fn DGER(
         0
     };
     if INFO != 0 {
-        return Err(illegal(b"DGER  ", INFO));
+        return Err(super::access::illegal_kind::<R>(b"DGER  ", INFO));
     }
-    if M == 0 || N == 0 || ALPHA == 0.0 {
+    if M == 0 || N == 0 || ALPHA == zero {
         return Ok(());
     }
     let JY = vector_start(N, INCY)?;
@@ -150,7 +134,7 @@ pub fn DGER(
     let (M, N, LDA) = (M as usize, N as usize, LDA as usize);
     for J in 0..N {
         let value = Y[offset(JY, J, INCY)];
-        if value != 0.0 {
+        if value != zero {
             storage("x", X.len(), span(M as i32, INCX, KX, INCX != 1)?)?;
             storage("a", A.len(), matrix_end(M, J + 1, LDA)?)?;
             let TEMP = ALPHA * value;
@@ -166,6 +150,16 @@ pub fn DGER(
         }
     }
     Ok(())
+}
+}
+
+super::access::matrix_entries! {
+    pub fn DGEMM(TRANSA, TRANSB, M, N, K, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) { "dgemm.f", f64, dgemm_kernel }
+    pub fn SGEMM(TRANSA, TRANSB, M, N, K, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) { "sgemm.f", f32, dgemm_kernel }
+    pub fn DGEMV(TRANS, M, N, ALPHA, A, LDA, X, INCX, BETA, Y:out, INCY) { "dgemv.f", f64, dgemv_kernel }
+    pub fn SGEMV(TRANS, M, N, ALPHA, A, LDA, X, INCX, BETA, Y:out, INCY) { "sgemv.f", f32, dgemv_kernel }
+    pub fn DGER(M, N, ALPHA, X, INCX, Y, INCY, A:out, LDA) { "dger.f", f64, dger_kernel }
+    pub fn SGER(M, N, ALPHA, X, INCX, Y, INCY, A:out, LDA) { "sger.f", f32, dger_kernel }
 }
 
 #[cfg(test)]

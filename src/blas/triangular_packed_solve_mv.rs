@@ -1,3 +1,4 @@
+// STPSV, CTPSV, ZTPSV added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS3.7.0 BLAS/SRC/dtpsv.f at QE7.6
 // external/lapack 12d825396fcef1e0a1b27be9f119f9e554621e55.
 // Copyright University of Tennessee, University of California Berkeley,
@@ -11,6 +12,15 @@ use super::complex_triangular_mv::triangular_entry;
 triangular_entry! {
     /// Solve op(A)*X=X in place with the original packed triangular algorithm.
     pub fn DTPSV(UPLO, TRANS, DIAG, N, AP: &[f64], X, INCX) { Solve, b"DTPSV " }
+}
+triangular_entry! {
+    pub fn STPSV(UPLO, TRANS, DIAG, N, AP: &[f32], X, INCX) { Solve, b"STPSV " }
+}
+triangular_entry! {
+    pub fn CTPSV(UPLO, TRANS, DIAG, N, AP: &[Complex32], X, INCX) { Solve, b"CTPSV " }
+}
+triangular_entry! {
+    pub fn ZTPSV(UPLO, TRANS, DIAG, N, AP: &[Complex64], X, INCX) { Solve, b"ZTPSV " }
 }
 
 #[cfg(test)]

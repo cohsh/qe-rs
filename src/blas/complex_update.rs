@@ -5,161 +5,128 @@
 // Foundation; 2000-2017 University of California Berkeley; 2006-2017
 // University of Colorado Denver. All rights reserved.
 
-//! ZCOPY, ZAXPY, ZSCAL and ZDSCAL on strided complex vectors.
-//!
-//! Cells permit repeated addresses without unchecked pointers. Loads for one
-//! assignment precede its store. Errors at a reached index leave earlier
-//! stores intact. Sequential behavior for overlapping mutable arguments is
-//! a Rust extension. ZDSCAL promotes DA with a positive zero imaginary part
-//! and evaluates the complete complex product.
-#![allow(non_snake_case)]
-#![allow(
-    clippy::needless_late_init,
-    reason = "Preserve original declarations, branches and index update order"
-)]
+//! CCOPY, CAXPY, CSCAL and CSSCAL share the double precision traversal.
+//! Single precision additions and shared traversal, 2026-12-30.
 
-use super::access::complex_at as complex_cell;
-use super::access::level1_start as negative_start;
 use super::access::*;
+use super::vector::VectorResult;
+
+use super::complex_vector::abs1;
 use std::cell::Cell;
 
-use super::complex_vector::DCABS1;
-
-/// Copy current source values in original order, including zero/negative strides.
-pub fn ZCOPY(
-    N: i32,
-    ZX: &[ComplexCell],
-    INCX: i32,
-    ZY: &[ComplexCell],
-    INCY: i32,
-) -> Result<(), VectorError> {
+pub fn ZCOPY(N: i32, ZX: &[ComplexCell], INCX: i32, ZY: &[ComplexCell], INCY: i32) -> VectorResult {
     transfer_cells(N, ZX, INCX, ZY, INCY, false)
 }
+pub fn CCOPY(
+    N: i32,
+    CX: &[ComplexCell<f32>],
+    INCX: i32,
+    CY: &[ComplexCell<f32>],
+    INCY: i32,
+) -> VectorResult {
+    transfer_cells(N, CX, INCX, CY, INCY, false)
+}
 
-/// `ZY := ZY + ZA*ZX`, with the original DCABS1 zero-alpha quick return.
+fn axpy<R: VectorReal>(
+    N: i32,
+    ZA: &ComplexCell<R>,
+    ZX: &[ComplexCell<R>],
+    INCX: i32,
+    ZY: &[ComplexCell<R>],
+    INCY: i32,
+) -> VectorResult {
+    if N <= 0 || abs1(&ZA.get()) == R::ZERO {
+        return Ok(());
+    }
+    walk_pairs(N, INCX, INCY, |IX, IY| {
+        let target = complex_at(ZY, IY, R::Y)?;
+        let prior = target.get();
+        let alpha = ZA.get();
+        let input = complex_at(ZX, IX, R::X)?.get();
+        target.set(complex_sum(prior, complex_product(alpha, input)));
+        Ok(())
+    })
+}
+
 pub fn ZAXPY(
     N: i32,
-    ZA: &Cell<Complex64>,
+    ZA: &ComplexCell,
     ZX: &[ComplexCell],
     INCX: i32,
     ZY: &[ComplexCell],
     INCY: i32,
-) -> Result<(), VectorError> {
-    let (mut I, mut IX, mut IY);
-    if N <= 0 {
-        return Ok(());
-    }
-    if DCABS1(&ZA.get()) == 0.0 {
-        return Ok(());
-    }
-    if INCX == 1 && INCY == 1 {
-        I = 1_i32;
-        while I <= N {
-            let target = complex_cell(ZY, I, "ZY")?;
-            let prior = target.get();
-            let alpha = ZA.get();
-            let input = complex_cell(ZX, I, "ZX")?.get();
-            target.set(complex_sum(prior, complex_product(alpha, input)));
-            I = I.checked_add(1).ok_or(VectorError::IndexOverflow)?;
-        }
-    } else {
-        IX = 1_i32;
-        IY = 1_i32;
-        if INCX < 0 {
-            IX = negative_start(N, INCX)?;
-        }
-        if INCY < 0 {
-            IY = negative_start(N, INCY)?;
-        }
-        I = 1_i32;
-        while I <= N {
-            let target = complex_cell(ZY, IY, "ZY")?;
-            let prior = target.get();
-            let alpha = ZA.get();
-            let input = complex_cell(ZX, IX, "ZX")?.get();
-            target.set(complex_sum(prior, complex_product(alpha, input)));
-            IX = IX.checked_add(INCX).ok_or(VectorError::IndexOverflow)?;
-            IY = IY.checked_add(INCY).ok_or(VectorError::IndexOverflow)?;
-            I = I.checked_add(1).ok_or(VectorError::IndexOverflow)?;
-        }
-    }
-    Ok(())
+) -> VectorResult {
+    axpy(N, ZA, ZX, INCX, ZY, INCY)
 }
-
-/// Complex scaling; zero and one coefficients still execute the original stores.
-pub fn ZSCAL(
+pub fn CAXPY(
     N: i32,
-    ZA: &Cell<Complex64>,
-    ZX: &[ComplexCell],
+    CA: &ComplexCell<f32>,
+    CX: &[ComplexCell<f32>],
     INCX: i32,
-) -> Result<(), VectorError> {
-    let mut I;
-    let NINCX;
-    if N <= 0 || INCX <= 0 {
-        return Ok(());
-    }
-    if INCX == 1 {
-        I = 1_i32;
-        while I <= N {
-            let alpha = ZA.get();
-            let target = complex_cell(ZX, I, "ZX")?;
-            let input = target.get();
-            target.set(complex_product(alpha, input));
-            I = I.checked_add(1).ok_or(VectorError::IndexOverflow)?;
-        }
-    } else {
-        NINCX = N.checked_mul(INCX).ok_or(VectorError::IndexOverflow)?;
-        I = 1_i32;
-        while I <= NINCX {
-            let alpha = ZA.get();
-            let target = complex_cell(ZX, I, "ZX")?;
-            let input = target.get();
-            target.set(complex_product(alpha, input));
-            I = I.checked_add(INCX).ok_or(VectorError::IndexOverflow)?;
-        }
-    }
-    Ok(())
+    CY: &[ComplexCell<f32>],
+    INCY: i32,
+) -> VectorResult {
+    axpy(N, CA, CX, INCX, CY, INCY)
 }
 
-/// Preserve the source `DCMPLX(DA,+0)*ZX`, including its complex cross terms.
-pub fn ZDSCAL(N: i32, DA: &Cell<f64>, ZX: &[ComplexCell], INCX: i32) -> Result<(), VectorError> {
-    let mut I;
-    let NINCX;
-    if N <= 0 || INCX <= 0 {
-        return Ok(());
-    }
-    if INCX == 1 {
-        I = 1_i32;
-        while I <= N {
-            let alpha = Complex64 {
-                re: DA.get(),
-                im: 0.0,
-            };
-            let target = complex_cell(ZX, I, "ZX")?;
-            let input = target.get();
-            target.set(complex_product(alpha, input));
-            I = I.checked_add(1).ok_or(VectorError::IndexOverflow)?;
-        }
-    } else {
-        NINCX = N.checked_mul(INCX).ok_or(VectorError::IndexOverflow)?;
-        I = 1_i32;
-        while I <= NINCX {
-            let alpha = Complex64 {
-                re: DA.get(),
-                im: 0.0,
-            };
-            let target = complex_cell(ZX, I, "ZX")?;
-            let input = target.get();
-            target.set(complex_product(alpha, input));
-            I = I.checked_add(INCX).ok_or(VectorError::IndexOverflow)?;
-        }
-    }
-    Ok(())
+// Evaluate the coefficient again before each reached store. Cell permits
+// repeated addresses without taking a snapshot of the whole vector.
+fn scale<R: VectorReal, A: Copy>(
+    N: i32,
+    alpha: &Cell<A>,
+    ZX: &[ComplexCell<R>],
+    INCX: i32,
+    product: impl Fn(A, Complex<R>) -> Complex<R>,
+) -> VectorResult {
+    walk_positive(N, INCX, |I| {
+        let a = alpha.get();
+        let x = complex_at(ZX, I, R::X)?;
+        x.set(product(a, x.get()));
+        Ok(())
+    })
+}
+
+fn complex_scale<R: VectorReal>(
+    N: i32,
+    ZA: &ComplexCell<R>,
+    ZX: &[ComplexCell<R>],
+    INCX: i32,
+) -> VectorResult {
+    scale(N, ZA, ZX, INCX, complex_product)
+}
+
+crate::precision::precision_entries! {
+    pub fn ZSCAL(N:i32,ZA:&ComplexCell,ZX:&[ComplexCell],INCX:i32)->VectorResult{complex_scale}
+    pub fn CSCAL(N:i32,CA:&ComplexCell<f32>,CX:&[ComplexCell<f32>],INCX:i32)->VectorResult{complex_scale}
+}
+
+/// ZDSCAL multiplies by DCMPLX(DA,0) including both zero cross terms.
+pub fn ZDSCAL(N: i32, DA: &Cell<f64>, ZX: &[ComplexCell], INCX: i32) -> VectorResult {
+    scale(N, DA, ZX, INCX, real_complex_product)
+}
+
+/// CSSCAL multiplies the real and imaginary components separately.
+pub fn CSSCAL(N: i32, SA: &Cell<f32>, CX: &[ComplexCell<f32>], INCX: i32) -> VectorResult {
+    scale(N, SA, CX, INCX, |a, z| Complex32 {
+        re: a * z.re,
+        im: a * z.im,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::{bit_pair as words, *};
+
+    #[test]
+    fn csscal_keeps_the_finite_component_when_the_other_is_infinite() {
+        let cx = [Cell::new(Complex32 {
+            re: f32::INFINITY,
+            im: -0.0,
+        })];
+        CSSCAL(1, &Cell::new(2.0), &cx, 1).unwrap();
+        assert_eq!(cx[0].get().re, f32::INFINITY);
+        assert_eq!(cx[0].get().im.to_bits(), (-0.0_f32).to_bits());
+    }
 
     #[test]
     fn quick_returns_do_not_touch_array_storage() {

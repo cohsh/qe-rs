@@ -3,7 +3,26 @@ use qe_rs::upf::pseudo_types::pseudo_upf;
 use qe_rs::upf::read_upf_v1_module::{ReadUpfV1, V1Error, read_upf_v1_bytes};
 
 fn nc_pseudo() -> Vec<u8> {
-    b"<PP_INFO>\nexample\n</PP_INFO>\n<PP_HEADER>\n0 version\nH element\nNC\nF nlcc\nPBE\n1.0 z\n-0.5 energy\n10 20\n0 lmax\n3 mesh\n1 1 counts\nWavefunctions\n1S 0 1.0\n</PP_HEADER>\n<PP_MESH>\n<PP_R>\n0.1 0.2 0.3\n</PP_R>\n<PP_RAB>\n0.01 0.02 0.03\n</PP_RAB>\n</PP_MESH>\n<PP_LOCAL>\n-1.0 -2.0 -3.0\n</PP_LOCAL>\n<PP_NONLOCAL>\n<PP_BETA>\n1 0 label\n2\n1.25 2.5\n1.0 2.0\n1S\n</PP_BETA>\n<PP_DIJ>\n1 entries\n1 1 3.5\n</PP_DIJ>\n</PP_NONLOCAL>\n<PP_PSWFC>\n1S\n1.0 2.0 3.0\n</PP_PSWFC>\n<PP_RHOATOM>\n4.0 5.0 6.0\n</PP_RHOATOM>\n".to_vec()
+    include_bytes!("fixtures/upf/synthetic-v1-nc.txt").to_vec()
+}
+
+#[test]
+fn failed_projector_radii_read_invalidates_both_items_before_the_info_test() {
+    let input = String::from_utf8(nc_pseudo()).unwrap().replacen(
+        "1.0 2.0\n1S\n</PP_BETA>",
+        "1.0 bad\n1S\n</PP_BETA>",
+        1,
+    );
+    let mut upf = pseudo_upf::default();
+    assert!(matches!(
+        read_upf_v1_bytes(input.as_bytes(), &mut upf),
+        Err(V1Error::Array(
+            qe_rs::fortran::ArrayError::UndefinedElement { offset: 0 }
+        ))
+    ));
+    assert_eq!(upf.rcut.unwrap().defined(), &[false]);
+    assert_eq!(upf.rcutus.unwrap().defined(), &[false]);
+    assert_eq!(upf.els_beta.unwrap().get([1]).unwrap(), &FChar::blank());
 }
 
 #[test]

@@ -101,6 +101,24 @@ impl Hermite {
 
 /// Occupation at dimensionless energy `x` for a QE smearing order `n`.
 pub fn wgauss(x: f64, n: i32) -> f64 {
+    occupation(x, n, erf, |x| {
+        let arg = -x;
+        if arg < maxarg.sqrt() {
+            0.5 * erfc(arg)
+        } else {
+            0.0
+        }
+    })
+}
+
+// QE and Wannier90 use the same coefficients and recurrence but differ
+// in the error function, initial Gaussian and cutoff. Shared 2026-12-30.
+pub(crate) fn occupation(
+    x: f64,
+    n: i32,
+    erf: impl FnOnce(f64) -> f64,
+    gaussian: impl FnOnce(f64) -> f64,
+) -> f64 {
     if n == -99 {
         if x < -maxarg {
             return 0.0;
@@ -115,12 +133,7 @@ pub fn wgauss(x: f64, n: i32) -> f64 {
         let arg = gaussian_argument(xp);
         return 0.5 * erf(xp) + 1.0 / (2.0 * pi).sqrt() * (-arg).exp() + 0.5;
     }
-    let arg = -x;
-    let wgauss = if arg < maxarg.sqrt() {
-        0.5 * erfc(arg)
-    } else {
-        0.0
-    };
+    let wgauss = gaussian(x);
     if n == 0 {
         return wgauss;
     }

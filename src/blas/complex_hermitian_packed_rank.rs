@@ -1,3 +1,4 @@
+// CHPR, CHPR2 added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS 3.7.0 BLAS/SRC/{zhpr,zhpr2}.f at QE7.6
 // external/lapack 12d825396fcef1e0a1b27be9f119f9e554621e55.
 // Copyright University of Tennessee, University of California Berkeley,
@@ -16,30 +17,25 @@ use super::access::*;
 
 use super::complex_hermitian_rank::{Rank, hermitian_update};
 
-/// Packed Hermitian rank one update with real ALPHA.
-pub fn ZHPR(
-    UPLO: u8,
-    N: i32,
-    ALPHA: f64,
-    X: &[Complex64],
-    INCX: i32,
-    AP: &mut [Complex64],
-) -> Result<(), MatrixError> {
+// Packed Hermitian rank one update with real ALPHA.
+super::access::matrix_kernel! {
+fn zhpr_kernel<R:Real>(UPLO, N, ALPHA:R, X, INCX, AP:out) [Complex<R>] {
     hermitian_update(UPLO, N, Rank::One(ALPHA), X, INCX, AP, None)
 }
+}
 
-/// Packed Hermitian rank two update retaining source TEMP/conjugation order.
-pub fn ZHPR2(
-    UPLO: u8,
-    N: i32,
-    ALPHA: Complex64,
-    X: &[Complex64],
-    INCX: i32,
-    Y: &[Complex64],
-    INCY: i32,
-    AP: &mut [Complex64],
-) -> Result<(), MatrixError> {
+// Packed Hermitian rank two update retaining source TEMP/conjugation order.
+super::access::matrix_kernel! {
+fn zhpr2_kernel<R:Real>(UPLO, N, ALPHA, X, INCX, Y, INCY, AP:out) [Complex<R>] {
     hermitian_update(UPLO, N, Rank::Two { ALPHA, Y, INCY }, X, INCX, AP, None)
+}
+}
+
+super::access::matrix_entries! {
+    pub fn ZHPR(UPLO, N, ALPHA:f64, X, INCX, AP:out) { "zhpr.f", Complex64, zhpr_kernel }
+    pub fn CHPR(UPLO, N, ALPHA:f32, X, INCX, AP:out) { "chpr.f", Complex32, zhpr_kernel }
+    pub fn ZHPR2(UPLO, N, ALPHA, X, INCX, Y, INCY, AP:out) { "zhpr2.f", Complex64, zhpr2_kernel }
+    pub fn CHPR2(UPLO, N, ALPHA, X, INCX, Y, INCY, AP:out) { "chpr2.f", Complex32, zhpr2_kernel }
 }
 
 #[cfg(test)]

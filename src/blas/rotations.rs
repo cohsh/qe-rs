@@ -30,7 +30,7 @@ fn rotate<T: Copy, R: Real>(
 }
 
 // Real coefficients apply separately to both components of a complex vector.
-fn components<T: Real>(C: T, S: T, X: T, Y: T) -> (T, T) {
+pub(crate) fn components<T: Real>(C: T, S: T, X: T, Y: T) -> (T, T) {
     (C * X + S * Y, C * Y - S * X)
 }
 
@@ -98,12 +98,15 @@ pub fn DROTG(DA: &mut f64, DB: &mut f64, C: &mut f64, S: &mut f64) {
     rotg(DA, DB, C, S)
 }
 
-fn complex_rotg<T: Real>(CA: &mut Complex<T>, CB: Complex<T>, C: &mut T, S: &mut Complex<T>) {
-    let abs = |z: Complex<T>| z.re.hypot(z.im);
-    let divide = |z: Complex<T>, scalar: T| Complex {
+pub(crate) fn divide<T: Real>(z: Complex<T>, scalar: T) -> Complex<T> {
+    Complex {
         re: z.re / scalar,
         im: z.im / scalar,
-    };
+    }
+}
+
+fn complex_rotg<T: Real>(CA: &mut Complex<T>, CB: Complex<T>, C: &mut T, S: &mut Complex<T>) {
+    let abs = |z: Complex<T>| z.re.hypot(z.im);
     if abs(*CA) == T::ZERO {
         *C = T::ZERO;
         *S = Complex::from_real(T::ONE);

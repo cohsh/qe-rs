@@ -2,6 +2,12 @@
 
 ## 2026-12-30
 
+- The serial PW action connects the reduced k grid, reciprocal-vector generation, kinetic energies, sparse wave transforms, local potential and Hamiltonian. The Rust provider computes one-dimensional radix-two transforms. The QE axis order and forward normalization are retained.
+- The matrix and complex vector probes cover both precisions in one input record. The kernels share scalar traversal and distinguish the source-specific component order of SCASUM and CSSCAL. Matrix norms include rectangular full packed storage.
+- PHonon now constructs dynamical matrices, applies nonanalytic corrections and projects force constants and effective charges. EPW reuses the shared matrix rotations where the original multiplication order agrees. Wannier90 rotates matrices and uses its own error function coefficients in the shared occupation recurrence.
+- The v1 UPF fixture previously embedded in a Rust test now supplies both the Rust tests and the independent comparison of defined sections. The full-reader policy remains unchanged. The lattice-vector comparison distinguishes disagreement between two original builds from a result differing from both.
+
+
 - PW constructs a serial k-point mesh, reduces it with supplied symmetries, normalizes its weights and passes them to the existing k-point state. The coordinate routines use Fortran column order. Atom conflicts retain the original diagnostic. The integer occupation path shares the band grid, spin filter and checked rounding with the other PW kernels. The two-spin caller keeps each selected column before the next call.
 - PHonon classifies equivalent sites and linear structures, rotates modes and dynamical matrices and converts between pattern and Cartesian storage. Complex matrix products call the Rust BLAS.
 - EPW handles the negative-coefficient linear path of `mix_wrap` and the Padé coefficient and evaluation routines. The caller supplies the Coulomb selector. The Broyden branch returns an explicit error and has no history storage in this interface.

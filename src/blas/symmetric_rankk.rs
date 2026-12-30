@@ -1,26 +1,15 @@
+// SSYRK added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS 3.7.0 BLAS/SRC/dsyrk.f at QE7.6 LAPACK
 // 12d825396fcef1e0a1b27be9f119f9e554621e55. Original 10798 B, SHA256
 // 5b24ecc9171bf4b31ac01e567508a7169291751e36be795617027100ef39b3b3.
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Complete unregistered source candidate for the original DSYRK body.
+//! Symmetric rank-k and rank-2k updates in both precisions.
 //!
-//! Preserve real ALPHA/BETA and every upper/lower TRANS=N/T/C source path.
-//! Only the selected triangle of C is accessed. The N zero-column skip and
-//! BETA=ONE setup no-store remain distinct from the transpose dot path,
-//! including its ALPHA*ZERO evaluation for an empty K loop.
-//! A is readonly, C is disjoint mutable storage, and coefficients are copied.
-//! Original dummy/scalar aliases outside this safe API are not claimed.
-//! No eager full-matrix check, snapshot, arithmetic model, FFI or oracle call
-//! replaces source operations. Reached errors retain completed C stores.
-//!
-//! Original DSYRK, ten arguments, seven locals and real ONE/ZERO retain
-//! declaration spelling. Matrix/error/DO helpers are additional Rust safety
-//! names. Every reached source INTEGER32 DO post-final step is checked.
-//! Native type/Clippy/tests, numerical profiles, FP flags/traps, ABI and build
-//! configuration compatibility are pending. No numerical/full-QE acceptance
-//! follows from this unregistered source candidate.
+//! Real inputs accept N, T and C. Complex symmetric updates use N or T and
+//! keep the full complex diagonal. Each variant updates only the selected
+//! triangle in column order, with separate dot products for rank-2k.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -32,108 +21,89 @@
 
 #[cfg(test)]
 use super::access::XERBLA;
-use super::access::{LSAME, MatrixError, a_get, c_set, illegal, matrix_get, source_do};
+use super::access::{LSAME, MatrixError, a_get, c_set, matrix_get, source_do};
+use super::access::{Real, Scalar};
 
-/// Original C := ALPHA*A*A**T+BETA*C or ALPHA*A**T*A+BETA*C.
-/// TRANS=T and TRANS=C use the same real transpose branch.
-/// Invalid arguments return the existing structured XERBLA event.
-pub fn DSYRK(
-    UPLO: u8,
-    TRANS: u8,
-    N: i32,
-    K: i32,
-    ALPHA: f64,
-    A: &[f64],
-    LDA: i32,
-    BETA: f64,
-    C: &mut [f64],
-    LDC: i32,
-) -> Result<(), MatrixError> {
+// Original C := ALPHA*A*A**T+BETA*C or ALPHA*A**T*A+BETA*C.
+// TRANS=T and TRANS=C use the same real transpose branch.
+// Invalid arguments return the existing structured XERBLA event.
+super::access::matrix_kernel! {
+fn dsyrk_kernel<R:Real>(UPLO, TRANS, N, K, ALPHA, A, LDA, BETA, C:out, LDC) [R] {
     symmetric_rank_k(UPLO, TRANS, N, K, ALPHA, A, LDA, None, BETA, C, LDC)
+}
 }
 
 // DSYR2K supplies a second matrix. Both kernels visit the same triangle
 // with the same bounds, skipping zero columns only in the nontransposed case.
-pub(super) fn symmetric_rank_k(
+pub(super) fn symmetric_rank_k<R: Scalar>(
     UPLO: u8,
     TRANS: u8,
     N: i32,
     K: i32,
-    ALPHA: f64,
-    A: &[f64],
+    ALPHA: R,
+    A: &[R],
     LDA: i32,
-    second: Option<(&[f64], i32)>,
-    BETA: f64,
-    C: &mut [f64],
+    second: Option<(&[R], i32)>,
+    BETA: R,
+    C: &mut [R],
     LDC: i32,
 ) -> Result<(), MatrixError> {
+    let zero = R::default();
+    let one = R::one();
     let nota = LSAME(TRANS, b'N');
-    let NROWA = if nota { N } else { K };
-    let UPPER = LSAME(UPLO, b'U');
-    let INFO = if !UPPER && !LSAME(UPLO, b'L') {
-        1
-    } else if !nota && !LSAME(TRANS, b'T') && !LSAME(TRANS, b'C') {
-        2
-    } else if N < 0 {
-        3
-    } else if K < 0 {
-        4
-    } else if LDA < 1.max(NROWA) {
-        7
-    } else if second.is_some_and(|(_, ld)| ld < 1.max(NROWA)) {
-        9
-    } else if LDC < 1.max(N) {
-        if second.is_some() { 12 } else { 10 }
-    } else {
-        0
-    };
-    if INFO != 0 {
-        return Err(illegal(
-            if second.is_some() {
-                b"DSYR2K"
-            } else {
-                b"DSYRK "
-            },
-            INFO,
-        ));
-    }
-    if N == 0 || ((ALPHA == 0.0 || K == 0) && BETA == 1.0) {
+    let UPPER = super::access::rank_k_check::<R::Kind>(
+        match (R::COMPLEX, second.is_some()) {
+            (false, false) => b"DSYRK ",
+            (false, true) => b"DSYR2K",
+            (true, false) => b"ZSYRK ",
+            (true, true) => b"ZSYR2K",
+        },
+        UPLO,
+        TRANS,
+        N,
+        K,
+        LDA,
+        second.map(|(_, ld)| ld),
+        LDC,
+        if R::COMPLEX { b"T" } else { b"TC" },
+    )?;
+    if super::access::empty_update(N, N, K, ALPHA, BETA) {
         return Ok(());
     }
     let (mut I, mut J, mut L);
     source_do!(J, N, {
         let (first, last) = if UPPER { (1, J) } else { (J, N) };
-        if ALPHA == 0.0 || nota {
-            if BETA != 1.0 {
+        if ALPHA == zero || nota {
+            if BETA != one {
                 source_do!(I, first, last, {
-                    let value = if BETA == 0.0 {
-                        0.0
+                    let value = if BETA == zero {
+                        zero
                     } else {
-                        BETA * matrix_get(C, I, J, LDC, "C")?
+                        BETA.times(matrix_get(C, I, J, LDC, "C")?)
                     };
                     c_set(C, I, J, LDC, value)?;
                 });
             }
-            if ALPHA != 0.0 {
+            if ALPHA != zero {
                 source_do!(L, K, {
                     let aj = a_get(A, J, L, LDA)?;
                     if let Some((B, LDB)) = second {
                         let bj = matrix_get(B, J, L, LDB, "B")?;
-                        if aj != 0.0 || bj != 0.0 {
-                            let TEMP1 = ALPHA * bj;
-                            let TEMP2 = ALPHA * aj;
+                        if aj != zero || bj != zero {
+                            let TEMP1 = ALPHA.times(bj);
+                            let TEMP2 = ALPHA.times(aj);
                             source_do!(I, first, last, {
                                 let value = matrix_get(C, I, J, LDC, "C")?
-                                    + a_get(A, I, L, LDA)? * TEMP1
-                                    + matrix_get(B, I, L, LDB, "B")? * TEMP2;
+                                    .plus(a_get(A, I, L, LDA)?.times(TEMP1))
+                                    .plus(matrix_get(B, I, L, LDB, "B")?.times(TEMP2));
                                 c_set(C, I, J, LDC, value)?;
                             });
                         }
-                    } else if aj != 0.0 {
-                        let TEMP = ALPHA * aj;
+                    } else if aj != zero {
+                        let TEMP = ALPHA.times(aj);
                         source_do!(I, first, last, {
-                            let value =
-                                matrix_get(C, I, J, LDC, "C")? + TEMP * a_get(A, I, L, LDA)?;
+                            let value = matrix_get(C, I, J, LDC, "C")?
+                                .plus(TEMP.times(a_get(A, I, L, LDA)?));
                             c_set(C, I, J, LDC, value)?;
                         });
                     }
@@ -143,25 +113,31 @@ pub(super) fn symmetric_rank_k(
             source_do!(I, first, last, {
                 // The two-input form adds BETA*C first, while DSYRK adds it last.
                 let value = if let Some((B, LDB)) = second {
-                    let (mut TEMP1, mut TEMP2) = (0.0, 0.0);
+                    let (mut TEMP1, mut TEMP2) = (zero, zero);
                     source_do!(L, K, {
-                        TEMP1 += a_get(A, L, I, LDA)? * matrix_get(B, L, J, LDB, "B")?;
-                        TEMP2 += matrix_get(B, L, I, LDB, "B")? * a_get(A, L, J, LDA)?;
+                        TEMP1 =
+                            TEMP1.plus(a_get(A, L, I, LDA)?.times(matrix_get(B, L, J, LDB, "B")?));
+                        TEMP2 =
+                            TEMP2.plus(matrix_get(B, L, I, LDB, "B")?.times(a_get(A, L, J, LDA)?));
                     });
-                    if BETA == 0.0 {
-                        ALPHA * TEMP1 + ALPHA * TEMP2
+                    if BETA == zero {
+                        ALPHA.times(TEMP1).plus(ALPHA.times(TEMP2))
                     } else {
-                        BETA * matrix_get(C, I, J, LDC, "C")? + ALPHA * TEMP1 + ALPHA * TEMP2
+                        BETA.times(matrix_get(C, I, J, LDC, "C")?)
+                            .plus(ALPHA.times(TEMP1))
+                            .plus(ALPHA.times(TEMP2))
                     }
                 } else {
-                    let mut TEMP = 0.0;
+                    let mut TEMP = zero;
                     source_do!(L, K, {
-                        TEMP += a_get(A, L, I, LDA)? * a_get(A, L, J, LDA)?;
+                        TEMP = TEMP.plus(a_get(A, L, I, LDA)?.times(a_get(A, L, J, LDA)?));
                     });
-                    if BETA == 0.0 {
-                        ALPHA * TEMP
+                    if BETA == zero {
+                        ALPHA.times(TEMP)
                     } else {
-                        ALPHA * TEMP + BETA * matrix_get(C, I, J, LDC, "C")?
+                        ALPHA
+                            .times(TEMP)
+                            .plus(BETA.times(matrix_get(C, I, J, LDC, "C")?))
                     }
                 };
                 c_set(C, I, J, LDC, value)?;
@@ -169,6 +145,11 @@ pub(super) fn symmetric_rank_k(
         }
     });
     Ok(())
+}
+
+super::access::matrix_entries! {
+    pub fn DSYRK(UPLO, TRANS, N, K, ALPHA, A, LDA, BETA, C:out, LDC) { "dsyrk.f", f64, dsyrk_kernel }
+    pub fn SSYRK(UPLO, TRANS, N, K, ALPHA, A, LDA, BETA, C:out, LDC) { "ssyrk.f", f32, dsyrk_kernel }
 }
 
 #[cfg(test)]

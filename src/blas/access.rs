@@ -6,8 +6,11 @@ pub(super) use super::{
     VectorError,
     matrix::{LSAME, MatrixError, illegal},
 };
-pub(super) use crate::fortran::Complex64;
+pub(super) use crate::fortran::{Complex, Complex32, Complex64};
+pub(super) use crate::precision::Real;
+#[cfg(test)]
 pub(super) const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
+#[cfg(test)]
 pub(super) const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
 #[cfg(test)]
 pub(super) fn component_bits(value: Complex64) -> [u64; 2] {
@@ -244,22 +247,29 @@ macro_rules! source_do {
 }
 pub(super) use source_do;
 
-pub(super) fn complex_value(
-    values: &[Complex64],
-    index: i32,
-    array: &'static str,
-) -> Result<Complex64, VectorError> {
-    complex_at(values, index, array).copied()
+/// Original argument names for safe errors in the two vector precisions.
+pub(super) trait VectorReal: Real {
+    const X: &'static str;
+    const Y: &'static str;
 }
 
-// Cell access preserves repeated or overlapping locations in the reference order.
-pub(super) fn transfer_cells(
+impl VectorReal for f32 {
+    const X: &'static str = "CX";
+    const Y: &'static str = "CY";
+}
+
+impl VectorReal for f64 {
+    const X: &'static str = "ZX";
+    const Y: &'static str = "ZY";
+}
+
+// A complex update observes index errors after earlier stores, unlike the
+// preflighted real-vector slice API. Keep the two explicit post-increments.
+pub(super) fn walk_pairs(
     N: i32,
-    ZX: &[ComplexCell],
     INCX: i32,
-    ZY: &[ComplexCell],
     INCY: i32,
-    swap: bool,
+    mut visit: impl FnMut(i32, i32) -> Result<(), VectorError>,
 ) -> Result<(), VectorError> {
     if N <= 0 {
         return Ok(());
@@ -269,13 +279,7 @@ pub(super) fn transfer_cells(
     let mut IY = start(INCY)?;
     let mut I = 1;
     while I <= N {
-        let x = complex_at(ZX, IX, "ZX")?;
-        let ZTEMP = x.get();
-        let y = complex_at(ZY, IY, "ZY")?;
-        if swap {
-            x.set(y.get());
-        }
-        y.set(ZTEMP);
+        visit(IX, IY)?;
         IX = IX.checked_add(INCX).ok_or(VectorError::IndexOverflow)?;
         IY = IY.checked_add(INCY).ok_or(VectorError::IndexOverflow)?;
         I = I.checked_add(1).ok_or(VectorError::IndexOverflow)?;
@@ -283,23 +287,381 @@ pub(super) fn transfer_cells(
     Ok(())
 }
 
-// The matrix element type follows ALPHA. Hermitian updates may have a real
-// BETA. A general matrix product has one more dimension than a rank update.
-macro_rules! matrix_update {
-    (@element) => { $crate::fortran::Complex64 };
-    (@element $t:ty) => { $t };
-    ($(#[$attr:meta])* pub fn $name:ident($op:ident,$op2:ident,$m:ident,$n:ident,$([$k:ident],)?$alpha:ident $(: $t:ty)?,$a:ident,$la:ident,
-        $b:ident,$lb:ident,$beta:ident:$type:ty,$c:ident,$lc:ident) $body:block) => {
-        $(#[$attr])*
-        pub fn $name($op:u8,$op2:u8,$m:i32,$n:i32,$($k:i32,)?$alpha:matrix_update!(@element $($t)?),
-            $a:&[matrix_update!(@element $($t)?)],$la:i32,
-            $b:&[matrix_update!(@element $($t)?)],$lb:i32,$beta:$type,
-            $c:&mut [matrix_update!(@element $($t)?)],$lc:i32) -> Result<(),MatrixError> $body
+pub(super) fn walk_positive(
+    N: i32,
+    INCX: i32,
+    mut visit: impl FnMut(i32) -> Result<(), VectorError>,
+) -> Result<(), VectorError> {
+    if N <= 0 || INCX <= 0 {
+        return Ok(());
+    }
+    let NINCX = N.checked_mul(INCX).ok_or(VectorError::IndexOverflow)?;
+    let mut I = 1;
+    while I <= NINCX {
+        visit(I)?;
+        I = I.checked_add(INCX).ok_or(VectorError::IndexOverflow)?;
+    }
+    Ok(())
+}
+
+// Cell access preserves repeated or overlapping locations in the reference order.
+pub(super) fn transfer_cells<R: VectorReal>(
+    N: i32,
+    ZX: &[ComplexCell<R>],
+    INCX: i32,
+    ZY: &[ComplexCell<R>],
+    INCY: i32,
+    swap: bool,
+) -> Result<(), VectorError> {
+    walk_pairs(N, INCX, INCY, |IX, IY| {
+        let x = complex_at(ZX, IX, R::X)?;
+        let ZTEMP = x.get();
+        let y = complex_at(ZY, IY, R::Y)?;
+        if swap {
+            x.set(y.get());
+        }
+        y.set(ZTEMP);
+        Ok(())
+    })
+}
+
+// All matrix entries share the original scalar, character and array roles.
+// The declaration supplies an explicit type for real Hermitian coefficients
+// and marks writable arrays. Unmarked dimensions and increments are INTEGER.
+macro_rules! matrix_roles {
+    (@resolve $t:ty, input) => { &[$t] };
+    (@resolve $t:ty, scalar) => { $t };
+    (@resolve $t:ty, u8) => { u8 };
+    ($d:tt, $($arg:ident => $ty:tt),*) => {
+        macro_rules! matrix_arg {
+            ($d t:ty, $d a:ident, out) => { &mut [$d t] };
+            ($d t:ty, $d a:ident, $d real:ident) => { $d real };
+            $(($d t:ty, $arg) => { $crate::blas::access::matrix_roles!(@resolve $d t,$ty) };)*
+            ($d t:ty, $d size:ident) => { i32 };
+        }
     };
 }
-pub(super) use matrix_update;
+matrix_roles!($, UPLO=>u8,SIDE=>u8,TRANS=>u8,TRANSA=>u8,TRANSB=>u8,DIAG=>u8,
+                  A=>input,B=>input,AP=>input,X=>input,Y=>input,ALPHA=>scalar,BETA=>scalar);
+pub(super) use {matrix_arg, matrix_roles};
 
-pub(super) type ComplexCell = std::cell::Cell<Complex64>;
+macro_rules! matrix_entries {
+    ($(pub fn $name:ident($($arg:ident $(:$role:ident)?),+) { $source:literal, $element:ty, $kernel:ident $(($mode:literal))? })+) => {
+        $(#[doc=concat!("Reference BLAS, BLAS/SRC/", $source, ".")]
+        #[allow(clippy::too_many_arguments, reason="Preserve the BLAS interface")]
+        pub fn $name($($arg:$crate::blas::access::matrix_arg!($element,$arg $(,$role)?)),+)
+            -> $crate::blas::access::MatrixResult { $kernel($($mode,)? $($arg),+) })+
+    };
+}
+pub(super) use matrix_entries;
+
+// Expand the same argument roles for the shared, precision-generic body.
+macro_rules! matrix_kernel {
+    ($(#[$attr:meta])* fn $kernel:ident<$r:ident:$bound:ident>($($arg:ident $(:$role:ident)?),+) [$element:ty] $body:block) => {
+        $(#[$attr])*
+        fn $kernel<$r:$bound>($($arg:$crate::blas::access::matrix_arg!($element,$arg $(,$role)?)),+)
+            -> $crate::blas::access::MatrixResult $body
+    };
+}
+pub(super) use matrix_kernel;
+
+/// Match the source precision prefix while retaining the padded XERBLA name.
+pub(super) fn illegal_kind<R: Real>(double: &[u8; 6], info: i32) -> MatrixError {
+    let mut routine = *double;
+    if std::mem::size_of::<R>() == std::mem::size_of::<f32>() {
+        routine[0] = if routine[0] == b'D' { b'S' } else { b'C' };
+    }
+    illegal(&routine, info)
+}
+
+/// Argument checks for symmetric and Hermitian rank-k and rank-2k updates.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn rank_k_check<R: Real>(
+    routine: &[u8; 6],
+    UPLO: u8,
+    TRANS: u8,
+    N: i32,
+    K: i32,
+    LDA: i32,
+    LDB: Option<i32>,
+    LDC: i32,
+    other_transposes: &[u8],
+) -> Result<bool, MatrixError> {
+    let NROWA = if LSAME(TRANS, b'N') { N } else { K };
+    let UPPER = LSAME(UPLO, b'U');
+    let INFO = if !UPPER && !LSAME(UPLO, b'L') {
+        1
+    } else if !LSAME(TRANS, b'N') && !other_transposes.iter().any(|&t| LSAME(TRANS, t)) {
+        2
+    } else if N < 0 {
+        3
+    } else if K < 0 {
+        4
+    } else if LDA < 1.max(NROWA) {
+        7
+    } else if LDB.is_some_and(|ld| ld < 1.max(NROWA)) {
+        9
+    } else if LDC < 1.max(N) {
+        if LDB.is_some() { 12 } else { 10 }
+    } else {
+        0
+    };
+    if INFO != 0 {
+        Err(illegal_kind::<R>(routine, INFO))
+    } else {
+        Ok(UPPER)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn structured_check<R: Real>(
+    routine: &[u8; 6],
+    SIDE: u8,
+    UPLO: u8,
+    M: i32,
+    N: i32,
+    LDA: i32,
+    LDB: i32,
+    LDC: i32,
+) -> Result<bool, MatrixError> {
+    let NROWA = if LSAME(SIDE, b'L') { M } else { N };
+    let UPPER = LSAME(UPLO, b'U');
+    let INFO = if !LSAME(SIDE, b'L') && !LSAME(SIDE, b'R') {
+        1
+    } else if !UPPER && !LSAME(UPLO, b'L') {
+        2
+    } else if M < 0 {
+        3
+    } else if N < 0 {
+        4
+    } else if LDA < 1.max(NROWA) {
+        7
+    } else if LDB < 1.max(M) {
+        9
+    } else if LDC < 1.max(M) {
+        12
+    } else {
+        0
+    };
+    if INFO != 0 {
+        Err(illegal_kind::<R>(routine, INFO))
+    } else {
+        Ok(UPPER)
+    }
+}
+
+pub(super) fn empty_update<A: Scalar, B: Scalar>(
+    M: i32,
+    N: i32,
+    K: i32,
+    ALPHA: A,
+    BETA: B,
+) -> bool {
+    M == 0 || N == 0 || ((ALPHA == A::default() || K == 0) && BETA == B::one())
+}
+
+/// ALPHA=0 path shared by full and triangular matrix updates. An untouched
+/// triangle and a zero coefficient must not trigger reads from C.
+pub(super) fn quick_product<A: Scalar, B: Scalar>(
+    M: i32,
+    N: i32,
+    K: i32,
+    ALPHA: A,
+    BETA: B,
+    scale: impl FnOnce() -> MatrixResult,
+) -> Result<bool, MatrixError> {
+    if empty_update(M, N, K, ALPHA, BETA) {
+        return Ok(true);
+    }
+    if ALPHA == A::default() {
+        scale()?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+pub(super) fn scale_matrix<T: Scalar>(
+    M: i32,
+    N: i32,
+    triangle: Option<bool>,
+    BETA: T,
+    C: &mut [T],
+    LDC: i32,
+) -> MatrixResult {
+    let (mut J, mut I);
+    source_do!(J, N, {
+        let (first, last) = match triangle {
+            Some(true) => (1, J),
+            Some(false) => (J, M),
+            None => (1, M),
+        };
+        source_do!(I, first, last, {
+            let value = if BETA == T::default() {
+                T::default()
+            } else {
+                BETA.times(matrix_get(C, I, J, LDC, "C")?)
+            };
+            c_set(C, I, J, LDC, value)?;
+        });
+    });
+    Ok(())
+}
+
+pub(super) fn scale_hermitian<R: Real>(
+    N: i32,
+    upper: bool,
+    BETA: R,
+    C: &mut [Complex<R>],
+    LDC: i32,
+) -> MatrixResult {
+    if BETA == R::ZERO {
+        return scale_matrix(N, N, Some(upper), Complex::default(), C, LDC);
+    }
+    let (mut I, mut J);
+    let diagonal = |C: &mut [Complex<R>], j| {
+        let entry = BETA * DBLE(matrix_get(C, j, j, LDC, "C")?);
+        c_set(C, j, j, LDC, complex_from_real(entry))
+    };
+    source_do!(J, N, {
+        if !upper {
+            diagonal(C, J)?;
+        }
+        let (first, last) = if upper {
+            (1, source_sub(J, 1)?)
+        } else {
+            (source_add(J, 1)?, N)
+        };
+        source_do!(I, first, last, {
+            let entry = real_complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
+            c_set(C, I, J, LDC, entry)?;
+        });
+        if upper {
+            diagonal(C, J)?;
+        }
+    });
+    Ok(())
+}
+
+// Hermitian updates accept C and project the diagonal when scaling.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn rank_triangle<R: Real, A: Scalar>(
+    routine: &[u8; 6],
+    UPLO: u8,
+    TRANS: u8,
+    N: i32,
+    K: i32,
+    ALPHA: A,
+    LDA: i32,
+    LDB: Option<i32>,
+    BETA: R,
+    C: &mut [Complex<R>],
+    LDC: i32,
+) -> Result<Option<bool>, MatrixError> {
+    let upper = rank_k_check::<R>(routine, UPLO, TRANS, N, K, LDA, LDB, LDC, b"C")?;
+    let done = quick_product(N, N, K, ALPHA, BETA, || {
+        scale_hermitian(N, upper, BETA, C, LDC)
+    })?;
+    Ok((!done).then_some(upper))
+}
+
+pub(super) fn complex_constants<R: Real>() -> (Complex<R>, Complex<R>) {
+    (Complex::default(), Complex::from_real(R::ONE))
+}
+
+/// Element arithmetic shared by real and complex triangular and band operations.
+/// The BLAS complex product retains all component terms even for real inputs.
+pub(crate) trait Scalar: Copy + Default + PartialEq {
+    type Kind: Real;
+    const COMPLEX: bool;
+    fn one() -> Self;
+    fn conjugated(self, conjugate: bool) -> Self;
+    fn times(self, rhs: Self) -> Self;
+    fn times_diagonal(self, rhs: Self) -> Self {
+        self.times(rhs)
+    }
+    fn plus(self, rhs: Self) -> Self;
+    fn minus(self, rhs: Self) -> Self;
+    fn over(self, rhs: Self) -> Self;
+}
+
+impl<R: Real> Scalar for R {
+    type Kind = R;
+    const COMPLEX: bool = false;
+    fn one() -> Self {
+        R::ONE
+    }
+    fn conjugated(self, _: bool) -> Self {
+        self
+    }
+    fn times(self, rhs: Self) -> Self {
+        self * rhs
+    }
+    fn plus(self, rhs: Self) -> Self {
+        self + rhs
+    }
+    fn minus(self, rhs: Self) -> Self {
+        self - rhs
+    }
+    fn over(self, rhs: Self) -> Self {
+        self / rhs
+    }
+}
+
+impl<R: Real> Scalar for Complex<R> {
+    type Kind = R;
+    const COMPLEX: bool = true;
+    fn one() -> Self {
+        Complex::from_real(R::ONE)
+    }
+    fn conjugated(self, conjugate: bool) -> Self {
+        if conjugate { DCONJG(self) } else { self }
+    }
+    fn times(self, rhs: Self) -> Self {
+        complex_product(self, rhs)
+    }
+    fn times_diagonal(self, rhs: Self) -> Self {
+        complex_real_product(self, DBLE(rhs))
+    }
+    fn plus(self, rhs: Self) -> Self {
+        complex_sum(self, rhs)
+    }
+    fn minus(self, rhs: Self) -> Self {
+        crate::precision::complex_difference(self, rhs)
+    }
+    fn over(self, rhs: Self) -> Self {
+        crate::precision::complex_quotient(self, rhs)
+    }
+}
+
+/// Scale the reached elements before the late ALPHA return. The BETA=0
+/// assignment never reads Y, even when its old contents are nonfinite.
+pub(super) fn scale_y<T: Scalar>(
+    Y: &mut [T],
+    LENY: i32,
+    KY: i32,
+    INCY: i32,
+    BETA: T,
+) -> MatrixResult {
+    if BETA != T::one() {
+        let mut IY = KY;
+        let mut I;
+        source_do!(I, LENY, {
+            let index = if INCY == 1 { I } else { IY };
+            let value = if BETA == T::default() {
+                T::default()
+            } else {
+                BETA.times(vector_get(Y, index, "Y")?)
+            };
+            vector_set(Y, index, "Y", value)?;
+            if INCY != 1 {
+                IY = source_add(IY, INCY)?;
+            }
+        });
+    }
+    Ok(())
+}
+
+pub(super) type ComplexCell<T = f64> = std::cell::Cell<Complex<T>>;
 #[cfg(test)]
 pub(super) fn cells<const N: usize>(values: [Complex64; N]) -> [ComplexCell; N] {
     values.map(ComplexCell::new)
@@ -439,19 +801,23 @@ pub(super) fn rank2_active<T: Copy + PartialEq + Default>(
 ) -> Result<bool, MatrixError> {
     Ok(x_get(x, ix)? != T::default() || vector_get(y, iy, "Y")? != T::default())
 }
-pub(super) fn project_diagonal(a: &mut [Complex64], j: i32, lda: i32) -> Result<(), MatrixError> {
+pub(super) fn project_diagonal<R: Real>(
+    a: &mut [Complex<R>],
+    j: i32,
+    lda: i32,
+) -> Result<(), MatrixError> {
     let value = DBLE(a_get(a, j, j, lda)?);
     a_set(a, j, j, lda, complex_from_real(value))
 }
-pub(super) fn update_c(
-    c: &mut [Complex64],
+pub(super) fn update_c<R: Real>(
+    c: &mut [Complex<R>],
     i: i32,
     j: i32,
     ldc: i32,
-    product: Complex64,
-    beta: Complex64,
+    product: Complex<R>,
+    beta: Complex<R>,
 ) -> Result<(), MatrixError> {
-    let value = if beta == ZERO {
+    let value = if beta == Complex::default() {
         product
     } else {
         complex_sum(

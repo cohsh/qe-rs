@@ -26,5 +26,6 @@ pub mod sort;
 pub mod upf;
 #[doc(alias = "Wannier90")]
 pub mod w90_matrix;
+pub mod w90_operations;
 pub mod w90_utility;
 pub mod xc;

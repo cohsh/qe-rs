@@ -17,12 +17,13 @@ for real, cmplx, _ in PRECISIONS:
 CONTROLS = [(norm, part) for norm in "m1OiFe" for part in "Ul"]
 
 
-def matrix_calls(matrices, offset=1):
+def matrix_calls(matrices, offset=1, workspace=4):
     calls = []
+    guards = ", ".join(str(-i) for i in range(1, workspace + 1))
     for i, expression in enumerate(matrices):
-        first = offset + 5 * i
-        calls.extend(("    work = [-1, -2, -3, -4]", f"    out({first}) = {expression}",
-                      f"    out({first + 1}:{first + 4}) = work"))
+        first = offset + (workspace + 1) * i
+        calls.extend((f"    work = [{guards}]", f"    out({first}) = {expression}",
+                      f"    out({first + 1}:{first + workspace}) = work"))
     return "\n".join(calls)
 
 
@@ -131,7 +132,8 @@ def corpus(seed, random_cases):
                   data[:3], (abs(v) for v in data[3:7]), data)
 
 
-def check_norms(description, file, seed, routines, cases, driver, extra=(), dependencies=()):
+def check_norms(description, file, seed, routines, cases, driver, extra=(), dependencies=(), helpers=(),
+                install=(), scope="Serial binary32 and binary64, positive increments, initialized storage and finite work guards"):
     args, source, compiler, env = harness.prepare(
         harness.comparison_parser(description, seed=seed, random_cases=192), serial=True)
     files = ("src/lapack/norms.rs", "src/lapack/aux_matrix.rs", "src/lapack.rs",
@@ -139,12 +141,13 @@ def check_norms(description, file, seed, routines, cases, driver, extra=(), depe
              "tools/" + harness.probe_name(file).replace("-", "_") + ".rs", *extra)
     report = harness.metadata(compiler, env, file, files)
     if file != __file__:
-        report["comparison_tools_sha256"].update(harness.source_hashes(("tools/validate_norms.py",)))
+        report["comparison_tools_sha256"].update(harness.source_hashes(("tools/validate_norms.py", *helpers)))
     sources = ["external/lapack/BLAS/SRC/lsame.f",
+               *("external/lapack/INSTALL/" + name + ".f" for name in install),
                *("external/lapack/SRC/" + name + ".f" for name in (*routines, *dependencies))]
     report.update(lapack_commit=harness.LAPACK_COMMIT, routines=routines,
                   acceptance="Exact non-NaN words and NaN classification, including all workspace entries",
-                  scope="Serial binary32 and binary64, positive increments, initialized storage and finite work guards")
+                  scope=scope)
     return harness.vector_batch(args, source, compiler, env, report, validator=file,
                                 sources=sources, driver=driver, cases=list(cases(args.seed, args.random_cases)),
                                 nan_policy="classification",

@@ -15,19 +15,38 @@
 )]
 
 use super::aux_matrix::{Region, matrix};
-use super::norms::{Diagonal, Entry, NormResult, column_norm, dense_norm, triangle};
+use super::norms::{Diagonal, Entry, Layout, NormResult, column_norm, dense_norm, triangle};
 use super::{LapackError, storage};
 use crate::blas::matrix::LSAME;
 use crate::fortran::Complex;
 use crate::precision::Real;
 
-fn diagonal<'a, T>(DIAG: u8) -> NormResult<Diagonal<'a, T>> {
+fn diagonal(DIAG: u8) -> NormResult<Diagonal> {
     if LSAME(DIAG, b'U') {
         Ok(Diagonal::Unit)
     } else if LSAME(DIAG, b'N') {
         Ok(Diagonal::Explicit)
     } else {
         Err(LapackError::InvalidArgument("DIAG"))
+    }
+}
+
+pub(super) enum Stored {
+    Triangular(u8),
+    Symmetric,
+    Hermitian,
+}
+
+impl Stored {
+    fn mode(self, upper: bool, layout: Layout) -> NormResult<Diagonal> {
+        match self {
+            Self::Triangular(DIAG) => diagonal(DIAG),
+            Self::Symmetric | Self::Hermitian => Ok(Diagonal::Mirrored {
+                upper,
+                hermitian: matches!(self, Self::Hermitian),
+                layout,
+            }),
+        }
     }
 }
 
@@ -59,29 +78,58 @@ fn lantp<R: Real, T: Entry<R>>(
     AP: &[T],
     WORK: &mut [R],
 ) -> NormResult<R> {
-    if N == 0 {
-        return Ok(R::ZERO);
-    }
+    packed(NORM, UPLO, N, AP, WORK, Stored::Triangular(DIAG))
+}
+
+pub(super) fn packed_size(N: i32) -> NormResult<usize> {
     if N < 0 {
         return Err(LapackError::InvalidArgument("N"));
     }
-    let side = triangle(UPLO)?;
     // The original advances a one-based packed cursor after each column.
     // Its extent must fit even when the diagonal entries are skipped.
     let required = i64::from(N) * (i64::from(N) + 1) / 2;
     if required >= i64::from(i32::MAX) {
         return Err(LapackError::IntegerOverflow);
     }
-    storage("ap", AP.len(), required as usize)?;
+    Ok(required as usize)
+}
+
+pub(super) fn packed<R: Real, T: Entry<R>>(
+    NORM: u8,
+    UPLO: u8,
+    N: i32,
+    AP: &[T],
+    WORK: &mut [R],
+    kind: Stored,
+) -> NormResult<R> {
+    if N == 0 {
+        return Ok(R::ZERO);
+    }
+    let required = packed_size(N)?;
+    let side = triangle(UPLO)?;
+    storage("ap", AP.len(), required)?;
     let n = N as usize;
-    let mut K = 0;
-    column_norm(NORM, n, n, WORK, diagonal(DIAG)?, |J, strict| {
-        let full = side.rows(J, n, n, false);
-        let rows = side.rows(J, n, n, strict);
-        let first = K + (rows.start - full.start);
-        K += full.len();
-        (rows.start, &AP[first..first + rows.len()])
-    })
+    let upper = matches!(side, Region::Upper);
+    column_norm(
+        NORM,
+        n,
+        n,
+        WORK,
+        kind.mode(upper, Layout::Packed)?,
+        |J, strict| {
+            // The Frobenius reduction revisits the diagonal after the strict
+            // triangle. Compute the start of either packed column directly.
+            let K = if upper {
+                J * (J + 1) / 2
+            } else {
+                J * n - J * J.saturating_sub(1) / 2
+            };
+            let full = side.rows(J, n, n, false);
+            let rows = side.rows(J, n, n, strict);
+            let first = K + (rows.start - full.start);
+            (rows.start, &AP[first..first + rows.len()])
+        },
+    )
 }
 
 fn langb<R: Real, T: Entry<R>>(
@@ -106,12 +154,34 @@ fn lantb<T: Entry<R>, R: Real>(
     LDAB: i32,
     WORK: &mut [R],
 ) -> NormResult<R> {
+    stored_band(NORM, UPLO, N, K, AB, LDAB, WORK, Stored::Triangular(DIAG))
+}
+
+pub(super) fn stored_band<R: Real, T: Entry<R>>(
+    NORM: u8,
+    UPLO: u8,
+    N: i32,
+    K: i32,
+    AB: &[T],
+    LDAB: i32,
+    WORK: &mut [R],
+    kind: Stored,
+) -> NormResult<R> {
     if N == 0 {
         return Ok(R::ZERO);
     }
     let upper = matches!(triangle(UPLO)?, Region::Upper);
     let (KL, KU) = if upper { (0, K) } else { (K, 0) };
-    band(NORM, N, KL, KU, AB, LDAB, WORK, diagonal(DIAG)?)
+    band(
+        NORM,
+        N,
+        KL,
+        KU,
+        AB,
+        LDAB,
+        WORK,
+        kind.mode(upper, Layout::Band(K, LDAB))?,
+    )
 }
 
 fn band<R: Real, T: Entry<R>>(
@@ -122,7 +192,7 @@ fn band<R: Real, T: Entry<R>>(
     AB: &[T],
     LDAB: i32,
     WORK: &mut [R],
-    mode: Diagonal<'_, T>,
+    mode: Diagonal,
 ) -> NormResult<R> {
     if N == 0 {
         return Ok(R::ZERO);
@@ -158,12 +228,13 @@ fn band<R: Real, T: Entry<R>>(
 // and optional leading dimensions in the original declaration order.
 macro_rules! storage_entries {
     ($(pub fn $name:ident([$($c:ident),+],[$($d:ident),+],[$($band:ident),*],$a:ident,[$($ld:ident)?],$w:ident)
-        { $kernel:ident, $t:ty, $r:ty })+) => {
+        { $kernel:ident, $t:ty, $r:ty $(, $kind:expr)? })+) => {
         $(pub fn $name($($c:u8,)+ $($d:i32,)+ $($band:i32,)* $a:&[$t], $($ld:i32,)? $w:&mut [$r]) -> NormResult<$r> {
-            $kernel($($c,)+ $($d,)+ $($band,)* $a, $($ld,)? $w)
+            $kernel($($c,)+ $($d,)+ $($band,)* $a, $($ld,)? $w $(, $kind)?)
         })+
     };
 }
+pub(super) use storage_entries;
 storage_entries! {
     pub fn SLANGB([NORM],[N],[KL,KU],AB,[LDAB],WORK) {langb, f32, f32}
     pub fn DLANGB([NORM],[N],[KL,KU],AB,[LDAB],WORK) {langb, f64, f64}

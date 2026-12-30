@@ -317,12 +317,12 @@ EPW occupations and density of states (2026-12-29):
   matches licenses/QE-GPL-2.0.txt in this distribution.
 
 PHonon exchange-correlation response (2026-12-29):
-  PHonon/PH/d2mxc.f90 -> src/ph.rs
+  PHonon/PH/d2mxc.f90 -> src/ph/mod.rs
   Copyright (C) 2001 PWSCF group
   The fixed QE commit and GPL terms above apply.
 
 PHonon electron-phonon utilities (2026-12-30):
-  PHonon/PH/elphon.f90 -> src/ph.rs (serial dos_ef)
+  PHonon/PH/elphon.f90 -> src/ph/mod.rs (serial dos_ef)
   Copyright (C) 2001-2018 Quantum ESPRESSO group
   The local sum shares the EPW implementation in src/epw/utilities.rs.
   The fixed QE commit and GPL terms above apply.
@@ -374,3 +374,36 @@ Reference BLAS and LAPACK (2026-12-30):
   University of Colorado Denver. All rights reserved.
   See licenses/lapack-LICENSE for terms and disclaimers. Individual
   source objects and procedure names appear in reference/port-map.json.
+
+Plane-wave Hamiltonian and serial Fourier transforms (2026-12-30):
+  PW/src/h_psi.f90 and PW/src/vloc_psi_acc.f90 -> src/pw/hamiltonian.rs
+  Copyright (C) 2002-2025 Quantum ESPRESSO Foundation
+  Modules/fft_wave.f90 and FFTXlib/src/fft_fwinv.f90 -> src/pw/fft_wave.rs
+  FFTXlib/src/fft_scalar.FFTW.f90 -> src/pw/fft_scalar_FFTW.rs
+  Copyright (C) Quantum ESPRESSO group
+  FFTXlib/src/fft_helper_subroutines.f90 -> src/pw/fft_helper_subroutines.rs
+  Copyright (C) Quantum ESPRESSO Foundation
+  The Rust port supplies its own radix-two transform. The original C FFT
+  provider is used only in the separately compiled reference checkout.
+  No FFTW implementation is redistributed here.
+
+Additional PHonon, EPW and Wannier90 translations (2026-12-30):
+  PHonon/PH/{check_if_partial_dyn,generate_dynamical_matrix_c,matdyn,
+  do_q2r,rigid}.f90 -> src/ph/{dynamics,ifconstants,rigid}.rs
+  Copyright (C) 2001-2024 Quantum ESPRESSO group. The matdyn projected
+  density of states credits thermo_pw/src/generalized_phdos.f90.
+  EPW/src/{wannier2bloch,wigner,utilities/{bzgrid,kfold,utilities}}.f90
+  -> src/epw/. The EPW notices above apply. Additional original notices
+  include (C) 2007-2009 Jesse Noffsinger, Brad Malone, Feliciano Giustino
+  and (C) 2010-2019 Samuel Ponce', Roxana Margine, Carla Verdi,
+  Feliciano Giustino. See the corresponding modules for attribution.
+  external/wannier90/src/utility.F90 -> src/w90_operations.rs
+  The pinned Wannier90 revision and notices above apply.
+
+Additional BLAS and LAPACK translations (2026-12-30):
+  External LAPACK commit 12d825396fcef1e0a1b27be9f119f9e554621e55.
+  BLAS/SRC -> src/blas/ for single precision, band products and solves.
+  SRC -> src/lapack/{complex_division,other_norms,orthogonal}.rs for
+  complex division, matrix norms, rotations, reflectors and small
+  eigensystems. The LAPACK notices and licenses/lapack-LICENSE apply.
+  See reference/port-map.json for the individual source files.

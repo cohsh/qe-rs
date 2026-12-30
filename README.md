@@ -8,23 +8,23 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**261 / 9,988 source files (2.61%)** have Rust mappings covering 625 routines.
+**407 / 9,988 source files (4.07%)** have Rust mappings covering 812 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `█···················` | 16 / 325 | 4.92% | 7 | 2 | 7 |
-| `PHonon` | `▌···················` | 7 / 260 | 2.69% | 7 | 0 | 0 |
+| `PW` | `█▏··················` | 18 / 325 | 5.54% | 7 | 2 | 9 |
+| `PHonon` | `▉···················` | 12 / 260 | 4.62% | 7 | 0 | 5 |
 | `PP` | `····················` | 0 / 150 | 0.00% | 0 | 0 | 0 |
-| `EPW` | `▏···················` | 1 / 142 | 0.70% | 0 | 1 | 0 |
-| `external/wannier90` | `▏···················` | 1 / 129 | 0.78% | 1 | 0 | 0 |
+| `EPW` | `▊···················` | 5 / 142 | 3.52% | 0 | 1 | 4 |
+| `external/wannier90` | `▏···················` | 1 / 129 | 0.78% | 0 | 1 | 0 |
 | `CPV` | `····················` | 0 / 122 | 0.00% | 0 | 0 | 0 |
 | `NEB` | `····················` | 0 / 38 | 0.00% | 0 | 0 | 0 |
-| `Modules` | `█▎··················` | 13 / 205 | 6.34% | 9 | 1 | 3 |
-| `FFTXlib` | `█▊··················` | 4 / 47 | 8.51% | 0 | 0 | 4 |
+| `Modules` | `█▍··················` | 14 / 205 | 6.83% | 9 | 1 | 4 |
+| `FFTXlib` | `███·················` | 7 / 47 | 14.89% | 0 | 0 | 7 |
 | `UtilXlib` | `▉···················` | 4 / 86 | 4.65% | 0 | 4 | 0 |
 | `upflib` | `███████▎············` | 22 / 61 | 36.07% | 9 | 11 | 2 |
 | `XClib` | `███████████▋········` | 18 / 31 | 58.06% | 8 | 6 | 4 |
-| `external/lapack` | `▌···················` | 175 / 6,249 | 2.80% | 165 | 0 | 10 |
+| `external/lapack` | `█···················` | 306 / 6,249 | 4.90% | 165 | 0 | 141 |
 | `Other sources` | `····················` | 0 / 2,143 | 0.00% | 0 | 0 | 0 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
@@ -40,7 +40,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 206 have numerical comparisons for the mapped scope, 25 have partial checks and 30 have implementation records only.
+Of the mapped files, 205 have numerical comparisons for the mapped scope, 26 have partial checks and 176 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -48,19 +48,27 @@ A mapping means that at least part of a source file has a Rust counterpart. The 
 
 Each bar spans zero to 100%. A narrow sliver indicates a nonzero share below the chart resolution. The bars measure coverage of the [source map](reference/port-map.json). A mapped file can contain untranslated branches. Numerical checks cover particular routines, inputs and configurations. The table distinguishes a mapped entry point from a usable workflow. See [all source groups](TARGETS.md), including the pinned dependencies.
 
+## PW local Hamiltonian
+
+The [serial plane-wave operator](src/pw/hamiltonian.rs) takes a reduced k-point list, lattice, cutoffs and an unpadded FFT grid. It constructs the G vectors, selects the plane waves at each k point and applies the kinetic and local potential terms to complex bands. The potential is supplied in Ry on a real-space grid. [Wave transforms](src/pw/fft_wave.rs) use a native Rust radix-two FFT along each axis.
+
+The current path assumes a single spin component and zero nonlocal projectors. It does not compute the potential self-consistently. See the [component checks](VERIFY.md#pw-local-hamiltonian) for the supported grids and observables.
+
 ## PW band weights
 
 Given band energies, k-point weights and an electron count, the serial [PW solver](src/pw/efermig.rs) finds the Fermi energy. The [weight routines](src/pw/gweights.rs) use either the solution or a mixture with a previous energy. The [occupation plan](PORTING.md#follow-a-change-through-the-serial-occupations) follows the shared dependencies into PW, PHonon and EPW. The [integer path](src/pw/iweights.rs) fills the selected spin columns and finds the highest occupied energy. The [mesh generator](src/pw/geometry.rs) reduces k points by supplied symmetries and time reversal and normalizes the weights. The self-consistent PW calculation and distributed k-point reductions remain open.
 
 ## Numerical libraries
 
-[BLAS](src/blas.rs) covers single, double and mixed precision vectors, plane rotations and selected real and complex matrix operations. [LAPACK](src/lapack.rs) includes matrix setup, scaling, precision conversion, row swaps and norms for dense, band and packed storage. The [comparison guide](VERIFY.md#serial-geometry-bands-and-matrix-kernels) specifies which outputs each probe checks.
+[BLAS](src/blas.rs) covers single, double and mixed precision vectors, plane rotations and selected real and complex matrix operations. [LAPACK](src/lapack.rs) includes matrix setup, scaling, precision conversion, row swaps and norms for dense, band and packed storage, plane rotations, elementary reflectors and small eigenproblems. The [comparison guide](VERIFY.md#serial-geometry-bands-and-matrix-kernels) specifies which outputs each probe checks.
 
 ## EPW and Wannier90
 
 The port includes [EPW](https://gitlab.com/QEF/q-e/-/tree/qe-7.6/EPW) and the [pinned Wannier90 source](https://github.com/wannier-developers/wannier90/tree/1d6b187374a2d50b509e5e79e2cab01a79ff7ce1) in its scope. The [EPW build](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/CMakeLists.txt) links the Wannier90 library. Track that interface separately from the standalone Wannier90 executables and the `pw2wannier90.x` converter in QE's PP directory.
 
-[EPW utilities](src/epw/utilities.rs) implement the Fermi occupation and the serial density of states at a supplied Fermi energy. EPW also provides linear gap mixing and Padé continuation. [PHonon](src/ph.rs) shares the serial density-of-states sum. Its [geometry routines](src/ph/geometry.rs) rotate modes and transform dynamical matrices. The occupation is used in [EPW self-energies](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/src/selfen.f90). [Wannier90 coordinate routines](src/w90_utility.rs) compute the determinant, reciprocal lattice, cell volume and both metric tensors. They also convert Cartesian and fractional vectors and translate centres into the home unit cell. The [matrix utilities](src/w90_matrix.rs) compute adjugates, diagonals and traces. The self-energy calculation, Wannier localisation and program interfaces remain open.
+[EPW utilities](src/epw/utilities.rs) implement the Fermi occupation and the serial density of states at a supplied Fermi energy. EPW also provides linear gap mixing and Padé continuation. [PHonon](src/ph/mod.rs) shares the serial density-of-states sum. Its [geometry routines](src/ph/geometry.rs) rotate modes and transform dynamical matrices. The occupation is used in [EPW self-energies](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/src/selfen.f90). [Wannier90 coordinate routines](src/w90_utility.rs) compute the determinant, reciprocal lattice, cell volume and both metric tensors. They also convert Cartesian and fractional vectors and translate centres into the home unit cell. The [matrix utilities](src/w90_matrix.rs) compute adjugates, diagonals and traces. [Wannier90 operations](src/w90_operations.rs) include weighted matrix products, rotations and occupations.
+
+[EPW interpolation](src/epw/interpolation.rs) covers fine-grid indexing, degeneracy weights and selected Wannier-to-Bloch transformations without long-range corrections. [PHonon](src/ph/dynamics.rs) includes atom selection, nonanalytic corrections, projected phonon DOS and [acoustic sum rules](src/ph/ifconstants.rs). The self-energy calculation, Wannier localisation and program interfaces remain open.
 
 ## Build and test
 
@@ -75,7 +83,7 @@ The crate has no external Cargo dependencies. The `oracle-probe` feature enables
 
 ## Port2Rust development dependency
 
-Use Python 3.10 or later in a dedicated tool environment for progress reporting and numerical verification. Read-only `--find` and `--pending` queries can run without it. Follow the [offline setup](https://github.com/cohsh/port2rust/blob/34b3e3bb0a07be10b4d8e8cbd72469d2fadf1df7/docs/dependency.md) using [Port2Rust 0.3.0](https://github.com/cohsh/port2rust/tree/34b3e3bb0a07be10b4d8e8cbd72469d2fadf1df7) and the archive SHA-256 in [the pin](tools/port2rust_pin.py). Activate the prepared environment before running the Python tools. A missing or mismatched archive stops the affected check. Ordinary Cargo builds and program execution do not need this dependency.
+Use Python 3.10 or later in a dedicated tool environment for progress reporting and numerical verification. Read-only `--find` and `--pending` queries can run without it. Follow the [offline setup](https://github.com/cohsh/port2rust/blob/872c0fa5aadca89312a3ad4b9850ac6e3baf02dc/docs/dependency.md) using [Port2Rust 0.3.1](https://github.com/cohsh/port2rust/tree/872c0fa5aadca89312a3ad4b9850ac6e3baf02dc) and the archive SHA-256 in [the pin](tools/port2rust_pin.py). Activate the prepared environment before running the Python tools. A missing or mismatched archive stops the affected check. Ordinary Cargo builds and program execution do not need this dependency.
 
 Use the [shared porting guide](https://github.com/cohsh/port2rust/blob/main/skills/port2rust/SKILL.md) with the project guides below. Follow the [feedback and release procedure](https://github.com/cohsh/port2rust/blob/main/docs/feedback.md) for reusable improvements. Check for updates at release checkpoints. Keep active runs on their verified pins.
 

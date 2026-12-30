@@ -68,7 +68,7 @@ pub fn utility_zdotu(a: &[Complex64], b: &[Complex64]) -> Result<Complex64, Vect
     ZDOTU(n, a, 1, b, 1)
 }
 
-type Matrix = FArray<Complex64, 2>;
+pub(crate) type Matrix = FArray<Complex64, 2>;
 
 fn element(a: &Matrix, i: i32, j: i32) -> Result<Complex64, ArrayError> {
     a.get(a.rebase([i, j])?).copied()
@@ -122,7 +122,7 @@ pub fn utility_commutator_diag(
     Ok(result)
 }
 
-fn dimension(size: usize) -> Result<i32, ArrayError> {
+pub(crate) fn dimension(size: usize) -> Result<i32, ArrayError> {
     i32::try_from(size).map_err(|_| ArrayError::SizeOverflow)
 }
 

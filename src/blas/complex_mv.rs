@@ -1,3 +1,4 @@
+// CGEMV, SGBMV, DGBMV, CGBMV and ZGBMV added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS 3.7.0 BLAS/SRC/zgemv.f at QE7.6 LAPACK gitlink
 // 12d825396fcef1e0a1b27be9f119f9e554621e55. Original9376B SHA256
 // 18a6f823cb8afa14a59a9083cfda8c526ae61bd16e5358e00b71c1064226a4ae.
@@ -13,195 +14,224 @@
     reason = "Preserve original argument/declaration and branch/index update order"
 )]
 
-use super::access::a_get as matrix_get;
 use super::access::*;
 
-/// Original Y := ALPHA*op(A)*X + BETA*Y, all N/T/C and stride branches.
-/// Zero strides are original XERBLA errors. M0/N0 return before starts/scaling;
-/// ALPHA0 with BETA!=ONE still computes both starts before scaling and return.
-pub fn ZGEMV(
+// Original Y := ALPHA*op(A)*X + BETA*Y, all N/T/C and stride branches.
+// Zero strides are original XERBLA errors. M0/N0 return before starts/scaling;
+// ALPHA0 with BETA!=ONE still computes both starts before scaling and return.
+super::access::matrix_kernel! {
+fn zgemv_kernel<R:Real>(TRANS, M, N, ALPHA, A, LDA, X, INCX, BETA, Y:out, INCY) [Complex<R>] {
+    general_mv(TRANS, M, N, None, ALPHA, A, LDA, X, INCX, BETA, Y, INCY)
+}
+}
+
+super::access::matrix_kernel! {
+fn gbmv<T:Scalar>(TRANS, M, N, KL, KU, ALPHA, A, LDA, X, INCX, BETA, Y:out, INCY) [T] {
+    general_mv(
+        TRANS,
+        M,
+        N,
+        Some((KL, KU)),
+        ALPHA,
+        A,
+        LDA,
+        X,
+        INCX,
+        BETA,
+        Y,
+        INCY,
+    )
+}
+}
+
+// The band storage form shifts the row index by KU+1-J and advances
+// the initial vector cursor after column KU, including the last step.
+fn general_mv<T: Scalar>(
     TRANS: u8,
     M: i32,
     N: i32,
-    ALPHA: Complex64,
-    A: &[Complex64],
+    band: Option<(i32, i32)>,
+    ALPHA: T,
+    A: &[T],
     LDA: i32,
-    X: &[Complex64],
+    X: &[T],
     INCX: i32,
-    BETA: Complex64,
-    Y: &mut [Complex64],
+    BETA: T,
+    Y: &mut [T],
     INCY: i32,
-) -> Result<(), MatrixError> {
-    const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
-    const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
-    let mut TEMP;
-    let mut I;
-    let mut INFO;
-    let mut IX;
-    let mut IY;
-    let mut J;
-    let mut JX;
-    let mut JY;
-    let KX;
-    let KY;
-    let LENX;
-    let LENY;
-    let NOCONJ;
-
-    INFO = 0;
-    if !LSAME(TRANS, b'N') && !LSAME(TRANS, b'T') && !LSAME(TRANS, b'C') {
-        INFO = 1;
+) -> MatrixResult {
+    let normal = LSAME(TRANS, b'N');
+    let NOCONJ = LSAME(TRANS, b'T');
+    let extra = if band.is_some() { 2 } else { 0 };
+    let INFO = if !normal && !NOCONJ && !LSAME(TRANS, b'C') {
+        1
     } else if M < 0 {
-        INFO = 2;
+        2
     } else if N < 0 {
-        INFO = 3;
-    } else if LDA < 1.max(M) {
-        INFO = 6;
-    } else if INCX == 0 {
-        INFO = 8;
-    } else if INCY == 0 {
-        INFO = 11;
-    }
+        3
+    } else {
+        match band {
+            Some((KL, _)) if KL < 0 => 4,
+            Some((_, KU)) if KU < 0 => 5,
+            Some((KL, KU)) if LDA < source_add(source_add(KL, KU)?, 1)? => 8,
+            None if LDA < 1.max(M) => 6,
+            _ if INCX == 0 => 8 + extra,
+            _ if INCY == 0 => 11 + extra,
+            _ => 0,
+        }
+    };
     if INFO != 0 {
-        return Err(illegal(b"ZGEMV ", INFO));
+        let name = if band.is_none() {
+            b"ZGEMV "
+        } else if T::COMPLEX {
+            b"ZGBMV "
+        } else {
+            b"DGBMV "
+        };
+        return Err(illegal_kind::<T::Kind>(name, INFO));
     }
-    if M == 0 || N == 0 || (ALPHA == ZERO && BETA == ONE) {
+    if M == 0 || N == 0 || (ALPHA == T::default() && BETA == T::one()) {
         return Ok(());
     }
-    NOCONJ = LSAME(TRANS, b'T');
-    if LSAME(TRANS, b'N') {
-        LENX = N;
-        LENY = M;
-    } else {
-        LENX = M;
-        LENY = N;
-    }
-    KX = vector_start(LENX, INCX)?;
-    KY = vector_start(LENY, INCY)?;
-
-    if BETA != ONE {
-        if INCY == 1 {
-            if BETA == ZERO {
-                source_do!(I, LENY, {
-                    vector_set(Y, I, "Y", ZERO)?;
-                });
-            } else {
-                source_do!(I, LENY, {
-                    let value = complex_product(BETA, vector_get(Y, I, "Y")?);
-                    vector_set(Y, I, "Y", value)?;
-                });
-            }
-        } else {
-            IY = KY;
-            if BETA == ZERO {
-                source_do!(I, LENY, {
-                    vector_set(Y, IY, "Y", ZERO)?;
-                    IY = IY.checked_add(INCY).ok_or(MatrixError::IntegerOverflow)?;
-                });
-            } else {
-                source_do!(I, LENY, {
-                    let value = complex_product(BETA, vector_get(Y, IY, "Y")?);
-                    vector_set(Y, IY, "Y", value)?;
-                    IY = IY.checked_add(INCY).ok_or(MatrixError::IntegerOverflow)?;
-                });
-            }
-        }
-    }
-    if ALPHA == ZERO {
+    let (LENX, LENY) = if normal { (N, M) } else { (M, N) };
+    let mut KX = vector_start(LENX, INCX)?;
+    let mut KY = vector_start(LENY, INCY)?;
+    scale_y(Y, LENY, KY, INCY, BETA)?;
+    if ALPHA == T::default() {
         return Ok(());
     }
-    if LSAME(TRANS, b'N') {
-        JX = KX;
-        if INCY == 1 {
-            source_do!(J, N, {
-                TEMP = complex_product(ALPHA, vector_get(X, JX, "X")?);
-                source_do!(I, M, {
-                    let value = complex_sum(
-                        vector_get(Y, I, "Y")?,
-                        complex_product(TEMP, matrix_get(A, I, J, LDA)?),
-                    );
-                    vector_set(Y, I, "Y", value)?;
-                });
-                JX = JX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-            });
-        } else {
-            source_do!(J, N, {
-                TEMP = complex_product(ALPHA, vector_get(X, JX, "X")?);
-                IY = KY;
-                source_do!(I, M, {
-                    let value = complex_sum(
-                        vector_get(Y, IY, "Y")?,
-                        complex_product(TEMP, matrix_get(A, I, J, LDA)?),
-                    );
-                    vector_set(Y, IY, "Y", value)?;
-                    IY = IY.checked_add(INCY).ok_or(MatrixError::IntegerOverflow)?;
-                });
-                JX = JX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-            });
-        }
+    let KUP1 = if let Some((_, KU)) = band {
+        source_add(KU, 1)?
     } else {
-        JY = KY;
-        if INCX == 1 {
-            source_do!(J, N, {
-                TEMP = ZERO;
-                if NOCONJ {
-                    source_do!(I, M, {
-                        TEMP = complex_sum(
-                            TEMP,
-                            complex_product(matrix_get(A, I, J, LDA)?, vector_get(X, I, "X")?),
-                        );
-                    });
-                } else {
-                    source_do!(I, M, {
-                        TEMP = complex_sum(
-                            TEMP,
-                            complex_product(
-                                DCONJG(matrix_get(A, I, J, LDA)?),
-                                vector_get(X, I, "X")?,
-                            ),
-                        );
-                    });
-                }
-                let value = complex_sum(vector_get(Y, JY, "Y")?, complex_product(ALPHA, TEMP));
-                vector_set(Y, JY, "Y", value)?;
-                JY = JY.checked_add(INCY).ok_or(MatrixError::IntegerOverflow)?;
-            });
+        0
+    };
+    let mut JX = KX;
+    let mut JY = KY;
+    let mut J;
+    source_do!(J, N, {
+        let mut TEMP = if normal {
+            ALPHA.times(x_get(X, JX)?)
         } else {
-            source_do!(J, N, {
-                TEMP = ZERO;
-                IX = KX;
-                if NOCONJ {
-                    source_do!(I, M, {
-                        TEMP = complex_sum(
-                            TEMP,
-                            complex_product(matrix_get(A, I, J, LDA)?, vector_get(X, IX, "X")?),
-                        );
-                        IX = IX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                    });
-                } else {
-                    source_do!(I, M, {
-                        TEMP = complex_sum(
-                            TEMP,
-                            complex_product(
-                                DCONJG(matrix_get(A, I, J, LDA)?),
-                                vector_get(X, IX, "X")?,
-                            ),
-                        );
-                        IX = IX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                    });
+            T::default()
+        };
+        let mut IX = KX;
+        let mut IY = KY;
+        let (K, first, last) = if let Some((KL, KU)) = band {
+            (
+                source_sub(KUP1, J)?,
+                1.max(source_sub(J, KU)?),
+                M.min(source_add(J, KL)?),
+            )
+        } else {
+            (0, 1, M)
+        };
+        let mut I;
+        source_do!(I, first, last, {
+            let coefficient = || a_get(A, source_add(K, I)?, J, LDA);
+            if normal {
+                let index = if INCY == 1 { I } else { IY };
+                let value = vector_get(Y, index, "Y")?.plus(TEMP.times(coefficient()?));
+                vector_set(Y, index, "Y", value)?;
+                if INCY != 1 {
+                    IY = source_add(IY, INCY)?;
                 }
-                let value = complex_sum(vector_get(Y, JY, "Y")?, complex_product(ALPHA, TEMP));
-                vector_set(Y, JY, "Y", value)?;
-                JY = JY.checked_add(INCY).ok_or(MatrixError::IntegerOverflow)?;
-            });
+            } else {
+                let index = if INCX == 1 { I } else { IX };
+                TEMP = TEMP.plus(coefficient()?.conjugated(!NOCONJ).times(x_get(X, index)?));
+                if INCX != 1 {
+                    IX = source_add(IX, INCX)?;
+                }
+            }
+        });
+        let slide = band.is_some_and(|(_, KU)| J > KU);
+        if normal {
+            JX = source_add(JX, INCX)?;
+            if slide && INCY != 1 {
+                KY = source_add(KY, INCY)?;
+            }
+        } else {
+            let value = vector_get(Y, JY, "Y")?.plus(ALPHA.times(TEMP));
+            vector_set(Y, JY, "Y", value)?;
+            JY = source_add(JY, INCY)?;
+            if slide && INCX != 1 {
+                KX = source_add(KX, INCX)?;
+            }
         }
-    }
+    });
     Ok(())
+}
+
+super::access::matrix_entries! {
+    pub fn SGBMV(TRANS, M, N, KL, KU, ALPHA, A, LDA, X, INCX, BETA, Y:out, INCY) { "sgbmv.f", f32, gbmv }
+    pub fn DGBMV(TRANS, M, N, KL, KU, ALPHA, A, LDA, X, INCX, BETA, Y:out, INCY) { "dgbmv.f", f64, gbmv }
+    pub fn CGBMV(TRANS, M, N, KL, KU, ALPHA, A, LDA, X, INCX, BETA, Y:out, INCY) { "cgbmv.f", Complex32, gbmv }
+    pub fn ZGBMV(TRANS, M, N, KL, KU, ALPHA, A, LDA, X, INCX, BETA, Y:out, INCY) { "zgbmv.f", Complex64, gbmv }
+    pub fn ZGEMV(TRANS, M, N, ALPHA, A, LDA, X, INCX, BETA, Y:out, INCY) { "zgemv.f", Complex64, zgemv_kernel }
+    pub fn CGEMV(TRANS, M, N, ALPHA, A, LDA, X, INCX, BETA, Y:out, INCY) { "cgemv.f", Complex32, zgemv_kernel }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{bit_pair as bits, *};
+
+    #[test]
+    fn band_window_skips_padding_and_checks_argument_priority() {
+        let mut y = [1.0, 99.0, 2.0];
+        let a = [f32::NAN, 2.0, 9.0, 3.0, 4.0, 9.0, 5.0, f32::NAN, 9.0];
+        SGBMV(
+            b'N',
+            2,
+            3,
+            0,
+            1,
+            1.0,
+            &a,
+            3,
+            &[6.0, 7.0, 8.0],
+            -1,
+            0.0,
+            &mut y,
+            -2,
+        )
+        .unwrap();
+        assert_eq!(y, [58.0, 99.0, 37.0]);
+        assert_eq!(
+            DGBMV(
+                b'N',
+                0,
+                0,
+                -1,
+                i32::MAX,
+                1.0,
+                &[],
+                1,
+                &[],
+                0,
+                1.0,
+                &mut [],
+                0
+            ),
+            Err(illegal(b"DGBMV ", 4))
+        );
+        assert_eq!(
+            CGBMV(
+                b'N',
+                0,
+                0,
+                0,
+                i32::MAX,
+                Complex32::default(),
+                &[],
+                1,
+                &[],
+                1,
+                Complex32::default(),
+                &mut [],
+                1
+            ),
+            Err(MatrixError::IntegerOverflow)
+        );
+    }
 
     #[test]
     fn original_argument_errors_precede_empty_matrix_return() {

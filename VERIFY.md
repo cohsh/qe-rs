@@ -100,6 +100,21 @@ Each result has 19 binary64 values. Compare the electron count and its first two
 
 Widths below the spacing of representable energies exercise warning and fallback behavior. Compare the warning kind, spin and order separately for each call. The numerical check excludes formatted warning text and MPI termination. Rust tests separately exercise a bracket failure, iteration boundaries and invalid array accesses. The original solver declares `sq_num_electrons_minus_nelec` but uses its derivative functions directly. Its Rust unit test does not establish an independent comparison of that internal function. The solver file retains partial numerical status.
 
+## PW local Hamiltonian
+
+Run the [plane-wave comparison](tools/validate_pw_action.py) with a GNU Fortran driver capable of compiling C translation units. The reference uses the pinned QE internal FFT provider. The Rust binary uses no native FFT library.
+
+```sh
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
+  --case pw_geometry --case pw_action --batch-build --rust-tests --jobs 2 --workers-per-case 2
+```
+
+The 75 inputs combine five unpadded grids with dimensions of four or eight, five k-point selections and three full reciprocal shells. An identity rotation with time reversal exercises both fixed points and pairs. The complex k-point path also runs at the origin. The comparison uses one to three bands per block, extra leading rows and zero, constant or spatially varying real potentials in Ry.
+
+The reference builds the original `ggen`, `gk_sort`, `n_plane_waves`, `g2_kin`, FFTXlib drivers, `fft_wave`, `vloc_psi_acc.f90` and `h_psi.f90`. The complete `kpoint_grid` and `init_igk` procedures are extracted from the pinned files. The caller supplies module data, disables timing and stops if an excluded operator is called. The serial configuration uses one complex band per FFT, no task groups, no real-space projectors, no nonlocal projectors and no external-field or orbital-dependent corrections.
+
+Require exact bits for the k-point weight, reciprocal basis, one-based maps, kinetic diagonal and Hamiltonian padding. Compare every real and imaginary component of the inverse transform, the round trip, the projected local term and the final Hamiltonian action. The fixed bound is 256 binary64 epsilons times one plus the absolute reference component. The independent FFT implementation may factor a line differently. Validate all stages at all four build pairs. Neither self-consistent energies nor the special Gamma-only packing follow from these checks.
+
 ## Serial geometry, bands and matrix kernels
 
 The following selection exercises the related kernels in a single Cargo build per profile. Use the full suite for changes in shared arithmetic or storage.
@@ -116,11 +131,18 @@ Each driver compares the two Rust profiles with both Fortran optimization levels
 | Driver | Observations and acceptance |
 | --- | --- |
 | [rotations](tools/validate_rotations.py) | The two vectors, scalars, modified rotation parameters and result occupy 42 words. Check untouched positions bitwise. Complex rotation generators allow 64 epsilons of their own precision. Other arithmetic requires exact words or matching NaN classification. The report splits accepted bit differences into NaN encodings, zero signs and finite rounding. |
-| [complex_vector](tools/validate_complex_vector.py) | Run eleven complex Level 1 operations on the same pair of finite, padded vectors and require all 203 output words to agree, including signed zeros. |
-| [real_matrix](tools/validate_real_matrix.py) | Compare 21 real BLAS routines with unit and nonunit diagonals, full, band and packed matrices, products and solves. All 182 words must match bitwise. |
-| [structured_blas](tools/validate_structured_blas.py) | Check the complete destination of eleven complex BLAS operations, including inactive triangles, leading padding and packed tails. Exercise both sides and triangles, conjugation and signed strides with finite inputs. |
+| [complex_vector](tools/validate_complex_vector.py) | Run 22 complex Level 1 operations on the same pair of finite, padded vectors and require all 406 output words to agree, including signed zeros. |
+| [real_matrix](tools/validate_real_matrix.py) | Compare 44 real BLAS routines with unit and nonunit diagonals, full, band and packed matrices, products and solves. All 376 words must match bitwise. |
+| [structured_blas](tools/validate_structured_blas.py) | Check the complete destination of 52 complex BLAS operations, including inactive triangles, leading padding and packed tails. Exercise both sides and triangles, conjugation and signed strides with finite inputs. |
 | [aux_matrix](tools/validate_aux_matrix.py) | Compare the status, all destination storage including padding and single precision machine results bitwise. |
 | [norms](tools/validate_norms.py) and [storage_norms](tools/validate_storage_norms.py) | Check the reduction results, scaled sums and initialized workspaces. All non-NaN words must match exactly. NaN classification must agree. Include dense, band, packed, triangular, symmetric, Hermitian and tridiagonal inputs. |
+| [other_norms](tools/validate_other_norms.py) | Check 20 Hessenberg, packed and band norms and their workspaces. Require matching NaN classification and exact non-NaN words. |
+| [division](tools/validate_division.py) | Check scaled complex division, both scalar helpers and the sign change of the first argument in each precision. |
+| [orthogonal](tools/validate_orthogonal.py) | Check rotations, reflectors, two-by-two eigensystems and mixed products, including stride gaps and inactive entries. |
+| [ph_dynamics](tools/validate_ph_dynamics.py) | Check partial mode selection, charge products, nonanalytic terms and atom-projected DOS on two-atom inputs. Compare the defined grid point written by `trasl`. |
+| [ph_asr](tools/validate_ph_asr.py) | Compare updated force constants, effective charges, retained long-range data and the ordered active nearest images for the five acoustic sum rules. |
+| [epw_interpolation](tools/validate_epw_interpolation.py) | Exercise k and q indexing, multiplicities and complex transforms on two-band, six-mode inputs. Preserve inactive stores outside the assigned interval. |
+| [w90_operations](tools/validate_w90_operations.py) | Compare rectangular and square matrix products, rotations in both directions and scalar and vector occupations. |
 | [pw_geometry](tools/validate_pw_geometry.py) | Compare k-point order, normalized weights, coordinate changes, atom conflicts and diagnostic order. Match non-NaN words exactly and require matching NaN classes. Fatal cases run in separate processes. The electric-field path is outside the comparison. |
 | [iweights](tools/validate_iweights.py) | Compare both integer branches of the original weight drivers with the complete serial occupation routines. Check all 32 words bitwise. For two spin channels, save each selected column immediately after its call. Unselected columns of an original `INTENT(OUT)` array are undefined. |
 | [ph_geometry](tools/validate_ph_geometry.py) | Check linearity, site classes and storage permutations exactly. The other fields use 128 binary64 epsilons for phase factors and complex products. A declaration supplies the unused `cell_base.bg` import of the isolated mode routine. |
@@ -145,6 +167,8 @@ python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
 The suite keeps two reference limitations visible. In `rgen`, check the original Fortran comparison between optimisation levels before attributing a bit difference to Rust. A compiler may dispatch matrix multiplication to its runtime at one level and inline it at another. The report includes digests of the complete output records and a separate diagnostic build. Neither changes the acceptance criterion.
 
 For the legacy reader, the distributed `C.UPF` and `Rh.pbe-rrkjus_lb.UPF` lack part of the projector record. An original read error leaves a cutoff undefined. The strict Rust reader can reject the undefined element before producing a dump. The missing dump fails the comparison. Inspect the defined and undefined subsets independently. The optional recovery routine is a separate API.
+
+The [section check](tools/validate_upf_sections.py) uses a complete synthetic norm-conserving input shared with the Rust regression tests. It calls the two tag scanners and six original section readers without the file-wide EOF scan. It requires all 23 array records, 43 real values and no skipped or undefined entries. It cannot qualify the full legacy reader.
 
 ## Verify two revisions in one allocation
 

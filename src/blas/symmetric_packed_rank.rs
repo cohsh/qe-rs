@@ -1,22 +1,14 @@
+// SSPR, SSPR2 added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS3.7.0 BLAS/SRC/{dspr,dspr2}.f at QE7.6
 // external/lapack 12d825396fcef1e0a1b27be9f119f9e554621e55.
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Unregistered complete DSPR/DSPR2 source candidates.
+//! Single and double precision packed symmetric rank-one and rank-two updates.
 //!
-//! Read-only X/Y may overlap each other; mutable packed AP is disjoint.
-//! Original declarations retain their spelling. Private reached-storage/start/
-//! source-assignment/DO helpers are Rust safety adaptations, not upstream names.
-//! INFO and N0/ALPHA0 quicks precede starts and every packed expression.
-//! Zero columns skip AP entirely; the real sources contain no conjugation,
-//! diagonal projection or invented full packed-size calculation.
-//!
-//! Preserve each current AP read/store, left-associated scalar expression,
-//! checked default-INTEGER start, packed KK bound/progression and postincrement.
-//! Reached errors keep the preceding stores. Original unit-path unassigned
-//! locals use Option rather than an invented numeric value.
-//! Native type/build/QA, FP flags/traps/ABI and numerical equivalence are pending.
+//! The dense and packed entries share vector traversal and arithmetic.
+//! A zero column skips all its packed elements. The checked packed offsets
+//! retain the source order, including post-loop increments.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -24,35 +16,32 @@
     reason = "Retain original arguments, locals, branch and statement order"
 )]
 
+#[cfg(test)]
 use super::access::MatrixError;
+use super::access::Real;
 #[cfg(test)]
 use super::access::XERBLA;
 use super::symmetric_rank::symmetric_update;
 
-/// AP := ALPHA*X*X**T+AP in original upper/lower packed-column order.
-pub fn DSPR(
-    UPLO: u8,
-    N: i32,
-    ALPHA: f64,
-    X: &[f64],
-    INCX: i32,
-    AP: &mut [f64],
-) -> Result<(), MatrixError> {
+// AP := ALPHA*X*X**T+AP in original upper/lower packed-column order.
+super::access::matrix_kernel! {
+fn dspr_kernel<R:Real>(UPLO, N, ALPHA, X, INCX, AP:out) [R] {
     symmetric_update(UPLO, N, ALPHA, X, INCX, None, AP, None)
 }
+}
 
-/// AP := ALPHA*X*Y**T+ALPHA*Y*X**T+AP, preserving each left-associated store.
-pub fn DSPR2(
-    UPLO: u8,
-    N: i32,
-    ALPHA: f64,
-    X: &[f64],
-    INCX: i32,
-    Y: &[f64],
-    INCY: i32,
-    AP: &mut [f64],
-) -> Result<(), MatrixError> {
+// AP := ALPHA*X*Y**T+ALPHA*Y*X**T+AP, preserving each left-associated store.
+super::access::matrix_kernel! {
+fn dspr2_kernel<R:Real>(UPLO, N, ALPHA, X, INCX, Y, INCY, AP:out) [R] {
     symmetric_update(UPLO, N, ALPHA, X, INCX, Some((Y, INCY)), AP, None)
+}
+}
+
+super::access::matrix_entries! {
+    pub fn DSPR(UPLO, N, ALPHA, X, INCX, AP:out) { "dspr.f", f64, dspr_kernel }
+    pub fn SSPR(UPLO, N, ALPHA, X, INCX, AP:out) { "sspr.f", f32, dspr_kernel }
+    pub fn DSPR2(UPLO, N, ALPHA, X, INCX, Y, INCY, AP:out) { "dspr2.f", f64, dspr2_kernel }
+    pub fn SSPR2(UPLO, N, ALPHA, X, INCX, Y, INCY, AP:out) { "sspr2.f", f32, dspr2_kernel }
 }
 
 #[cfg(test)]

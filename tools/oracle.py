@@ -53,6 +53,15 @@ PROBES = {
     "structured_blas": ("structured-blas-probe",),
     "complex_vector": ("complex-level1-probe",),
     "real_matrix": ("real-matrix-probe",),
+    "pw_action": ("pw-action-probe",),
+    "other_norms": ("other-norms-probe",),
+    "division": ("division-probe",),
+    "w90_operations": ("w90-operations-probe",),
+    "ph_dynamics": ("ph-dynamics-probe",),
+    "epw_interpolation": ("epw-interpolation-probe",),
+    "orthogonal": ("orthogonal-probe",),
+    "upf_sections": ("upf-sections-probe",),
+    "ph_asr": ("ph-asr-probe",),
     "upf": ("upf-probe", "upf-v1-probe"),
     "smearing": ("smearing-probe",),
     "fermi": ("fermi-probe",),
@@ -235,7 +244,8 @@ def compile_program(compiler, work, files, env, options, executable):
     run([compiler, *options, *files, "-o", executable], cwd=work, env=env)
 
 
-def compile_oracles(compiler, temp, files, env, flags=FORTRAN_FLAGS, *, prefix="", build=compile_program):
+def compile_oracles(compiler, temp, files, env, flags=FORTRAN_FLAGS, *, prefix="", build=compile_program,
+                    optimizations=("-O0", "-O3")):
     """Isolate compiler module files, including for a second diagnostic build."""
     sources = [p for p in temp.iterdir() if p.is_file()]
 
@@ -250,7 +260,7 @@ def compile_oracles(compiler, temp, files, env, flags=FORTRAN_FLAGS, *, prefix="
         build(compiler, work, files, env, options, executable)
         return optimization, (executable, options)
 
-    return dict(map_cases(compile_one, ("-O0", "-O3"), env))
+    return dict(map_cases(compile_one, optimizations, env))
 
 
 def cargo_binaries(repo, profile, names, env):
@@ -318,14 +328,21 @@ def parse_hex_records(output, cases, *, width):
 # Each probe and the evidence checker must agree on complete output records.
 VECTOR_WIDTHS = {
     "aux_matrix": 210,
-    "complex_vector": 203,
+    "complex_vector": 406,
     "iweights": 32,
     "norms": 78,
-    "real_matrix": 182,
+    "division": 16,
+    "epw_interpolation": 955,
+    "orthogonal": 676,
+    "other_norms": 180,
+    "ph_asr": 379,
+    "ph_dynamics": 449,
+    "real_matrix": 376,
     "recips": 9,
     "storage_norms": 80,
-    "structured_blas": 244,
+    "structured_blas": 944,
     "w90_matrix": 35,
+    "w90_operations": 127,
     "w90_utility": 9 + 2 + 3 * 9,
 }
 
@@ -339,6 +356,7 @@ def compare_words(cases, expected, actual, nan_policy):
     nan_classification_mismatches = 0
     failures = 0
     examples = []
+    by_output = Counter()
     nan_examples = []
     classes = Counter()
     for (name, _, inputs), wanted, got in zip(cases, expected, actual, strict=True):
@@ -362,16 +380,18 @@ def compare_words(cases, expected, actual, nan_policy):
             if both_nan and nan_policy == "classification":
                 continue
             failures += 1
+            by_output[index] += 1
             if len(examples) < 8:
                 examples.append({
                     "case": name,
                     **({"output_vector": index // 3 + 1, "output_component": index % 3 + 1}
-                       if index < 9 else {"output_index": index}),
+                       if len(wanted) in (9, 38) and index < 9 else {"output_index": index}),
                     "inputs": [f"{x:016x}" for x in inputs],
                     "fortran": f"{left:016x}",
                     "rust": f"{right:016x}",
                 })
     return {
+        **({"failures_by_output": dict(by_output)} if failures else {}),
         "output_values": sum(classes.values()),
         "exact_bit_matches": exact,
         "differing_nan_bits": nan_differences,
@@ -395,7 +415,8 @@ def compare_profile(report, profile, compiled, cases, expected, actual, compare,
 
 
 def compare_batches(args, source, compiler, env, report, *, name, sources, driver,
-                    cases, inputs, parse_output, compare, flags=FORTRAN_FLAGS, language="fortran"):
+                    cases, inputs, parse_output, compare, flags=FORTRAN_FLAGS, language="fortran",
+                    build=compile_program, diagnose_vectorization=False):
     """Build and run drivers that consume the same batch in each process."""
     with tempfile.TemporaryDirectory(prefix=f"qe-rs-{name}-") as temporary:
         temp = Path(temporary)
@@ -407,11 +428,26 @@ def compare_batches(args, source, compiler, env, report, *, name, sources, drive
             driver_file, units = "driver.f90", [*files, "driver.f90"]
         with (temp / driver_file).open("x", encoding="utf-8") as handle:
             handle.write(driver)
-        compiled = compile_oracles(compiler, temp, units, env, flags)
-        expected = {}
-        for opt, (executable, _) in compiled.items():
-            output = run([executable], temp, inputs, env).stdout
-            expected[opt] = parse_output(output, cases)
+        compiled = compile_oracles(compiler, temp, units, env, flags, build=build)
+
+        def reference(item):
+            opt, (executable, _) = item
+            # Keep the two reference processes in distinct working directories.
+            output = run([executable], executable.parent, inputs, env).stdout
+            return opt, parse_output(output, cases)
+
+        expected = dict(map_cases(reference, compiled.items(), env))
+        if diagnose_vectorization:
+            # Extra runs explain a difference. Neither supersedes the required
+            # optimization pairs or changes the comparisons used for acceptance.
+            detail = compile_oracles(compiler, temp, units, env, (*flags, "-fno-tree-vectorize"),
+                                     prefix="scalar-", build=build, optimizations=("-O3",))
+            _, scalar = reference(("-O3", detail["-O3"]))
+            report["reference_vectorization"] = {
+                "flags": detail["-O3"][1],
+                "O0_vs_O3": compare(cases, expected["-O0"], expected["-O3"]),
+                "O0_vs_scalar_O3": compare(cases, expected["-O0"], scalar),
+            }
         for profile in args.profiles:
             executable = build_rust(PROJECT, profile, name, env)
             actual = parse_output(run([executable], PROJECT, inputs, env).stdout, cases)
@@ -419,7 +455,7 @@ def compare_batches(args, source, compiler, env, report, *, name, sources, drive
 
 
 def vector_batch(args, source, compiler, env, report, *, validator, sources, driver,
-                 cases, nan_policy="bitwise", flags=FORTRAN_FLAGS):
+                 cases, nan_policy="bitwise", flags=FORTRAN_FLAGS, diagnose_vectorization=False):
     """Compare all binary64 output words for every input record."""
     name = probe_name(validator)
     width = VECTOR_WIDTHS[driver_id(validator)]
@@ -430,7 +466,8 @@ def vector_batch(args, source, compiler, env, report, *, validator, sources, dri
     compare_batches(args, source, compiler, env, report, name=name, sources=sources,
                     driver=driver, flags=flags, cases=cases, inputs=inputs,
                     parse_output=partial(parse_hex_records, width=width),
-                    compare=partial(compare_words, nan_policy=nan_policy))
+                    compare=partial(compare_words, nan_policy=nan_policy),
+                    diagnose_vectorization=diagnose_vectorization)
     return finish(args, report, failures="failures", values="output_values")
 
 

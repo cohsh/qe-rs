@@ -1,4 +1,4 @@
-// Direct port of LAPACK3.7.0 SRC/{dladiv,zladiv}.f, pinned at
+// Direct port of LAPACK3.7.0 SRC/{s,d,c,z}ladiv.f, pinned at
 // 12d825396fcef1e0a1b27be9f119f9e554621e55 (QE7.6).
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
@@ -8,7 +8,7 @@
 //! Keep scaling/order/grouping, original argument/local/parameter names,
 //! DLADIV1's A write, and DLADIV2's separate ratio/product-underflow branches.
 //! The routines add no zero/NaN rejection or intrinsic complex-division shortcut.
-//! Native numerical qualification is separate from this source translation.
+//! Both precisions use the same sequence of scalar operations. Single precision added 2026-12-30.
 #![allow(non_snake_case)]
 #![allow(
     clippy::needless_late_init,
@@ -17,34 +17,15 @@
     reason = "Preserve the original declarations and reached assignments"
 )]
 
-use super::lu::DLAMCH;
-use crate::fortran::Complex64;
-
-fn ABS(A: f64) -> f64 {
-    A.abs()
-}
-
-// For finite arguments this is the original real MAX. The source/compiler
-// specifies no NaN result for MAX; nonfinite profile evidence remains separate.
-fn MAX(A: f64, B: f64) -> f64 {
-    A.max(B)
-}
-
-use crate::precision::DBLE;
-
-fn DIMAG(X: Complex64) -> f64 {
-    X.im
-}
-
-fn DCMPLX(X: f64, Y: f64) -> Complex64 {
-    Complex64 { re: X, im: Y }
-}
+use super::lu::machine;
+use crate::fortran::{Complex, Complex32, Complex64};
+use crate::precision::Real;
 
 /// Compute (A+iB)/(C+iD) using the original scaled real operations.
-pub fn DLADIV(A: f64, B: f64, C: f64, D: f64, P: &mut f64, Q: &mut f64) {
-    const BS: f64 = 2.0;
-    const HALF: f64 = 0.5;
-    const TWO: f64 = 2.0;
+fn ladiv<F: Real>(A: F, B: F, C: F, D: F, P: &mut F, Q: &mut F) {
+    let BS = F::from_f64(2.0);
+    let HALF = F::from_f64(0.5);
+    let TWO = F::from_f64(2.0);
     let mut AA;
     let mut BB;
     let mut CC;
@@ -61,13 +42,13 @@ pub fn DLADIV(A: f64, B: f64, C: f64, D: f64, P: &mut f64, Q: &mut f64) {
     BB = B;
     CC = C;
     DD = D;
-    AB = MAX(ABS(A), ABS(B));
-    CD = MAX(ABS(C), ABS(D));
-    S = 1.0;
+    AB = A.abs().max(B.abs());
+    CD = C.abs().max(D.abs());
+    S = F::ONE;
 
-    OV = DLAMCH(b'O');
-    UN = DLAMCH(b'S');
-    EPS = DLAMCH(b'E');
+    OV = machine::<F>(b'O');
+    UN = machine::<F>(b'S');
+    EPS = machine::<F>(b'E');
     BE = BS / (EPS * EPS);
 
     if AB >= HALF * OV {
@@ -90,10 +71,10 @@ pub fn DLADIV(A: f64, B: f64, C: f64, D: f64, P: &mut f64, Q: &mut f64) {
         DD = DD * BE;
         S = S * BE;
     }
-    if ABS(D) <= ABS(C) {
-        DLADIV1(&mut AA, BB, CC, DD, P, Q);
+    if D.abs() <= C.abs() {
+        ladiv1(&mut AA, BB, CC, DD, P, Q);
     } else {
-        DLADIV1(&mut BB, AA, DD, CC, P, Q);
+        ladiv1(&mut BB, AA, DD, CC, P, Q);
         *Q = -*Q;
     }
     *P = *P * S;
@@ -101,21 +82,21 @@ pub fn DLADIV(A: f64, B: f64, C: f64, D: f64, P: &mut f64, Q: &mut f64) {
 }
 
 /// Preserve the original helper's observable sign change of its A argument.
-pub fn DLADIV1(A: &mut f64, B: f64, C: f64, D: f64, P: &mut f64, Q: &mut f64) {
-    const ONE: f64 = 1.0;
+fn ladiv1<F: Real>(A: &mut F, B: F, C: F, D: F, P: &mut F, Q: &mut F) {
+    let ONE = F::from_f64(1.0);
     let R;
     let T;
 
     R = D / C;
     T = ONE / (C + D * R);
-    *P = DLADIV2(*A, B, C, D, R, T);
+    *P = ladiv2(*A, B, C, D, R, T);
     *A = -*A;
-    *Q = DLADIV2(B, *A, C, D, R, T);
+    *Q = ladiv2(B, *A, C, D, R, T);
 }
 
 /// Keep separate B*R==0 and R==0 fallback expressions and their grouping.
-pub fn DLADIV2(A: f64, B: f64, C: f64, D: f64, R: f64, T: f64) -> f64 {
-    const ZERO: f64 = 0.0;
+fn ladiv2<F: Real>(A: F, B: F, C: F, D: F, R: F, T: F) -> F {
+    let ZERO = F::from_f64(0.0);
     let BR;
     let DLADIV2;
 
@@ -132,15 +113,21 @@ pub fn DLADIV2(A: f64, B: f64, C: f64, D: f64, R: f64, T: f64) -> f64 {
     DLADIV2
 }
 
-/// Original complex wrapper around the real-arithmetic DLADIV algorithm.
-pub fn ZLADIV(X: Complex64, Y: Complex64) -> Complex64 {
-    // Additional initialized output storage, overwritten before either read.
-    let mut ZI = 0.0;
-    let mut ZR = 0.0;
+pub(crate) fn complex_ladiv<R: Real>(X: Complex<R>, Y: Complex<R>) -> Complex<R> {
+    let (mut ZR, mut ZI) = (R::ZERO, R::ZERO);
+    ladiv(X.re, X.im, Y.re, Y.im, &mut ZR, &mut ZI);
+    Complex { re: ZR, im: ZI }
+}
 
-    DLADIV(DBLE(X), DIMAG(X), DBLE(Y), DIMAG(Y), &mut ZR, &mut ZI);
-    let ZLADIV = DCMPLX(ZR, ZI);
-    ZLADIV
+crate::precision::precision_entries! {
+    pub fn SLADIV(A:f32,B:f32,C:f32,D:f32,P:&mut f32,Q:&mut f32) -> () { ladiv }
+    pub fn DLADIV(A:f64,B:f64,C:f64,D:f64,P:&mut f64,Q:&mut f64) -> () { ladiv }
+    pub fn SLADIV1(A:&mut f32,B:f32,C:f32,D:f32,P:&mut f32,Q:&mut f32) -> () { ladiv1 }
+    pub fn DLADIV1(A:&mut f64,B:f64,C:f64,D:f64,P:&mut f64,Q:&mut f64) -> () { ladiv1 }
+    pub fn SLADIV2(A:f32,B:f32,C:f32,D:f32,R:f32,T:f32) -> f32 { ladiv2 }
+    pub fn DLADIV2(A:f64,B:f64,C:f64,D:f64,R:f64,T:f64) -> f64 { ladiv2 }
+    pub fn CLADIV(X:Complex32,Y:Complex32) -> Complex32 { complex_ladiv }
+    pub fn ZLADIV(X:Complex64,Y:Complex64) -> Complex64 { complex_ladiv }
 }
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+// CTRMV added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS3.7.0 BLAS/SRC/ztrmv.f at QE7.6
 // external/lapack 12d825396fcef1e0a1b27be9f119f9e554621e55.
 // Copyright University of Tennessee, University of California Berkeley,
@@ -28,53 +29,28 @@ pub(super) enum Triangle {
 
 // Each ordering uses the same cursor rules for real and complex operands.
 // Complex multiplication always evaluates all four products.
-pub(super) trait Action<T> {
+pub(super) trait Action {
     const SOLVE: bool;
-    const EARLY_PACKED_INDEX: bool = false;
-
-    fn coefficient(value: T, _conjugate: bool) -> T {
-        value
+    fn diagonal<T: Scalar>(x: T, a: T) -> T {
+        if Self::SOLVE { x.over(a) } else { x.times(a) }
     }
-    fn diagonal(x: T, a: T) -> T;
-    fn update(acc: T, left: T, right: T) -> T;
+    fn update<T: Scalar>(acc: T, left: T, right: T) -> T {
+        let product = left.times(right);
+        if Self::SOLVE {
+            acc.minus(product)
+        } else {
+            acc.plus(product)
+        }
+    }
 }
-
 pub(super) struct Multiply;
 pub(super) struct Solve;
 
-impl Action<f64> for Multiply {
+impl Action for Multiply {
     const SOLVE: bool = false;
-    fn diagonal(x: f64, a: f64) -> f64 {
-        x * a
-    }
-    fn update(acc: f64, left: f64, right: f64) -> f64 {
-        acc + left * right
-    }
 }
-
-impl Action<Complex64> for Multiply {
-    const SOLVE: bool = false;
-    // ZTPMV assigns K before the NOCONJ branch and its diagonal access.
-    const EARLY_PACKED_INDEX: bool = true;
-    fn coefficient(value: Complex64, conjugate: bool) -> Complex64 {
-        if conjugate { DCONJG(value) } else { value }
-    }
-    fn diagonal(x: Complex64, a: Complex64) -> Complex64 {
-        complex_product(x, a)
-    }
-    fn update(acc: Complex64, left: Complex64, right: Complex64) -> Complex64 {
-        complex_sum(acc, complex_product(left, right))
-    }
-}
-
-impl Action<f64> for Solve {
+impl Action for Solve {
     const SOLVE: bool = true;
-    fn diagonal(x: f64, a: f64) -> f64 {
-        x / a
-    }
-    fn update(acc: f64, left: f64, right: f64) -> f64 {
-        acc - left * right
-    }
 }
 
 impl Triangle {
@@ -100,7 +76,7 @@ impl Triangle {
         })
     }
 
-    pub(super) fn apply<T: Copy + Default + PartialEq, O: Action<T>>(
+    pub(super) fn apply<T: Scalar, O: Action>(
         self,
         name: &[u8],
         _action: O,
@@ -249,7 +225,7 @@ impl Walk {
         })
     }
 
-    fn column<T: Copy, O: Action<T>>(
+    fn column<T: Scalar, O: Action>(
         &self,
         A: &[T],
         X: &mut [T],
@@ -281,11 +257,13 @@ impl Walk {
                     packed_get(A, index)?
                 }
             };
-            Ok(O::coefficient(value, self.conjugate))
+            Ok(value.conjugated(self.conjugate))
         };
         let mut K = KK;
         let start_after_diag = packed_unit && !self.inward;
-        if start_after_diag && O::EARLY_PACKED_INDEX {
+        // CTPMV and ZTPMV assign K before the NOCONJ branch and diagonal access.
+        let early_index = T::COMPLEX && !O::SOLVE;
+        if start_after_diag && early_index {
             K = source_add(KK, self.step)?;
         }
         if !self.inward && self.nounit {
@@ -300,7 +278,7 @@ impl Walk {
         if !self.transpose {
             TEMP = x_get(X, JX)?;
         }
-        if start_after_diag && !O::EARLY_PACKED_INDEX {
+        if start_after_diag && !early_index {
             K = source_add(KK, self.step)?;
         }
 
@@ -318,7 +296,7 @@ impl Walk {
                     Triangle::Band(_, LDA) => a_get(A, source_add(L, I)?, J, LDA)?,
                     Triangle::Packed => packed_get(A, if packed_unit { K } else { I })?,
                 };
-                Ok(O::coefficient(value, self.conjugate))
+                Ok(value.conjugated(self.conjugate))
             };
             if self.transpose {
                 TEMP = O::update(TEMP, coefficient()?, x_get(X, index)?);
@@ -371,6 +349,9 @@ pub(super) use triangular_entry;
 triangular_entry! {
     /// Original triangular in-place multiply, all N/T/C and unit/stride paths.
     pub fn ZTRMV(UPLO, TRANS, DIAG, N, A: &[Complex64], (LDA), X, INCX) { Multiply, b"ZTRMV " }
+}
+triangular_entry! {
+    pub fn CTRMV(UPLO, TRANS, DIAG, N, A: &[Complex32], (LDA), X, INCX) { Multiply, b"CTRMV " }
 }
 
 #[cfg(test)]

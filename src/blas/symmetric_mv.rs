@@ -1,26 +1,16 @@
+// SSYMV added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS 3.7.0 BLAS/SRC/dsymv.f at QE7.6 LAPACK
 // 12d825396fcef1e0a1b27be9f119f9e554621e55. Original 9397 B, SHA256
 // c8775181bd3e9b0df8f8feb2c0bd05975ee332d229ac1dc0a7088545e8317666.
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Complete unregistered source candidate for the original DSYMV body.
+//! Shared dense, packed and band products for symmetric and Hermitian matrices.
 //!
-//! A/X are readonly and may overlap; mutable Y is disjoint and coefficients
-//! are copied. Original INFO/global quicks precede KX/KY starts; starts precede
-//! BETA scaling and the late ALPHA=ZERO return. All upper/lower unit/general
-//! stride statements retain their operand grouping and reached access order.
-//! Upper's final three-term sum remains distinct from lower's separate
-//! diagonal store and final Y reload. There is no zero-X shortcut.
-//!
-//! Original DSYMV, ten arguments, eleven locals and real ONE/ZERO keep their
-//! declaration spelling. Matrix/vector/start/error/source_do helpers are
-//! Rust additions. Explicit source INTEGER32 arithmetic and post-final steps
-//! are checked at their source point; completed Y stores survive errors.
-//! No eager extent check, snapshot, unsafe, FFI, model or oracle call is used.
-//! Original aliases outside the ordinary safe API, native type/Clippy/tests,
-//! FP flags/traps, numerical profiles and ABI/configuration support remain
-//! pending. This candidate is unregistered and grants no full-QE credit.
+//! Both vector starts precede BETA scaling and the late ALPHA=0 return.
+//! Lower storage writes Y(J) before the off-diagonal updates. Upper storage
+//! performs a single three-term sum afterward. Only the complex forms conjugate
+//! mirrored entries and use the real part of a diagonal coefficient.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -32,17 +22,17 @@
 #[cfg(test)]
 use super::access::XERBLA;
 use super::access::{
-    LSAME, MatrixError, MatrixResult, RankStrides, a_get, advance, illegal, packed_get, source_add,
-    source_do, source_sub, vector_get, vector_set, x_get,
+    LSAME, MatrixError, MatrixResult, RankStrides, Scalar, a_get, advance, illegal_kind,
+    packed_get, source_add, source_do, source_sub, vector_get, vector_set, x_get,
 };
 
 // Only the band form has K, and only packed storage omits LDA.
 macro_rules! symmetric_product {
-    ($(#[$attr:meta])* pub fn $name:ident($side:ident,$n:ident,[$($k:ident)?],$alpha:ident,$a:ident,
+    ($(#[$attr:meta])* pub fn $name:ident($side:ident,$n:ident,[$($k:ident)?],$alpha:ident:$kind:ty,$a:ident,
         [$($ld:ident)?],$x:ident,$ix:ident,$beta:ident,$y:ident,$iy:ident) { $layout:expr }) => {
         $(#[$attr])*
-        pub fn $name($side:u8,$n:i32,$($k:i32,)?$alpha:f64,$a:&[f64],$($ld:i32,)?
-            $x:&[f64],$ix:i32,$beta:f64,$y:&mut [f64],$iy:i32) -> Result<(),MatrixError> {
+        pub fn $name($side:u8,$n:i32,$($k:i32,)?$alpha:$kind,$a:&[$kind],$($ld:i32,)?
+            $x:&[$kind],$ix:i32,$beta:$kind,$y:&mut [$kind],$iy:i32) -> Result<(),MatrixError> {
             symmetric_mv($layout,$side,$n,$alpha,$a,$x,$ix,$beta,$y,$iy)
         }
     };
@@ -52,7 +42,11 @@ pub(super) use symmetric_product;
 symmetric_product! {
 /// Original Y := ALPHA*A*X+BETA*Y, reading only UPLO's real symmetric A.
 /// Invalid arguments return the existing structured XERBLA event.
-pub fn DSYMV(UPLO, N, [], ALPHA, A, [LDA], X, INCX, BETA, Y, INCY) { Symmetric::Dense(LDA) }
+pub fn DSYMV(UPLO, N, [], ALPHA:f64, A, [LDA], X, INCX, BETA, Y, INCY) { Symmetric::Dense(LDA) }
+}
+
+symmetric_product! {
+pub fn SSYMV(UPLO, N, [], ALPHA:f32, A, [LDA], X, INCX, BETA, Y, INCY) { Symmetric::Dense(LDA) }
 }
 
 /// Storage changes row addressing and the positions of error arguments.
@@ -64,20 +58,23 @@ pub(super) enum Symmetric {
     Packed,
 }
 
-pub(super) fn symmetric_mv(
+pub(super) fn symmetric_mv<R: Scalar>(
     layout: Symmetric,
     UPLO: u8,
     N: i32,
-    ALPHA: f64,
-    A: &[f64],
-    X: &[f64],
+    ALPHA: R,
+    A: &[R],
+    X: &[R],
     INCX: i32,
-    BETA: f64,
-    Y: &mut [f64],
+    BETA: R,
+    Y: &mut [R],
     INCY: i32,
 ) -> MatrixResult {
     let upper = LSAME(UPLO, b'U');
     let (routine, x_arg) = match layout {
+        Symmetric::Dense(_) if R::COMPLEX => (b"ZHEMV ", 7),
+        Symmetric::Packed if R::COMPLEX => (b"ZHPMV ", 6),
+        Symmetric::Band(..) if R::COMPLEX => (b"ZHBMV ", 8),
         Symmetric::Dense(_) => (b"DSYMV ", 7),
         Symmetric::Packed => (b"DSPMV ", 6),
         Symmetric::Band(..) => (b"DSBMV ", 8),
@@ -97,30 +94,15 @@ pub(super) fn symmetric_mv(
         }
     };
     if INFO != 0 {
-        return Err(illegal(routine, INFO));
+        return Err(illegal_kind::<R::Kind>(routine, INFO));
     }
-    if N == 0 || (ALPHA == 0.0 && BETA == 1.0) {
+    if N == 0 || (ALPHA == R::default() && BETA == R::one()) {
         return Ok(());
     }
     let strides = RankStrides::new(N, INCX, Some(INCY))?;
     let (mut KX, mut KY) = (strides.kx, strides.ky);
-    if BETA != 1.0 {
-        let mut IY = KY.unwrap_or(1);
-        let mut I;
-        source_do!(I, N, {
-            let index = if INCY == 1 { I } else { IY };
-            let value = if BETA == 0.0 {
-                0.0
-            } else {
-                BETA * vector_get(Y, index, "Y")?
-            };
-            vector_set(Y, index, "Y", value)?;
-            if INCY != 1 {
-                IY = source_add(IY, INCY)?;
-            }
-        });
-    }
-    if ALPHA == 0.0 {
+    super::access::scale_y(Y, N, KY.unwrap_or(1), INCY, BETA)?;
+    if ALPHA == R::default() {
         return Ok(());
     }
     let (mut JX, mut JY) = (KX, KY);
@@ -128,8 +110,8 @@ pub(super) fn symmetric_mv(
     let mut J;
     source_do!(J, N, {
         let jy = JY.unwrap_or(J);
-        let TEMP1 = ALPHA * x_get(X, JX.unwrap_or(J))?;
-        let mut TEMP2 = 0.0;
+        let TEMP1 = ALPHA.times(x_get(X, JX.unwrap_or(J))?);
+        let mut TEMP2 = R::default();
         let diagonal = || match layout {
             Symmetric::Dense(LDA) => a_get(A, J, J, LDA),
             Symmetric::Band(K, LDA) => a_get(A, if upper { source_add(K, 1)? } else { 1 }, J, LDA),
@@ -145,7 +127,7 @@ pub(super) fn symmetric_mv(
         // Lower storage updates Y(J) before the loop and reads it again
         // afterward. The upper path delays the entire three-term sum.
         if !upper {
-            let value = vector_get(Y, jy, "Y")? + TEMP1 * diagonal()?;
+            let value = vector_get(Y, jy, "Y")?.plus(TEMP1.times_diagonal(diagonal()?));
             vector_set(Y, jy, "Y", value)?;
         }
         let (mut IX, mut IY) = if upper { (KX, KY) } else { (JX, JY) };
@@ -182,8 +164,8 @@ pub(super) fn symmetric_mv(
                 }
                 Symmetric::Packed => packed_get(A, K.unwrap_or(I))?,
             };
-            vector_set(Y, iy, "Y", old + TEMP1 * entry)?;
-            TEMP2 += entry * x_get(X, IX.unwrap_or(I))?;
+            vector_set(Y, iy, "Y", old.plus(TEMP1.times(entry)))?;
+            TEMP2 = TEMP2.plus(entry.conjugated(true).times(x_get(X, IX.unwrap_or(I))?));
             if K.is_some() {
                 K = advance(K, 1)?;
             }
@@ -193,9 +175,9 @@ pub(super) fn symmetric_mv(
         });
         let mut value = vector_get(Y, jy, "Y")?;
         if upper {
-            value += TEMP1 * diagonal()?;
+            value = value.plus(TEMP1.times_diagonal(diagonal()?));
         }
-        vector_set(Y, jy, "Y", value + ALPHA * TEMP2)?;
+        vector_set(Y, jy, "Y", value.plus(ALPHA.times(TEMP2)))?;
         strides.step(&mut JX, &mut JY)?;
         match layout {
             Symmetric::Packed => {

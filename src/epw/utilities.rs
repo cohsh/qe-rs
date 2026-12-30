@@ -3,10 +3,13 @@
 //! Copyright (C) 2016-2023 EPW-Collaboration
 //! Copyright (C) 2010-2016 Samuel Ponce', Roxana Margine, Carla Verdi, Feliciano Giustino
 //! GPL-2.0-or-later. Rust translation, 2026-12-29.
-//! Linear mixing and Padé continuation added 2026-12-30.
+//! Linear mixing, Padé continuation and degenerate-band averages added 2026-12-30.
 
+use super::interpolation::{InterpolationError, Z, require};
+use crate::blas::rotations::divide;
+use crate::constants::eps6;
 use crate::diagnostics::{InfoMessage, QeError};
-use crate::fortran::{ArrayError, Complex64, FArray, extent};
+use crate::fortran::{ArrayError, Complex64, FArray, extent, workspace};
 use crate::precision::{complex_difference, complex_product, complex_quotient, complex_sum};
 use crate::smearing::{w0gauss, wgauss};
 
@@ -195,6 +198,68 @@ pub fn dos_ef_seq(
         }
     }
     Ok(dos_ef_seq)
+}
+
+// Each band sees the same unmodified input column. Equality at eps6 is
+// excluded, and a chain of near neighbours is not a single energy block.
+fn average<T: Copy + Default>(
+    array: &mut FArray<T, 3>,
+    etf_all: &FArray<f64, 2>,
+    ibndmin: i32,
+    add: impl Fn(T, T) -> T,
+    quotient: impl Fn(T, f64) -> T,
+) -> Result<(), InterpolationError> {
+    let [nbndfst, nktotf, nstemp] = array.shape();
+    let [nbndsub, nkqtotf] = etf_all.shape();
+    if array.is_empty() {
+        return Ok(());
+    }
+    let first = usize::try_from(ibndmin)
+        .ok()
+        .and_then(|i| i.checked_sub(1))
+        .ok_or(InterpolationError::Invalid("ibndmin"))?;
+    require(
+        first <= nbndsub && nbndfst <= nbndsub - first && nktotf <= nkqtotf.div_ceil(2),
+        "etf_all",
+    )?;
+    let energies = etf_all.as_defined_slice()?;
+    let mut array_tmp = workspace(nbndfst, ArrayError::AllocationFailure)?;
+    let values = array.defined_prefix_mut(array.len())?;
+    for itemp in 0..nstemp {
+        for ik in 0..nktotf {
+            let ikk = 2 * ik;
+            let energy = &energies[first + ikk * nbndsub..][..nbndfst];
+            let column = &mut values[(ik + itemp * nktotf) * nbndfst..][..nbndfst];
+            for (ibnd, &ekk) in energy.iter().enumerate() {
+                let mut tmp = T::default();
+                let mut n = 0_i32;
+                for (&ekk1, &value) in energy.iter().zip(column.iter()) {
+                    if (ekk1 - ekk).abs() < eps6 {
+                        n += 1;
+                        tmp = add(tmp, value);
+                    }
+                }
+                array_tmp[ibnd] = quotient(tmp, f64::from(n));
+            }
+            column.copy_from_slice(&array_tmp);
+        }
+    }
+    Ok(())
+}
+
+pub fn degenerate_average_cmplx(
+    array: &mut Z<3>,
+    etf_all: &FArray<f64, 2>,
+    ibndmin: i32,
+) -> Result<(), InterpolationError> {
+    average(array, etf_all, ibndmin, complex_sum, divide)
+}
+pub fn degenerate_average_real(
+    array: &mut FArray<f64, 3>,
+    etf_all: &FArray<f64, 2>,
+    ibndmin: i32,
+) -> Result<(), InterpolationError> {
+    average(array, etf_all, ibndmin, |x, y| x + y, |x, y| x / y)
 }
 
 #[cfg(test)]

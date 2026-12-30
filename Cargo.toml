@@ -440,3 +440,48 @@ required-features = ["oracle-probe"]
 name = "real-matrix-probe"
 path = "tools/real_matrix_probe.rs"
 required-features = ["oracle-probe"]
+
+[[bin]]
+name = "pw-action-probe"
+path = "tools/pw_action_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "other-norms-probe"
+path = "tools/other_norms_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "division-probe"
+path = "tools/division_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "w90-operations-probe"
+path = "tools/w90_operations_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "ph-dynamics-probe"
+path = "tools/ph_dynamics_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "epw-interpolation-probe"
+path = "tools/epw_interpolation_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "orthogonal-probe"
+path = "tools/orthogonal_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "upf-sections-probe"
+path = "tools/upf_sections_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "ph-asr-probe"
+path = "tools/ph_asr_probe.rs"
+required-features = ["oracle-probe"]

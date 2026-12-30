@@ -21,7 +21,7 @@ from oracle import PROJECT as repo, bits_float, float_bits, is_nan_bits, run
 
 I = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 RUST_FILES = ("src/blas.rs", "src/precision.rs", "src/dense.rs", "src/lattice/rgen.rs", "src/lattice.rs", "src/sort.rs",
-              "src/diagnostics.rs", "src/bin/rgen_probe.rs", "tools/validate_rgen.py",
+              "src/cell/mod.rs", "src/fortran/mod.rs", "src/diagnostics.rs", "src/bin/rgen_probe.rs", "tools/validate_rgen.py",
               "Cargo.toml", "Cargo.lock")
 DRIVER = r"""program rgen_oracle
   use kinds,only:DP,i8b
@@ -109,6 +109,29 @@ def reciprocal(a):
     return tuple(tuple(x/det for x in b) for b in (b1, cross(a[2], a[0]), cross(a[0], a[1])))
 
 
+def rgen_case(name, dtau, radius, at=I, bg=None, capacity=512):
+    bg = reciprocal(at) if bg is None else bg
+    values = (radius,) + tuple(dtau) + tuple(x for a in at for x in a) + tuple(x for b in bg for x in b)
+    return {"name": name, "op": "rgen", "first": capacity, "second": 0, "bits": tuple(map(float_bits, values))}
+
+
+def matmul_cases():
+    """Separate cancellation probes for the two MATMUL calls in Modules/rgen.f90."""
+    # (1+d)*(1-d) rounds to 1 in binary64. Subtracting the unrounded
+    # product instead leaves d**2. Both reciprocal pairs have one neighbour
+    # at radius 0.5, so its first coordinate needs no sorting or matching.
+    d = 2.0**-27
+    return [
+        # dtau*bg can change ds(1) from 0 to d**2, then r(1,1) from d+d**2 to d.
+        rgen_case("dtau-times-bg", (1.0, 1.0-d, 0.25), 0.5,
+                  at=(I[0], (1.0+d, 1.0, 0.0), I[2])),
+        # Here ds(1) rounds to 1/4 either way. at*ds can change r(1,1)
+        # from zero to -d**2/4. Neither input diagnoses a compiler on its own.
+        rgen_case("at-times-ds", (0.0, (1.0-d)/4, 0.25), 0.5,
+                  at=(I[0], (-1.0-d, 1.0, 0.0), I[2])),
+    ]
+
+
 def make_corpus(seed, count):
     cases = []
 
@@ -116,10 +139,8 @@ def make_corpus(seed, count):
         cases.append({"name": name, "op": "norm", "first": len(values) if n is None else n,
                       "second": inc, "bits": tuple(values) if raw else tuple(float_bits(x) for x in values)})
 
-    def add_rgen(name, dtau, radius, at=I, bg=None, capacity=512):
-        bg = reciprocal(at) if bg is None else bg
-        values = (radius,) + tuple(dtau) + tuple(x for a in at for x in a) + tuple(x for b in bg for x in b)
-        cases.append({"name": name, "op": "rgen", "first": capacity, "second": 0, "bits": tuple(float_bits(x) for x in values)})
+    def add_rgen(*args, **kwargs):
+        cases.append(rgen_case(*args, **kwargs))
 
     for name, vector in (
         ("empty", ()), ("zero", (0.0, -0.0, 0.0)), ("single", (-3.0,)),
@@ -200,7 +221,7 @@ def execute_cases(executable, cases, env, *, oracle):
     return harness.map_cases(lambda case: execute(executable, case, cwd, env, oracle), cases, env)
 
 
-def compare(cases, expected, actual):
+def compare(cases, expected, actual, *, matches=None):
     counts = Counter()
     examples = []
     max_absolute_error = 0.0
@@ -234,6 +255,8 @@ def compare(cases, expected, actual):
                     ordered_right=(~right&0xFFFFFFFFFFFFFFFF)if right>>63 else(right|0x8000000000000000)
                     max_ulp_distance=max(max_ulp_distance,abs(ordered_left-ordered_right))
                 issues.append({"field":f"float[{index}]","fortran":f"{left:016x}","rust":f"{right:016x}"})
+        if matches is not None:
+            matches.append(not issues)
         if issues:
             counts["failed_cases"]+=1
             if len(examples)<16:
@@ -241,6 +264,25 @@ def compare(cases, expected, actual):
     for key in ("failed_cases","metadata_mismatches","length_mismatches","float_mismatches","differing_nan_bits","differing_nan_signs","differing_nan_payloads"):
         counts.setdefault(key,0)
     return {**counts,"max_finite_absolute_error":max_absolute_error,"max_finite_ulp_distance":max_ulp_distance,"failure_examples":examples}
+
+
+def default_agreement(cases, original, rust_o0, rust_o3):
+    """Classify complete records using the three existing pairwise comparisons."""
+    categories = {
+        (True, True, True): "all_agree",
+        (True, False, False): "fortran_agrees_rust_differs",
+        (False, True, False): "rust_matches_O0_only",
+        (False, False, True): "rust_matches_O3_only",
+        (False, False, False): "all_differ",
+    }
+    counts = dict.fromkeys(categories.values(), 0)
+    differences = {}
+    for case, same, o0, o3 in zip(cases, original, rust_o0, rust_o3, strict=True):
+        category = categories[same, o0, o3]
+        counts[category] += 1
+        if category != "all_agree":
+            differences.setdefault(category, []).append(case["name"])
+    return {"counts": counts, "differing_cases": differences}
 
 
 def main():
@@ -266,7 +308,23 @@ def main():
         ],
     }
     # Keep the corpus digest independent of this reusable wire representation.
-    cases = [dict(case, input_line=protocol(case)) for case in cases]
+    size = len(cases)
+    inputs = [dict(case, input_line=protocol(case)) for case in cases + matmul_cases()]
+    cases = inputs[:size]
+    report["default_agreement"] = {}
+    diagnostics = report["matmul_diagnostics"] = {
+        case["name"]: {"input": case["input_line"].strip(), "outputs": {}} for case in inputs[size:]
+    }
+
+    def collect(executable, label, *, oracle):
+        records = execute_cases(executable, inputs, env, oracle=oracle)
+        # The two diagnostic records never enter acceptance or regression digests.
+        for case, record in zip(inputs[size:], records[size:], strict=True):
+            diagnostics[case["name"]]["outputs"][label] = {
+                **record, "bits": [f"{word:016x}" for word in record["bits"]]
+            }
+        return records[:size]
+
     with tempfile.TemporaryDirectory(prefix="qe-rs-rgen-")as temporary:
         temp=Path(temporary)
         paths = ("Modules/kind.f90", "Modules/sort.f90", "Modules/rgen.f90", "external/lapack/BLAS/SRC/dnrm2.f")
@@ -282,7 +340,7 @@ def main():
                                                (*harness.FORTRAN_FLAGS, *extra), prefix=variant + "-")
             for opt, (executable, flags) in compiled.items():
                 label = f"{variant}-{opt[1:]}"
-                records = execute_cases(executable, cases, env, oracle=True)
+                records = collect(executable, label, oracle=True)
                 expected[label] = (records, flags, harness.corpus_hash(records))
                 assembly = executable.parent / (label + ".s")
                 run([compiler, *flags, "-S", "rgen.f90", "-o", assembly], cwd=executable.parent, env=env)
@@ -291,7 +349,8 @@ def main():
                         line.strip() for line in assembly.read_text().splitlines() if "matmul_r8" in line
                     ],
                 }
-        self_check=compare(cases,expected["default-O0"][0],expected["default-O3"][0])
+        original = []
+        self_check=compare(cases,expected["default-O0"][0],expected["default-O3"][0],matches=original)
         for example in self_check["failure_examples"]:
             for issue in example["issues"]:
                 if"fortran"in issue:issue["fortran_default_O0"]=issue.pop("fortran")
@@ -299,13 +358,16 @@ def main():
         report["original_fortran_O0_vs_O3"]=self_check
         for profile in args.profiles:
             executable = harness.build_rust(repo, profile, harness.probe_name(__file__), env)
-            actual = execute_cases(executable, cases, env, oracle=False)
+            actual = collect(executable, f"rust-{profile}", oracle=False)
             rust_digest = harness.corpus_hash(actual)
+            agreement = {"default-O0": [], "default-O3": []}
             for label,(wanted,flags,reference_digest)in expected.items():
-                entry=compare(cases,wanted,actual)
+                entry=compare(cases,wanted,actual,matches=agreement.get(label))
                 entry.update(rust_output_sha256=rust_digest, fortran_output_sha256=reference_digest)
                 entry.update({"rust_profile":profile,"fortran_flags":flags,"configuration":label})
                 report["explicit_frontend_comparisons"if label.startswith("frontend")else"comparisons"].append(entry)
+            report["default_agreement"][profile] = default_agreement(
+                cases, original, agreement["default-O0"], agreement["default-O3"])
     report["explicit_frontend_passed"] = all(
         entry["failed_cases"] == 0 for entry in report["explicit_frontend_comparisons"]
     )

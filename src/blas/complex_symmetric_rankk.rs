@@ -1,3 +1,4 @@
+// CSYRK added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS3.7.0 BLAS/SRC/zsyrk.f at QE7.6 LAPACK
 // 12d825396fcef1e0a1b27be9f119f9e554621e55. Original10665B SHA256
 // 65a9bbe3e193ca4a7770e103295488c77d83b7c2dbcda7890675691dda23293a.
@@ -16,199 +17,18 @@
 
 use super::access::*;
 
-/// Original C := ALPHA*A*A**T + BETA*C or ALPHA*A**T*A + BETA*C.
-/// Only UPLO's triangle is stored; every diagonal remains fully complex.
-/// Original invalid arguments become the existing structured XERBLA event.
-pub fn ZSYRK(
-    UPLO: u8,
-    TRANS: u8,
-    N: i32,
-    K: i32,
-    ALPHA: Complex64,
-    A: &[Complex64],
-    LDA: i32,
-    BETA: Complex64,
-    C: &mut [Complex64],
-    LDC: i32,
-) -> Result<(), MatrixError> {
-    let mut TEMP;
-    let mut I;
-    let mut INFO;
-    let mut J;
-    let mut L;
-    let NROWA;
-    let UPPER;
-    const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
-    const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
+// Original C := ALPHA*A*A**T + BETA*C or ALPHA*A**T*A + BETA*C.
+// Only UPLO's triangle is stored; every diagonal remains fully complex.
+// Original invalid arguments become the existing structured XERBLA event.
+super::access::matrix_kernel! {
+fn zsyrk_kernel<R:Real>(UPLO, TRANS, N, K, ALPHA, A, LDA, BETA, C:out, LDC) [Complex<R>] {
+    super::symmetric_rankk::symmetric_rank_k(UPLO, TRANS, N, K, ALPHA, A, LDA, None, BETA, C, LDC)
+}
+}
 
-    if LSAME(TRANS, b'N') {
-        NROWA = N;
-    } else {
-        NROWA = K;
-    }
-    UPPER = LSAME(UPLO, b'U');
-    INFO = 0;
-    if !UPPER && !LSAME(UPLO, b'L') {
-        INFO = 1;
-    } else if !LSAME(TRANS, b'N') && !LSAME(TRANS, b'T') {
-        INFO = 2;
-    } else if N < 0 {
-        INFO = 3;
-    } else if K < 0 {
-        INFO = 4;
-    } else if LDA < 1.max(NROWA) {
-        INFO = 7;
-    } else if LDC < 1.max(N) {
-        INFO = 10;
-    }
-    if INFO != 0 {
-        return Err(illegal(b"ZSYRK ", INFO));
-    }
-    if N == 0 || ((ALPHA == ZERO || K == 0) && BETA == ONE) {
-        return Ok(());
-    }
-
-    if ALPHA == ZERO {
-        if UPPER {
-            if BETA == ZERO {
-                source_do!(J, 1_i32, N, {
-                    source_do!(I, 1_i32, J, {
-                        matrix_set(C, I, J, LDC, "C", ZERO)?;
-                    });
-                });
-            } else {
-                source_do!(J, 1_i32, N, {
-                    source_do!(I, 1_i32, J, {
-                        let value = complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
-                });
-            }
-        } else {
-            if BETA == ZERO {
-                source_do!(J, 1_i32, N, {
-                    source_do!(I, J, N, {
-                        matrix_set(C, I, J, LDC, "C", ZERO)?;
-                    });
-                });
-            } else {
-                source_do!(J, 1_i32, N, {
-                    source_do!(I, J, N, {
-                        let value = complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
-                });
-            }
-        }
-        return Ok(());
-    }
-
-    if LSAME(TRANS, b'N') {
-        if UPPER {
-            source_do!(J, 1_i32, N, {
-                if BETA == ZERO {
-                    source_do!(I, 1_i32, J, {
-                        matrix_set(C, I, J, LDC, "C", ZERO)?;
-                    });
-                } else if BETA != ONE {
-                    source_do!(I, 1_i32, J, {
-                        let value = complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
-                }
-                source_do!(L, 1_i32, K, {
-                    if matrix_get(A, J, L, LDA, "A")? != ZERO {
-                        TEMP = complex_product(ALPHA, matrix_get(A, J, L, LDA, "A")?);
-                        source_do!(I, 1_i32, J, {
-                            let value = complex_sum(
-                                matrix_get(C, I, J, LDC, "C")?,
-                                complex_product(TEMP, matrix_get(A, I, L, LDA, "A")?),
-                            );
-                            matrix_set(C, I, J, LDC, "C", value)?;
-                        });
-                    }
-                });
-            });
-        } else {
-            source_do!(J, 1_i32, N, {
-                if BETA == ZERO {
-                    source_do!(I, J, N, {
-                        matrix_set(C, I, J, LDC, "C", ZERO)?;
-                    });
-                } else if BETA != ONE {
-                    source_do!(I, J, N, {
-                        let value = complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
-                }
-                source_do!(L, 1_i32, K, {
-                    if matrix_get(A, J, L, LDA, "A")? != ZERO {
-                        TEMP = complex_product(ALPHA, matrix_get(A, J, L, LDA, "A")?);
-                        source_do!(I, J, N, {
-                            let value = complex_sum(
-                                matrix_get(C, I, J, LDC, "C")?,
-                                complex_product(TEMP, matrix_get(A, I, L, LDA, "A")?),
-                            );
-                            matrix_set(C, I, J, LDC, "C", value)?;
-                        });
-                    }
-                });
-            });
-        }
-    } else {
-        if UPPER {
-            source_do!(J, 1_i32, N, {
-                source_do!(I, 1_i32, J, {
-                    TEMP = ZERO;
-                    source_do!(L, 1_i32, K, {
-                        TEMP = complex_sum(
-                            TEMP,
-                            complex_product(
-                                matrix_get(A, L, I, LDA, "A")?,
-                                matrix_get(A, L, J, LDA, "A")?,
-                            ),
-                        );
-                    });
-                    if BETA == ZERO {
-                        let value = complex_product(ALPHA, TEMP);
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    } else {
-                        let value = complex_sum(
-                            complex_product(ALPHA, TEMP),
-                            complex_product(BETA, matrix_get(C, I, J, LDC, "C")?),
-                        );
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    }
-                });
-            });
-        } else {
-            source_do!(J, 1_i32, N, {
-                source_do!(I, J, N, {
-                    TEMP = ZERO;
-                    source_do!(L, 1_i32, K, {
-                        TEMP = complex_sum(
-                            TEMP,
-                            complex_product(
-                                matrix_get(A, L, I, LDA, "A")?,
-                                matrix_get(A, L, J, LDA, "A")?,
-                            ),
-                        );
-                    });
-                    if BETA == ZERO {
-                        let value = complex_product(ALPHA, TEMP);
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    } else {
-                        let value = complex_sum(
-                            complex_product(ALPHA, TEMP),
-                            complex_product(BETA, matrix_get(C, I, J, LDC, "C")?),
-                        );
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    }
-                });
-            });
-        }
-    }
-    Ok(())
+super::access::matrix_entries! {
+    pub fn ZSYRK(UPLO, TRANS, N, K, ALPHA, A, LDA, BETA, C:out, LDC) { "zsyrk.f", Complex64, zsyrk_kernel }
+    pub fn CSYRK(UPLO, TRANS, N, K, ALPHA, A, LDA, BETA, C:out, LDC) { "csyrk.f", Complex32, zsyrk_kernel }
 }
 
 #[cfg(test)]

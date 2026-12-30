@@ -5,8 +5,9 @@
 //! be disjoint. Safe per-access bounds errors are not Fortran oracle results.
 #![allow(non_snake_case)]
 #![allow(clippy::too_many_arguments, clippy::assign_op_pattern)]
+use super::access::Real;
 use super::access::{
-    LSAME, MatrixError, MatrixResult, illegal, matrix_end, offset, span, storage, vector_start,
+    LSAME, MatrixError, MatrixResult, matrix_end, offset, span, storage, vector_start,
 };
 use crate::dense::{Mat, Storage, VecView};
 
@@ -104,10 +105,10 @@ pub fn probe_dgemv_shared(
 
 /// Shared LU storage checks each reached address. Disjoint public slices also
 /// check each operand's extent at the corresponding stage of the operation.
-pub(crate) trait ProductStorage {
+pub(crate) trait ProductStorage<R: Real = f64> {
     fn extent(&self, view: Mat) -> Option<usize>;
-    fn read(&self, view: Mat, i: usize, j: usize, ld: usize) -> Result<f64, MatrixError>;
-    fn write(&mut self, view: Mat, i: usize, j: usize, ld: usize, value: f64) -> MatrixResult;
+    fn read(&self, view: Mat, i: usize, j: usize, ld: usize) -> Result<R, MatrixError>;
+    fn write(&mut self, view: Mat, i: usize, j: usize, ld: usize, value: R) -> MatrixResult;
 
     fn check_matrix(&self, view: Mat, rows: usize, cols: usize, ld: usize) -> MatrixResult {
         if let Some(actual) = self.extent(view) {
@@ -122,40 +123,40 @@ pub(crate) trait ProductStorage {
         }
         Ok(())
     }
-    fn vread(&self, view: VecView, index: usize) -> Result<f64, MatrixError> {
+    fn vread(&self, view: VecView, index: usize) -> Result<R, MatrixError> {
         self.read(view.matrix(), index, 0, 1)
     }
-    fn vwrite(&mut self, view: VecView, index: usize, value: f64) -> MatrixResult {
+    fn vwrite(&mut self, view: VecView, index: usize, value: R) -> MatrixResult {
         self.write(view.matrix(), index, 0, 1, value)
     }
 }
 
-impl ProductStorage for Storage<'_> {
+impl<R: Real> ProductStorage<R> for Storage<'_, R> {
     fn extent(&self, _: Mat) -> Option<usize> {
         None
     }
 
-    fn read(&self, view: Mat, i: usize, j: usize, ld: usize) -> Result<f64, MatrixError> {
+    fn read(&self, view: Mat, i: usize, j: usize, ld: usize) -> Result<R, MatrixError> {
         Ok(self.get(view, i, j, ld)?)
     }
 
-    fn write(&mut self, view: Mat, i: usize, j: usize, ld: usize, value: f64) -> MatrixResult {
+    fn write(&mut self, view: Mat, i: usize, j: usize, ld: usize, value: R) -> MatrixResult {
         Ok(self.set(view, i, j, ld, value)?)
     }
 }
 
 // Three independent borrows, without packing, copying or heap allocation.
 // The view indices are fixed at the public entry points in matrix.rs.
-pub(super) struct Disjoint<'a> {
-    inputs: [&'a [f64]; 2],
-    result: &'a mut [f64],
+pub(super) struct Disjoint<'a, R> {
+    inputs: [&'a [R]; 2],
+    result: &'a mut [R],
 }
 
-impl<'a> Disjoint<'a> {
+impl<'a, R: Real> Disjoint<'a, R> {
     pub(super) fn bind(
-        a: &'a [f64],
-        b: &'a [f64],
-        result: &'a mut [f64],
+        a: &'a [R],
+        b: &'a [R],
+        result: &'a mut [R],
         labels: [&'static str; 2],
     ) -> (Self, Mat, Mat, Mat) {
         let views = [
@@ -174,7 +175,7 @@ impl<'a> Disjoint<'a> {
         )
     }
 
-    fn slice(&self, view: Mat) -> &[f64] {
+    fn slice(&self, view: Mat) -> &[R] {
         debug_assert_eq!(view.base, 0);
         if view.buffer == 2 {
             self.result
@@ -183,35 +184,35 @@ impl<'a> Disjoint<'a> {
         }
     }
 }
-impl ProductStorage for Disjoint<'_> {
+impl<R: Real> ProductStorage<R> for Disjoint<'_, R> {
     fn extent(&self, view: Mat) -> Option<usize> {
         Some(self.slice(view).len())
     }
 
-    fn read(&self, view: Mat, i: usize, j: usize, ld: usize) -> Result<f64, MatrixError> {
+    fn read(&self, view: Mat, i: usize, j: usize, ld: usize) -> Result<R, MatrixError> {
         Ok(self.slice(view)[i + j * ld])
     }
 
-    fn write(&mut self, view: Mat, i: usize, j: usize, ld: usize, value: f64) -> MatrixResult {
+    fn write(&mut self, view: Mat, i: usize, j: usize, ld: usize, value: R) -> MatrixResult {
         debug_assert_eq!((view.buffer, view.base), (2, 0));
         self.result[i + j * ld] = value;
         Ok(())
     }
 }
 
-pub(crate) fn dgemm_in<S: ProductStorage>(
+pub(crate) fn dgemm_in<R: Real, S: ProductStorage<R>>(
     s: &mut S,
     TRANSA: u8,
     TRANSB: u8,
     M: i32,
     N: i32,
     K: i32,
-    ALPHA: f64,
+    ALPHA: R,
     A: Mat,
     LDA: i32,
     B: Mat,
     LDB: i32,
-    BETA: f64,
+    BETA: R,
     C: Mat,
     LDC: i32,
 ) -> MatrixResult {
@@ -238,10 +239,11 @@ pub(crate) fn dgemm_in<S: ProductStorage>(
     } else {
         0
     };
+    let (zero, one) = (R::ZERO, R::ONE);
     if INFO != 0 {
-        return Err(illegal(b"DGEMM ", INFO));
+        return Err(super::access::illegal_kind::<R>(b"DGEMM ", INFO));
     }
-    if M == 0 || N == 0 || ((ALPHA == 0.0 || K == 0) && BETA == 1.0) {
+    if super::access::empty_update(M, N, K, ALPHA, BETA) {
         return Ok(());
     }
     let (M, N, K, LDA, LDB, LDC) = (
@@ -253,7 +255,7 @@ pub(crate) fn dgemm_in<S: ProductStorage>(
         LDC as usize,
     );
     s.check_matrix(C, M, N, LDC)?;
-    if ALPHA != 0.0 {
+    if ALPHA != zero {
         s.check_matrix(A, NROWA as usize, NCOLA as usize, LDA)?;
         s.check_matrix(B, NROWB as usize, if NOTB { N } else { K }, LDB)?;
     }
@@ -266,18 +268,18 @@ pub(crate) fn dgemm_in<S: ProductStorage>(
         }
     };
     for J in 0..N {
-        if ALPHA == 0.0 || NOTA {
-            if BETA != 1.0 {
+        if ALPHA == zero || NOTA {
+            if BETA != one {
                 for I in 0..M {
-                    let value = if BETA == 0.0 {
-                        0.0
+                    let value = if BETA == zero {
+                        zero
                     } else {
                         BETA * s.read(C, I, J, LDC)?
                     };
                     s.write(C, I, J, LDC, value)?;
                 }
             }
-            if ALPHA != 0.0 {
+            if ALPHA != zero {
                 for L in 0..K {
                     let TEMP = ALPHA * op_b(s, L, J)?;
                     for I in 0..M {
@@ -289,11 +291,11 @@ pub(crate) fn dgemm_in<S: ProductStorage>(
         } else {
             // Even at K=0 this branch evaluates ALPHA*TEMP before BETA*C.
             for I in 0..M {
-                let mut TEMP = 0.0;
+                let mut TEMP = zero;
                 for L in 0..K {
                     TEMP += s.read(A, L, I, LDA)? * op_b(s, L, J)?;
                 }
-                let value = if BETA == 0.0 {
+                let value = if BETA == zero {
                     ALPHA * TEMP
                 } else {
                     ALPHA * TEMP + BETA * s.read(C, I, J, LDC)?
@@ -305,22 +307,23 @@ pub(crate) fn dgemm_in<S: ProductStorage>(
     Ok(())
 }
 
-pub(crate) fn dgemv_in<S: ProductStorage>(
-    s: &mut S,
+pub(crate) fn dgemv_in<R: Real>(
+    s: &mut impl ProductStorage<R>,
     TRANS: u8,
     M: i32,
     N: i32,
-    ALPHA: f64,
+    ALPHA: R,
     A: Mat,
     LDA: i32,
     X: VecView,
     INCX: i32,
-    BETA: f64,
+    BETA: R,
     Y: VecView,
     INCY: i32,
 ) -> MatrixResult {
-    let nota = LSAME(TRANS, b'N');
-    let INFO = if !nota && !LSAME(TRANS, b'T') && !LSAME(TRANS, b'C') {
+    let normal = LSAME(TRANS, b'N');
+    let (zero, one) = (R::ZERO, R::ONE);
+    let INFO = if !normal && !LSAME(TRANS, b'T') && !LSAME(TRANS, b'C') {
         1
     } else if M < 0 {
         2
@@ -336,37 +339,37 @@ pub(crate) fn dgemv_in<S: ProductStorage>(
         0
     };
     if INFO != 0 {
-        return Err(illegal(b"DGEMV ", INFO));
+        return Err(super::access::illegal_kind::<R>(b"DGEMV ", INFO));
     }
-    if M == 0 || N == 0 || (ALPHA == 0.0 && BETA == 1.0) {
+    if M == 0 || N == 0 || (ALPHA == zero && BETA == one) {
         return Ok(());
     }
-    let (LENX, LENY) = if nota { (N, M) } else { (M, N) };
+    let (LENX, LENY) = if normal { (N, M) } else { (M, N) };
     let KX = vector_start(LENX, INCX)?;
     let KY = vector_start(LENY, INCY)?;
     // The beta stores precede the A and X checks in the disjoint interface.
     // The shared interface still checks the explicit integer updates here.
-    if BETA != 1.0 {
+    if BETA != one {
         s.check_vector(Y, span(LENY, INCY, KY, INCY != 1)?)?;
         for I in 0..LENY as usize {
             let IY = offset(KY, I, INCY);
-            let value = if BETA == 0.0 {
-                0.0
+            let value = if BETA == zero {
+                zero
             } else {
                 BETA * s.vread(Y, IY)?
             };
             s.vwrite(Y, IY, value)?;
         }
     }
-    if ALPHA == 0.0 {
+    if ALPHA == zero {
         return Ok(());
     }
     s.check_matrix(A, M as usize, N as usize, LDA as usize)?;
-    s.check_vector(X, span(LENX, INCX, KX, nota || INCX != 1)?)?;
-    s.check_vector(Y, span(LENY, INCY, KY, !nota || INCY != 1)?)?;
+    s.check_vector(X, span(LENX, INCX, KX, normal || INCX != 1)?)?;
+    s.check_vector(Y, span(LENY, INCY, KY, !normal || INCY != 1)?)?;
     let (M, N, LDA) = (M as usize, N as usize, LDA as usize);
     for J in 0..N {
-        if nota {
+        if normal {
             let TEMP = ALPHA * s.vread(X, offset(KX, J, INCX))?;
             for I in 0..M {
                 let IY = offset(KY, I, INCY);
@@ -374,7 +377,7 @@ pub(crate) fn dgemv_in<S: ProductStorage>(
                 s.vwrite(Y, IY, value)?;
             }
         } else {
-            let mut TEMP = 0.0;
+            let mut TEMP = zero;
             for I in 0..M {
                 TEMP += s.read(A, I, J, LDA)? * s.vread(X, offset(KX, I, INCX))?;
             }

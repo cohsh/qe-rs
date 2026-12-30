@@ -21,7 +21,7 @@ pub fn SLAMCH(CMACH: u8) -> f32 {
     machine(CMACH)
 }
 
-fn machine<R: Real>(CMACH: u8) -> R {
+pub(super) fn machine<R: Real>(CMACH: u8) -> R {
     use crate::blas::matrix::LSAME;
     let EPS = R::EPSILON * R::from_f64(0.5);
     if LSAME(CMACH, b'E') {

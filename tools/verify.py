@@ -16,6 +16,13 @@ from oracle import (BUILT_PROBES, COMPILERS, DEFAULT_JOBS, PROBES, PROJECT, REFE
 from port2rust_pin import core
 
 DRIVERS = tuple(PROBES)
+ROUTINE_BATCHES = ("norms", "storage_norms", "other_norms", "division", "structured_blas",
+                   "complex_vector", "real_matrix", "orthogonal", "ph_dynamics", "epw_interpolation")
+DEPENDENCIES = {
+    "lapack": (*ROUTINE_BATCHES, "blas_vector", "rgen", "rotations", "aux_matrix", "ph_geometry",
+               "w90_operations"),
+    "wannier90": ("w90_utility", "w90_matrix", "w90_operations"),
+}
 
 
 def language(name):
@@ -38,13 +45,9 @@ def report_counts(name, report, *, details=None, require_pass=True):
     """Require one result per requested build pair, even for per-input runs."""
     if report["reference_commit"] != REFERENCE_COMMIT:
         raise ValueError("reference revision mismatch")
-    dependency = {
-        **dict.fromkeys(("blas_vector", "rgen", "rotations", "aux_matrix", "norms", "storage_norms", "ph_geometry", "structured_blas", "complex_vector", "real_matrix"), "lapack"),
-        "w90_utility": "wannier90",
-        "w90_matrix": "wannier90",
-    }.get(name)
-    if dependency and report[f"{dependency}_commit"] != pinned_commits()[f"external/{dependency}"]:
-        raise ValueError("dependency revision mismatch")
+    for dependency, drivers in DEPENDENCIES.items():
+        if name in drivers and report[f"{dependency}_commit"] != pinned_commits()[f"external/{dependency}"]:
+            raise ValueError("dependency revision mismatch")
     flag_key = language(name) + "_flags"
     pairs = [(profile, flag) for profile in ("debug", "release") for flag in ("-O0", "-O3")]
     if name == "upf":
@@ -73,6 +76,18 @@ def report_counts(name, report, *, details=None, require_pass=True):
             raise ValueError("diagnostics cannot replace the default rgen comparison")
         if name == "smearing" and any(3 * row["retained_values"] != 4 * report["cases"] for row in rows):
             raise ValueError("incomplete inactive spin coverage")
+        if name == "upf_sections":
+            from validate_upf_sections import REAL_VALUES, ROUTINES
+            if (not core.case_coverage(ROUTINES, report["routines"])["complete"]
+                    or any(row.get("real_values") != REAL_VALUES or row.get("explicit_skip_lines", 0) != 0 for row in rows)):
+                raise ValueError("incomplete defined UPF sections")
+        if name == "pw_action":
+            stages = ("basis", "real_space", "round_trip", "local", "hpsi")
+            for row in rows:
+                counts = row["stage_values"]
+                if (not core.case_coverage(stages, counts)["complete"] or min(counts.values()) < report["cases"]
+                        or sum(counts.values()) != row["output_values"] or counts != rows[0]["stage_values"]):
+                    raise ValueError("incomplete plane-wave action")
         if name == "epw":
             from validate_epw import ORDERS, output_width
             counts = report["cases_by_order"]
@@ -84,7 +99,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
             from validate_ph_geometry import WIDTH
             if any(row["output_values"] != WIDTH * report["cases"] for row in rows):
                 raise ValueError("incomplete phonon geometry comparison")
-        if name in ("norms", "storage_norms", "structured_blas", "complex_vector", "real_matrix"):
+        if name in (*ROUTINE_BATCHES, "ph_asr"):
             required = import_module("validate_" + name).ROUTINES
             if not core.case_coverage(required, report["routines"])["complete"]:
                 raise ValueError("incomplete matrix or vector routine coverage")
@@ -272,7 +287,20 @@ def add_arguments(parser):
     add_workers(parser)
     parser.add_argument("--batch-build", action="store_true",
                         help="build all selected Rust probes together once per profile")
-    parser.add_argument("--case", choices=DRIVERS, action="append", help="repeat to select drivers, default all")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--case", choices=DRIVERS, action="append", help="repeat to select drivers, default all")
+    selection.add_argument("--pw-changed", metavar="PATH", action="append",
+                           help="focus on changes in the serial PW action graph, repeat for more paths")
+
+
+def selection(parser, args):
+    if args.pw_changed:
+        from plan_occupations import plan
+        try:
+            return plan(args.pw_changed, scope="pw-action")["suggested_cases"]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            parser.error(str(exc))
+    return list(dict.fromkeys(args.case or DRIVERS))
 
 
 def validate_paths(parser, args, *extra_roots):
@@ -291,7 +319,7 @@ def main():
     args = parser.parse_args()
     source, output = validate_paths(parser, args)
     os.umask(0o077)
-    return int(not verify(source, output, args.case or DRIVERS,
+    return int(not verify(source, output, selection(parser, args),
                           args.fortran_compiler, args.rust_tests, args.c_compiler, jobs=args.jobs,
                           workers_per_case=args.workers_per_case, batch_build=args.batch_build))
 

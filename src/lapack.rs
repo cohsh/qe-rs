@@ -18,9 +18,11 @@ pub mod complex_division;
 pub mod inverse;
 pub mod lu;
 pub mod norms;
+pub mod orthogonal;
+pub mod other_norms;
 pub mod storage_norms;
 
-pub use complex_division::{DLADIV, DLADIV1, DLADIV2, ZLADIV};
+pub use complex_division::{CLADIV, DLADIV, DLADIV1, DLADIV2, SLADIV, SLADIV1, SLADIV2, ZLADIV};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct XerblaOutput {

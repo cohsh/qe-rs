@@ -37,6 +37,8 @@ pub enum PwKernelError {
     ZeroDivisor(&'static str),
     Pointer(PointerError),
     UnsupportedMpi,
+    /// The local complex-band operator requires an unpadded radix-two grid.
+    UnsupportedWaveGrid,
     /// The final bisection left its output undefined.
     UndefinedFermiEnergy,
     IntegerOverflow,

@@ -33,7 +33,7 @@ pub fn DISNAN(DIN: f64) -> bool {
     DLAISNAN(DIN, DIN)
 }
 
-fn lapy2<R: Real>(X: R, Y: R) -> R {
+pub(crate) fn lapy2<R: Real>(X: R, Y: R) -> R {
     let X_IS_NAN = X.is_nan();
     let Y_IS_NAN = Y.is_nan();
     // If both are NaN, the second assignment in LAPACK takes precedence.
@@ -64,7 +64,7 @@ pub fn DLAPY2(X: f64, Y: f64) -> f64 {
     lapy2(X, Y)
 }
 
-fn lapy3<R: Real>(X: R, Y: R, Z: R) -> R {
+pub(crate) fn lapy3<R: Real>(X: R, Y: R, Z: R) -> R {
     let XABS = X.abs();
     let YABS = Y.abs();
     let ZABS = Z.abs();
@@ -111,7 +111,7 @@ pub fn DCOMBSSQ(V1: &mut [f64; 2], V2: &[f64; 2]) {
 pub(super) trait Entry<R: Real>: Copy {
     fn magnitude(self) -> R;
     fn real(self) -> R;
-    fn accumulate(self, SCALE: &mut R, SUMSQ: &mut R);
+    fn accumulate(self, SCALE: &mut R, SUMSQ: &mut R, via_lassq: bool);
 }
 
 impl<R: Real> Entry<R> for R {
@@ -121,7 +121,7 @@ impl<R: Real> Entry<R> for R {
     fn real(self) -> R {
         self
     }
-    fn accumulate(self, SCALE: &mut R, SUMSQ: &mut R) {
+    fn accumulate(self, SCALE: &mut R, SUMSQ: &mut R, _: bool) {
         let ABSXI = self.abs();
         if ABSXI > R::ZERO || ABSXI.is_nan() {
             lassq_step(ABSXI, SCALE, SUMSQ);
@@ -136,13 +136,13 @@ impl<R: Real> Entry<R> for Complex<R> {
     fn real(self) -> R {
         self.re
     }
-    fn accumulate(self, SCALE: &mut R, SUMSQ: &mut R) {
-        self.re.accumulate(SCALE, SUMSQ);
+    fn accumulate(self, SCALE: &mut R, SUMSQ: &mut R, via_lassq: bool) {
+        self.re.accumulate(SCALE, SUMSQ, via_lassq);
         let TEMP1 = self.im.abs();
         if TEMP1 > R::ZERO || TEMP1.is_nan() {
             // In this release only CLASSQ's imaginary step forces a new
             // scale for NaN. ZLASSQ follows the real-component comparison.
-            let force = size_of::<R>() == size_of::<f32>() && TEMP1.is_nan();
+            let force = via_lassq && size_of::<R>() == size_of::<f32>() && TEMP1.is_nan();
             lassq_step_if(TEMP1, SCALE, SUMSQ, force);
         }
     }
@@ -167,9 +167,14 @@ fn lassq<R: Real, T: Entry<R>>(
     Ok(())
 }
 
-fn accumulate_slice<R: Real, T: Entry<R>>(X: &[T], stride: usize, SCALE: &mut R, SUMSQ: &mut R) {
+pub(super) fn accumulate_slice<R: Real, T: Entry<R>>(
+    X: &[T],
+    stride: usize,
+    SCALE: &mut R,
+    SUMSQ: &mut R,
+) {
     for IX in (0..X.len()).step_by(stride) {
-        X[IX].accumulate(SCALE, SUMSQ);
+        X[IX].accumulate(SCALE, SUMSQ, true);
     }
 }
 
@@ -201,14 +206,14 @@ pub fn ZLASSQ(
     lassq(N, X, INCX, SCALE, SUMSQ)
 }
 
-enum Norm {
+pub(super) enum Norm {
     Max,
     One,
     Inf,
     Frobenius,
 }
 
-fn selector(NORM: u8) -> NormResult<Norm> {
+pub(super) fn selector(NORM: u8) -> NormResult<Norm> {
     if LSAME(NORM, b'M') {
         Ok(Norm::Max)
     } else if LSAME(NORM, b'O') || NORM == b'1' {
@@ -222,7 +227,7 @@ fn selector(NORM: u8) -> NormResult<Norm> {
     }
 }
 
-fn maximum<R: Real>(VALUE: &mut R, TEMP: R) {
+pub(super) fn maximum<R: Real>(VALUE: &mut R, TEMP: R) {
     if *VALUE < TEMP || TEMP.is_nan() {
         *VALUE = TEMP;
     }
@@ -242,14 +247,20 @@ pub(super) fn triangle(UPLO: u8) -> NormResult<Region> {
     }
 }
 
-pub(super) enum Diagonal<'a, T> {
+#[derive(Clone, Copy)]
+pub(super) enum Layout {
+    Dense(i32),
+    Band(i32, i32),
+    Packed,
+}
+
+pub(super) enum Diagonal {
     Explicit,
     Unit,
     Mirrored {
         upper: bool,
         hermitian: bool,
-        A: &'a [T],
-        LDA: i32,
+        layout: Layout,
     },
 }
 
@@ -260,8 +271,8 @@ pub(super) fn column_norm<'a, R: Real, T: Entry<R> + 'a>(
     M: usize,
     N: usize,
     WORK: &mut [R],
-    mode: Diagonal<'a, T>,
-    mut column: impl FnMut(usize, bool) -> (usize, &'a [T]),
+    mode: Diagonal,
+    column: impl Fn(usize, bool) -> (usize, &'a [T]),
 ) -> NormResult<R> {
     let unit = matches!(mode, Diagonal::Unit);
     let mirrored = matches!(mode, Diagonal::Mirrored { .. });
@@ -273,11 +284,7 @@ pub(super) fn column_norm<'a, R: Real, T: Entry<R> + 'a>(
             ..
         }
     );
-    let diagonal = |J: usize| {
-        let Diagonal::Mirrored { A, LDA, .. } = mode else {
-            unreachable!()
-        };
-        let value = A[J * LDA as usize + J];
+    let diagonal = |value: T| {
         if hermitian {
             value.real().abs()
         } else {
@@ -294,7 +301,7 @@ pub(super) fn column_norm<'a, R: Real, T: Entry<R> + 'a>(
                 let (start, entries) = column(J, unit);
                 for (I, &value) in entries.iter().enumerate() {
                     let TEMP = if hermitian && start + I == J {
-                        diagonal(J)
+                        diagonal(value)
                     } else {
                         value.magnitude()
                     };
@@ -320,13 +327,16 @@ pub(super) fn column_norm<'a, R: Real, T: Entry<R> + 'a>(
                 WORK[seed..].fill(R::ZERO);
             }
             for J in 0..N {
+                let (start, entries) = column(J, unit);
                 let mut SUM = if mirrored && !upper {
-                    WORK[J] + diagonal(J)
+                    WORK[J] + diagonal(entries[0])
                 } else {
                     R::ZERO
                 };
-                let (start, entries) = column(J, mirrored || unit);
-                for (I, &value) in entries.iter().enumerate() {
+                let first = usize::from(mirrored && !upper);
+                let end = entries.len() - usize::from(upper);
+                for I in first..end {
+                    let value = entries[I];
                     let ABSA = value.magnitude();
                     if mirrored {
                         SUM += ABSA;
@@ -334,7 +344,7 @@ pub(super) fn column_norm<'a, R: Real, T: Entry<R> + 'a>(
                     WORK[start + I] += ABSA;
                 }
                 if upper {
-                    WORK[J] = SUM + diagonal(J);
+                    WORK[J] = SUM + diagonal(entries[end]);
                 } else if mirrored {
                     maximum(&mut VALUE, SUM);
                 }
@@ -357,19 +367,39 @@ pub(super) fn column_norm<'a, R: Real, T: Entry<R> + 'a>(
                     combine_column(&mut SSQ, entries, 1);
                 }
             }
-            if let Diagonal::Mirrored { A, LDA, .. } = mode {
-                SSQ[1] = (R::ONE + R::ONE) * SSQ[1];
-                if hermitian {
-                    // The real diagonal continues the off-diagonal accumulation directly.
-                    let [scale, sumsq] = &mut SSQ;
-                    for I in 0..N {
-                        A[I * LDA as usize + I].real().accumulate(scale, sumsq);
+            if let Diagonal::Mirrored { layout, .. } = mode {
+                if !matches!(layout, Layout::Band(0, _)) {
+                    SSQ[1] = (R::ONE + R::ONE) * SSQ[1];
+                }
+                let via_lassq = !hermitian && !matches!(layout, Layout::Packed);
+                if via_lassq {
+                    let step = match layout {
+                        Layout::Dense(LDA) => {
+                            LDA.checked_add(1).ok_or(LapackError::IntegerOverflow)?
+                        }
+                        Layout::Band(_, LDAB) => LDAB,
+                        Layout::Packed => unreachable!(),
+                    };
+                    positive_extent(N as i32, step).ok_or(LapackError::IntegerOverflow)?;
+                }
+                // Only LANHE extends the off-diagonal reduction directly.
+                // The packed diagonal loop in LANSP never forces a NaN rescale.
+                let direct = hermitian && matches!(layout, Layout::Dense(_));
+                let mut COLSSQ = if direct { SSQ } else { [R::ZERO, R::ONE] };
+                let [scale, sumsq] = &mut COLSSQ;
+                for I in 0..N {
+                    let (start, entries) = column(I, false);
+                    let value = entries[I - start];
+                    if hermitian {
+                        value.real().accumulate(scale, sumsq, false);
+                    } else {
+                        value.accumulate(scale, sumsq, via_lassq);
                     }
+                }
+                if direct {
+                    SSQ = COLSSQ;
                 } else {
-                    let step = LDA.checked_add(1).ok_or(LapackError::IntegerOverflow)?;
-                    let end =
-                        positive_extent(N as i32, step).ok_or(LapackError::IntegerOverflow)?;
-                    combine_column(&mut SSQ, &A[..end], step as usize);
+                    combssq(&mut SSQ, &COLSSQ);
                 }
             }
             VALUE = SSQ[0] * SSQ[1].sqrt();
@@ -386,7 +416,7 @@ pub(super) fn dense_norm<R: Real, T: Entry<R>>(
     LDA: i32,
     WORK: &mut [R],
     region: Region,
-    mode: Diagonal<'_, T>,
+    mode: Diagonal,
 ) -> NormResult<R> {
     if M.min(N) == 0 {
         return Ok(R::ZERO);
@@ -441,7 +471,7 @@ macro_rules! stored_norms {
             if $n == 0 { return Ok(0.0); }
             let region = triangle($uplo)?;
             let mode = Diagonal::Mirrored {
-                upper: matches!(region, Region::Upper), hermitian: $hermitian, A:$a, LDA:$lda,
+                upper: matches!(region, Region::Upper), hermitian: $hermitian, layout: Layout::Dense($lda),
             };
             dense_norm($norm, $n, $n, $a, $lda, $work, region, mode)
         })+

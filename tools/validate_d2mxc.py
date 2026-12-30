@@ -64,7 +64,7 @@ def main():
     driver = translation.emit(raw, definition, "driver", ["rho"])
     cases = list(map(harness.float_bits, corpus(args.seed, args.random_cases)))
     inputs = "".join(f"{word:016x}\n" for word in cases)
-    files = ("src/ph.rs", "src/xc/corr_lda.rs", "tools/d2mxc_probe.rs")
+    files = ("src/ph/mod.rs", "src/xc/corr_lda.rs", "tools/d2mxc_probe.rs")
     report = harness.metadata(compiler, env, __file__, files)
     report["comparison_tools_sha256"].update(harness.source_hashes(translation.HELPERS))
     report.update(seed=args.seed, cases=len(cases), comparisons=[], corpus_sha256=harness.sha(inputs.encode()),

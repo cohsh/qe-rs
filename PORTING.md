@@ -50,7 +50,21 @@ python3 -B tools/plan_occupations.py --changed src/smearing.rs --changed src/epw
 
 Omit `--changed` for all seven groups. The integer occupation calls share the spin filter and band grid in `sumkg.rs`. Selecting that owner also schedules the integer path, even when only its smearing code changed. The adapter checks declarations against the source map and supplies their pinned inputs, Rust owners and direct dependencies to Port2Rust. Read `waves` in order. Groups in one wave have no mutual dependencies in this graph. Use `suggested_cases` only for focused tests.
 
-The scope covers the serial routines listed in the adapter. It excludes other uses of the same files, MPI reductions and full programs. A change to `src/ph.rs`, for example, can affect both `dos_ef` and the unrelated `d2mxc`. Run the full suite when the impact extends beyond the graph. The plan grants no verification status.
+The scope covers the serial routines listed in the adapter. It excludes other uses of the same files, MPI reductions and full programs. A change to `src/ph/mod.rs`, for example, can affect both `dos_ef` and the unrelated `d2mxc`. Run the full suite when the impact extends beyond the graph. The plan grants no verification status.
+
+## Follow changes through the local Hamiltonian
+
+For an edit in the serial plane-wave path, the same Port2Rust plan can select the source batch, produce signature drafts and select comparison drivers. The FFT descriptor and reciprocal-vector builders form one group because they share index computation. A change in the FFT driver reaches the wave transforms and the local Hamiltonian.
+
+```sh
+python3 -B tools/plan_occupations.py --scope pw-action --changed src/pw/fft_wave.rs
+python3 -B tools/translation.py --source "$QE_REFERENCE" --batch --drafts \
+  --connected pw-action src/pw/fft_wave.rs PW/src/kpoint_grid.f90
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
+  --pw-changed src/pw/fft_wave.rs --pw-changed PW/src/kpoint_grid.f90 --batch-build --jobs 2
+```
+
+The connected batch reads each selected source once. The plan groups direct dependencies and preserves common source identities. An unknown change is an error. This focused selection excludes callers outside the listed PW groups. Run the complete suite for shared numerical libraries and release checks.
 
 ## Complete a group in one verification run
 

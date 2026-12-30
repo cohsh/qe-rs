@@ -1,3 +1,4 @@
+// STRSV, CTRSV, ZTRSV added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS3.7.0 BLAS/SRC/dtrsv.f at QE7.6
 // external/lapack 12d825396fcef1e0a1b27be9f119f9e554621e55.
 // Copyright University of Tennessee, University of California Berkeley,
@@ -12,6 +13,15 @@ triangular_entry! {
     /// Solve op(A)*X=X in place using the original triangular scalar algorithm.
     pub fn DTRSV(UPLO, TRANS, DIAG, N, A: &[f64], (LDA), X, INCX) { Solve, b"DTRSV " }
 }
+triangular_entry! {
+    pub fn STRSV(UPLO, TRANS, DIAG, N, A: &[f32], (LDA), X, INCX) { Solve, b"STRSV " }
+}
+triangular_entry! {
+    pub fn CTRSV(UPLO, TRANS, DIAG, N, A: &[Complex32], (LDA), X, INCX) { Solve, b"CTRSV " }
+}
+triangular_entry! {
+    pub fn ZTRSV(UPLO, TRANS, DIAG, N, A: &[Complex64], (LDA), X, INCX) { Solve, b"ZTRSV " }
+}
 
 #[cfg(test)]
 mod tests {
@@ -19,6 +29,16 @@ mod tests {
 
     fn poison() -> f64 {
         f64::from_bits(0xFFF8_0000_0000_002A)
+    }
+
+    #[test]
+    fn conjugate_solve_divides_by_the_conjugated_diagonal_with_reversed_stride() {
+        let z = |re, im| Complex32 { re, im };
+        let guard = z(97.0, -31.0);
+        let a = [z(0.0, 1.0), guard, z(1.0, 1.0), z(2.0, 0.0)];
+        let mut x = [z(-1.0, 3.0), guard, z(2.0, -1.0)];
+        CTRSV(b'U', b'C', b'N', 2, &a, 2, &mut x, -2).unwrap();
+        assert_eq!(x, [z(-2.0, 1.0), guard, z(1.0, 2.0)]);
     }
 
     #[test]

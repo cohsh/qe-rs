@@ -6,14 +6,19 @@
 mod allocate_wfc;
 mod efermig;
 pub mod fft_ggen;
+pub mod fft_helper_subroutines;
 pub mod fft_param;
+#[allow(non_snake_case, reason = "Preserve the FFTXlib module name")]
+pub mod fft_scalar_FFTW;
 pub mod fft_support;
 pub mod fft_types;
+pub mod fft_wave;
 pub mod geometry;
 mod gk_sort;
 pub mod gvecs;
 pub mod gvect;
 mod gweights;
+pub mod hamiltonian;
 mod init_run;
 mod input;
 mod iweights;

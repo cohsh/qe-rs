@@ -1,3 +1,4 @@
+// CHEMM added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS 3.7.0 BLAS/SRC/zhemm.f at QE7.6 LAPACK
 // 12d825396fcef1e0a1b27be9f119f9e554621e55. Original11371B SHA256
 // f912b9e2a1f4599d5b394fb4213856e579a8ce281a9af687472a84f3c2285cea.
@@ -20,96 +21,59 @@
 
 use super::access::*;
 
-matrix_update! {
-/// Original C := ALPHA*A*B+BETA*C or ALPHA*B*A+BETA*C.
-/// Only UPLO and real diagonal A components participate in arithmetic.
-/// Original invalid arguments produce the existing structured XERBLA event.
-pub fn ZHEMM(SIDE, UPLO, M, N, ALPHA, A, LDA, B, LDB, BETA: Complex64, C, LDC) {
-    structured_mm(true, SIDE, UPLO, M, N, ALPHA, A, LDA, B, LDB, BETA, C, LDC)
-}
-}
+// Original C := ALPHA*A*B+BETA*C or ALPHA*B*A+BETA*C.
+// Only UPLO and real diagonal A components participate in arithmetic.
+// Original invalid arguments produce the existing structured XERBLA event.
 
 // The Hermitian and symmetric variants share every loop and store. Only
 // mirrored entries and the imaginary part of the diagonal differ.
-pub(super) fn structured_mm(
+pub(super) fn structured_mm<R: Real>(
     hermitian: bool,
     SIDE: u8,
     UPLO: u8,
     M: i32,
     N: i32,
-    ALPHA: Complex64,
-    A: &[Complex64],
+    ALPHA: Complex<R>,
+    A: &[Complex<R>],
     LDA: i32,
-    B: &[Complex64],
+    B: &[Complex<R>],
     LDB: i32,
-    BETA: Complex64,
-    C: &mut [Complex64],
+    BETA: Complex<R>,
+    C: &mut [Complex<R>],
     LDC: i32,
 ) -> Result<(), MatrixError> {
-    let mirrored = |value: Complex64| if hermitian { DCONJG(value) } else { value };
-    let diagonal = |value: Complex64| {
+    let mirrored = |value: Complex<R>| if hermitian { DCONJG(value) } else { value };
+    let diagonal = |value: Complex<R>| {
         if hermitian {
             complex_from_real(DBLE(value))
         } else {
             value
         }
     };
-    let (mut TEMP1, mut TEMP2, mut I, mut INFO, mut J, mut K, NROWA, UPPER);
-
-    if LSAME(SIDE, b'L') {
-        NROWA = M;
-    } else {
-        NROWA = N;
-    }
-    UPPER = LSAME(UPLO, b'U');
-
-    INFO = 0;
-    if !LSAME(SIDE, b'L') && !LSAME(SIDE, b'R') {
-        INFO = 1;
-    } else if !UPPER && !LSAME(UPLO, b'L') {
-        INFO = 2;
-    } else if M < 0 {
-        INFO = 3;
-    } else if N < 0 {
-        INFO = 4;
-    } else if LDA < 1.max(NROWA) {
-        INFO = 7;
-    } else if LDB < 1.max(M) {
-        INFO = 9;
-    } else if LDC < 1.max(M) {
-        INFO = 12;
-    }
-    if INFO != 0 {
-        return Err(illegal(if hermitian { b"ZHEMM " } else { b"ZSYMM " }, INFO));
-    }
-    if M == 0 || N == 0 || (ALPHA == ZERO && BETA == ONE) {
+    let (mut TEMP1, mut TEMP2, mut I, mut J, mut K);
+    let UPPER = super::access::structured_check::<R>(
+        if hermitian { b"ZHEMM " } else { b"ZSYMM " },
+        SIDE,
+        UPLO,
+        M,
+        N,
+        LDA,
+        LDB,
+        LDC,
+    )?;
+    if super::access::quick_product(M, N, 1, ALPHA, BETA, || {
+        super::access::scale_matrix(M, N, None, BETA, C, LDC)
+    })? {
         return Ok(());
     }
 
-    if ALPHA == ZERO {
-        if BETA == ZERO {
-            source_do!(J, 1_i32, N, 1_i32, {
-                source_do!(I, 1_i32, M, 1_i32, {
-                    matrix_set(C, I, J, LDC, "C", ZERO)?;
-                });
-            });
-        } else {
-            source_do!(J, 1_i32, N, 1_i32, {
-                source_do!(I, 1_i32, M, 1_i32, {
-                    let value = complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
-                    matrix_set(C, I, J, LDC, "C", value)?;
-                });
-            });
-        }
-        return Ok(());
-    }
-
+    let zero = Complex::<R>::default();
     if LSAME(SIDE, b'L') {
         if UPPER {
             source_do!(J, 1_i32, N, 1_i32, {
                 source_do!(I, 1_i32, M, 1_i32, {
                     TEMP1 = complex_product(ALPHA, matrix_get(B, I, J, LDB, "B")?);
-                    TEMP2 = ZERO;
+                    TEMP2 = zero;
                     source_do!(
                         K,
                         1_i32,
@@ -130,7 +94,7 @@ pub(super) fn structured_mm(
                             );
                         }
                     );
-                    if BETA == ZERO {
+                    if BETA == zero {
                         let value = complex_sum(
                             complex_product(TEMP1, diagonal(matrix_get(A, I, I, LDA, "A")?)),
                             complex_product(ALPHA, TEMP2),
@@ -152,7 +116,7 @@ pub(super) fn structured_mm(
             source_do!(J, 1_i32, N, 1_i32, {
                 source_do!(I, M, 1_i32, -1_i32, {
                     TEMP1 = complex_product(ALPHA, matrix_get(B, I, J, LDB, "B")?);
-                    TEMP2 = ZERO;
+                    TEMP2 = zero;
                     source_do!(
                         K,
                         I.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
@@ -173,7 +137,7 @@ pub(super) fn structured_mm(
                             );
                         }
                     );
-                    if BETA == ZERO {
+                    if BETA == zero {
                         let value = complex_sum(
                             complex_product(TEMP1, diagonal(matrix_get(A, I, I, LDA, "A")?)),
                             complex_product(ALPHA, TEMP2),
@@ -195,7 +159,7 @@ pub(super) fn structured_mm(
     } else {
         source_do!(J, 1_i32, N, 1_i32, {
             TEMP1 = complex_product(ALPHA, diagonal(matrix_get(A, J, J, LDA, "A")?));
-            if BETA == ZERO {
+            if BETA == zero {
                 source_do!(I, 1_i32, M, 1_i32, {
                     let value = complex_product(TEMP1, matrix_get(B, I, J, LDB, "B")?);
                     matrix_set(C, I, J, LDC, "C", value)?;
@@ -252,6 +216,11 @@ pub(super) fn structured_mm(
         });
     }
     Ok(())
+}
+
+super::access::matrix_entries! {
+    pub fn ZHEMM(SIDE, UPLO, M, N, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) { "zhemm.f", Complex64, structured_mm(true) }
+    pub fn CHEMM(SIDE, UPLO, M, N, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) { "chemm.f", Complex32, structured_mm(true) }
 }
 
 #[cfg(test)]

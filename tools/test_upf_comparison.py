@@ -5,10 +5,22 @@ import unittest
 from unittest.mock import call, patch
 
 import validate_upf as upf
+import validate_upf_sections as sections
 
 
 class UpfComparison(unittest.TestCase):
     dump = b"0000000000000000\nupf.energy 7FF8000000000001\nNAN\nupf.r NAN\nupf.shape SKIP\n"
+
+    def test_complete_sections_require_all_arrays_and_no_skips(self):
+        arrays = "".join(f"upf.{name} A\n" for name in sections.REQUIRED)
+        frame = f"@@UPF_DUMP_BEGIN\nIERR 0\n{arrays}@@UPF_DUMP_END\n"
+        cases = [sections.FIXTURE]
+        parsed = sections.parse_output(frame, cases)
+        with self.assertRaisesRegex(RuntimeError, "incomplete"):
+            sections.compare(cases, parsed, parsed)
+        for replacement in ("", "upf.beta A\nupf.beta A\n", "SKIP\n", "UNDEFINED\n"):
+            with self.assertRaises(RuntimeError):
+                sections.parse_output(frame.replace("upf.beta A\n", replacement), cases)
 
     def test_only_the_unoptimized_reader_shares_objects_with_the_writer(self):
         files = ["types.f90", "upf_dump.f90", "upf_reader_driver.f90"]

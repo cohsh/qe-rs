@@ -5,101 +5,56 @@
 // Foundation; 2000-2017 University of California Berkeley; 2006-2017
 // University of Colorado Denver. All rights reserved.
 
-//! ZSWAP, ZDOTU and ZDOTC on strided complex vectors.
-//!
-//! The swap shares the traversal in ZCOPY. Cells allow sequential feedback at
-//! repeated addresses. Mutable dummy overlap is a Rust extension. ZDOTC
-//! conjugates ZX before multiplication. Both dot products accumulate into
-//! ZTEMP in the original order and return it directly.
-#![allow(non_snake_case)]
-#![allow(
-    clippy::needless_late_init,
-    reason = "Preserve original declarations, branch and index update order"
-)]
+//! CSWAP, CDOTU, CDOTC and their double precision counterparts.
+//! Single precision additions and shared traversal, 2026-12-30.
 
-use super::access::level1_start as negative_start;
 use super::access::*;
+use super::vector::VectorResult;
 
-/// Swap in original traversal and assignment order, retaining prior stores on error.
-pub fn ZSWAP(
-    N: i32,
-    ZX: &[ComplexCell],
-    INCX: i32,
-    ZY: &[ComplexCell],
-    INCY: i32,
-) -> Result<(), VectorError> {
+pub fn ZSWAP(N: i32, ZX: &[ComplexCell], INCX: i32, ZY: &[ComplexCell], INCY: i32) -> VectorResult {
     transfer_cells(N, ZX, INCX, ZY, INCY, true)
 }
-
-/// Unconjugated complex inner product with source-order accumulation.
-pub fn ZDOTU(
+pub fn CSWAP(
     N: i32,
-    ZX: &[Complex64],
+    CX: &[ComplexCell<f32>],
     INCX: i32,
-    ZY: &[Complex64],
+    CY: &[ComplexCell<f32>],
     INCY: i32,
-) -> Result<Complex64, VectorError> {
-    dot(false, N, ZX, INCX, ZY, INCY)
+) -> VectorResult {
+    transfer_cells(N, CX, INCX, CY, INCY, true)
 }
 
-/// Conjugate only the first input, then accumulate in original order.
-pub fn ZDOTC(
-    N: i32,
-    ZX: &[Complex64],
-    INCX: i32,
-    ZY: &[Complex64],
-    INCY: i32,
-) -> Result<Complex64, VectorError> {
-    dot(true, N, ZX, INCX, ZY, INCY)
-}
-
-fn dot(
+fn dot<R: VectorReal>(
     conjugate: bool,
     N: i32,
-    ZX: &[Complex64],
+    ZX: &[Complex<R>],
     INCX: i32,
-    ZY: &[Complex64],
+    ZY: &[Complex<R>],
     INCY: i32,
-) -> Result<Complex64, VectorError> {
-    let mut ZTEMP = Complex64 { re: 0.0, im: 0.0 };
-    let op = |z| if conjugate { DCONJG(z) } else { z };
-    let (mut I, mut IX, mut IY);
-    if N <= 0 {
-        return Ok(ZTEMP);
-    }
-    if INCX == 1 && INCY == 1 {
-        I = 1_i32;
-        while I <= N {
-            ZTEMP = complex_sum(
-                ZTEMP,
-                complex_product(op(complex_value(ZX, I, "ZX")?), complex_value(ZY, I, "ZY")?),
-            );
-            I = I.checked_add(1).ok_or(VectorError::IndexOverflow)?;
-        }
-    } else {
-        IX = 1_i32;
-        IY = 1_i32;
-        if INCX < 0 {
-            IX = negative_start(N, INCX)?;
-        }
-        if INCY < 0 {
-            IY = negative_start(N, INCY)?;
-        }
-        I = 1_i32;
-        while I <= N {
-            ZTEMP = complex_sum(
-                ZTEMP,
-                complex_product(
-                    op(complex_value(ZX, IX, "ZX")?),
-                    complex_value(ZY, IY, "ZY")?,
-                ),
-            );
-            IX = IX.checked_add(INCX).ok_or(VectorError::IndexOverflow)?;
-            IY = IY.checked_add(INCY).ok_or(VectorError::IndexOverflow)?;
-            I = I.checked_add(1).ok_or(VectorError::IndexOverflow)?;
-        }
-    }
+) -> VectorResult<Complex<R>> {
+    let mut ZTEMP = Complex::default();
+    walk_pairs(N, INCX, INCY, |IX, IY| {
+        let x = *complex_at(ZX, IX, R::X)?;
+        let left = if conjugate { DCONJG(x) } else { x };
+        let right = *complex_at(ZY, IY, R::Y)?;
+        ZTEMP = complex_sum(ZTEMP, complex_product(left, right));
+        Ok(())
+    })?;
     Ok(ZTEMP)
+}
+
+macro_rules! dots {
+    ($(pub fn $name:ident($n:ident,$x:ident:&[$t:ty],$ix:ident,$y:ident,$iy:ident) { $conj:literal })+) => {
+        $(pub fn $name($n:i32,$x:&[$t],$ix:i32,$y:&[$t],$iy:i32)->VectorResult<$t>{
+            dot($conj,$n,$x,$ix,$y,$iy)
+        })+
+    }
+}
+dots! {
+    pub fn ZDOTU(N,ZX:&[Complex64],INCX,ZY,INCY) { false }
+    pub fn ZDOTC(N,ZX:&[Complex64],INCX,ZY,INCY) { true }
+    pub fn CDOTU(N,CX:&[Complex32],INCX,CY,INCY) { false }
+    pub fn CDOTC(N,CX:&[Complex32],INCX,CY,INCY) { true }
 }
 
 #[cfg(test)]

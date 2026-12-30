@@ -1,3 +1,4 @@
+// CGEMM added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS 3.7.0 BLAS/SRC/zgemm.f at QE7.6 LAPACK gitlink
 // 12d825396fcef1e0a1b27be9f119f9e554621e55. Original14333B SHA256
 // bc3ae4617f81b9558843010a3cad6ed5e0a855cb2ee5a9aed813aea02d118e44.
@@ -22,6 +23,7 @@
 
 use super::access::*;
 
+super::access::matrix_kernel! {
 /// Original `C := ALPHA*op(A)*op(B) + BETA*C`, all N/T/C branches.
 /// Argument validation precedes quick return. K0 is not replaced by generic
 /// beta scaling: transposed-A paths still evaluate ALPHA*ZERO when BETA!=ONE.
@@ -30,23 +32,9 @@ use super::access::*;
     unused_assignments,
     reason = "The original NCOLA local is assigned in both branches but never read"
 )]
-pub fn ZGEMM(
-    TRANSA: u8,
-    TRANSB: u8,
-    M: i32,
-    N: i32,
-    K: i32,
-    ALPHA: Complex64,
-    A: &[Complex64],
-    LDA: i32,
-    B: &[Complex64],
-    LDB: i32,
-    BETA: Complex64,
-    C: &mut [Complex64],
-    LDC: i32,
-) -> Result<(), MatrixError> {
-    const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
-    const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
+fn zgemm_kernel<R:Real>(TRANSA, TRANSB, M, N, K, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) [Complex<R>] {
+    let routine = b"ZGEMM ";
+    let (zero,one)=super::access::complex_constants::<R>();
     let mut TEMP;
     let mut I;
     let mut INFO;
@@ -96,29 +84,12 @@ pub fn ZGEMM(
         INFO = 13;
     }
     if INFO != 0 {
-        return Err(illegal(b"ZGEMM ", INFO));
+        return Err(super::access::illegal_kind::<R>(routine, INFO));
     }
-    if M == 0 || N == 0 || ((ALPHA == ZERO || K == 0) && BETA == ONE) {
+    if super::access::quick_product(M,N,K,ALPHA,BETA,||super::access::scale_matrix(M, N, None, BETA, C, LDC))? {
         return Ok(());
     }
 
-    if ALPHA == ZERO {
-        if BETA == ZERO {
-            source_do!(J, N, {
-                source_do!(I, M, {
-                    matrix_set(C, I, J, LDC, "C", ZERO)?;
-                });
-            });
-        } else {
-            source_do!(J, N, {
-                source_do!(I, M, {
-                    let value = complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
-                    matrix_set(C, I, J, LDC, "C", value)?;
-                });
-            });
-        }
-        return Ok(());
-    }
 
     // The right operand is always read at logical (L,J). Only the
     // transposed-A cases reduce into TEMP before updating C.
@@ -132,11 +103,11 @@ pub fn ZGEMM(
     };
     source_do!(J, N, {
         if NOTA {
-            if BETA == ZERO {
+            if BETA == zero {
                 source_do!(I, M, {
-                    c_set(C, I, J, LDC, ZERO)?;
+                    c_set(C, I, J, LDC, zero)?;
                 });
-            } else if BETA != ONE {
+            } else if BETA != one {
                 source_do!(I, M, {
                     let value = complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
                     c_set(C, I, J, LDC, value)?;
@@ -154,7 +125,7 @@ pub fn ZGEMM(
             });
         } else {
             source_do!(I, M, {
-                TEMP = ZERO;
+                TEMP = zero;
                 source_do!(L, K, {
                     let a = a_get(A, L, I, LDA)?;
                     let left = if CONJA { DCONJG(a) } else { a };
@@ -165,6 +136,12 @@ pub fn ZGEMM(
         }
     });
     Ok(())
+}
+}
+
+super::access::matrix_entries! {
+    pub fn ZGEMM(TRANSA, TRANSB, M, N, K, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) { "zgemm.f", Complex64, zgemm_kernel }
+    pub fn CGEMM(TRANSA, TRANSB, M, N, K, ALPHA, A, LDA, B, LDB, BETA, C:out, LDC) { "cgemm.f", Complex32, zgemm_kernel }
 }
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+// STBMV added from the same BLAS/SRC revision, 2026-12-30.
 // Derived from Reference BLAS3.7.0 BLAS/SRC/dtbmv.f at QE7.6
 // external/lapack 12d825396fcef1e0a1b27be9f119f9e554621e55.
 // Copyright University of Tennessee, University of California Berkeley,
@@ -11,6 +12,9 @@ use super::complex_triangular_mv::triangular_entry;
 triangular_entry! {
     /// Replace X by op(A)*X using the original in-place triangular band loops.
     pub fn DTBMV(UPLO, TRANS, DIAG, N, (K), A: &[f64], (LDA), X, INCX) { Multiply, b"DTBMV " }
+}
+triangular_entry! {
+    pub fn STBMV(UPLO, TRANS, DIAG, N, (K), A: &[f32], (LDA), X, INCX) { Multiply, b"STBMV " }
 }
 
 #[cfg(test)]

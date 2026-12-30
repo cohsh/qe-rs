@@ -126,7 +126,7 @@ setters! {
 
 // LACPY and the precision conversions visit the same column-major entries.
 // A narrowing failure returns INFO=1 before storing the offending entry.
-fn copy_matrix<T: Copy, U>(
+pub(super) fn copy_matrix<T: Copy, U>(
     part: Region,
     M: i32,
     N: i32,

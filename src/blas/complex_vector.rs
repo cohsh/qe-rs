@@ -5,137 +5,117 @@
 // Foundation; 2000-2017 University of California Berkeley; 2006-2017
 // University of Colorado Denver. All rights reserved.
 
-//! Reference BLAS complex vector reductions in binary64.
-//!
-//! A quick return skips all input reads. Checked default-integer indexing
-//! and bounds errors apply only at reached operations. The input views may
-//! overlap because none of these four procedures modifies its arguments.
-#![allow(non_snake_case)]
-#![allow(
-    clippy::assign_op_pattern,
-    clippy::let_and_return,
-    clippy::needless_late_init,
-    reason = "Preserve original result/local names, assignments and branch order"
-)]
+//! Complex Level 1 reductions, including SCABS1, SCASUM, ICAMAX and SCNRM2.
+//! Single precision additions and shared traversal, 2026-12-30.
 
-use super::access::complex_at;
-use crate::blas::VectorError;
-use crate::fortran::Complex64;
+use super::access::*;
+use super::vector::VectorResult;
 
-/// `ABS(DBLE(Z)) + ABS(DIMAG(Z))`, with the original component/addition order.
+pub(super) fn abs1<R: Real>(Z: &Complex<R>) -> R {
+    Z.re.abs() + Z.im.abs()
+}
+
 pub fn DCABS1(Z: &Complex64) -> f64 {
-    let DCABS1 = Z.re.abs() + Z.im.abs();
-    DCABS1
+    abs1(Z)
+}
+pub fn SCABS1(Z: &Complex32) -> f32 {
+    abs1(Z)
 }
 
-/// Sum of complex component absolute values; nonpositive `N`/`INCX` returns +0.
-pub fn DZASUM(N: i32, ZX: &[Complex64], INCX: i32) -> Result<f64, VectorError> {
-    let mut DZASUM = 0.0;
-    let mut STEMP = 0.0;
-    let mut I;
-    let NINCX;
-    if N <= 0 || INCX <= 0 {
-        return Ok(DZASUM);
-    }
-    if INCX == 1 {
-        I = 1_i32;
-        while I <= N {
-            STEMP = STEMP + DCABS1(complex_at(ZX, I, "ZX")?);
-            I = I.checked_add(1).ok_or(VectorError::IndexOverflow)?;
-        }
-    } else {
-        NINCX = N.checked_mul(INCX).ok_or(VectorError::IndexOverflow)?;
-        I = 1_i32;
-        while I <= NINCX {
-            STEMP = STEMP + DCABS1(complex_at(ZX, I, "ZX")?);
-            I = I.checked_add(INCX).ok_or(VectorError::IndexOverflow)?;
-        }
-    }
-    DZASUM = STEMP;
-    Ok(DZASUM)
+// SCASUM adds the two components directly to STEMP. DZASUM rounds
+// their sum in DCABS1 before adding it to STEMP.
+fn asum<R: VectorReal>(
+    N: i32,
+    ZX: &[Complex<R>],
+    INCX: i32,
+    update: impl Fn(R, &Complex<R>) -> R,
+) -> VectorResult<R> {
+    let mut STEMP = R::ZERO;
+    walk_positive(N, INCX, |I| {
+        STEMP = update(STEMP, complex_at(ZX, I, R::X)?);
+        Ok(())
+    })?;
+    Ok(STEMP)
 }
 
-/// One-based position of the first strict maximum component absolute sum.
-/// `N == 1` with positive `INCX` returns one without reading `ZX`.
-pub fn IZAMAX(N: i32, ZX: &[Complex64], INCX: i32) -> Result<i32, VectorError> {
-    let mut IZAMAX = 0;
-    let mut DMAX;
-    let mut I;
-    let mut IX;
+pub fn DZASUM(N: i32, ZX: &[Complex64], INCX: i32) -> VectorResult<f64> {
+    asum(N, ZX, INCX, |STEMP, z| STEMP + DCABS1(z))
+}
+
+pub fn SCASUM(N: i32, CX: &[Complex32], INCX: i32) -> VectorResult<f32> {
+    asum(N, CX, INCX, |STEMP, z| STEMP + z.re.abs() + z.im.abs())
+}
+
+fn iamax<R: VectorReal>(N: i32, ZX: &[Complex<R>], INCX: i32) -> VectorResult<i32> {
     if N < 1 || INCX <= 0 {
-        return Ok(IZAMAX);
+        return Ok(0);
     }
-    IZAMAX = 1;
     if N == 1 {
-        return Ok(IZAMAX);
+        return Ok(1);
     }
-    if INCX == 1 {
-        DMAX = DCABS1(complex_at(ZX, 1, "ZX")?);
-        I = 2_i32;
-        while I <= N {
-            if DCABS1(complex_at(ZX, I, "ZX")?) > DMAX {
-                IZAMAX = I;
-                DMAX = DCABS1(complex_at(ZX, I, "ZX")?);
-            }
-            I = I.checked_add(1).ok_or(VectorError::IndexOverflow)?;
+    let mut IZAMAX = 1;
+    let mut DMAX = abs1(complex_at(ZX, 1, R::X)?);
+    let mut IX = 1_i32.checked_add(INCX).ok_or(VectorError::IndexOverflow)?;
+    let mut I = 2;
+    while I <= N {
+        let value = abs1(complex_at(ZX, IX, R::X)?);
+        if value > DMAX {
+            IZAMAX = I;
+            DMAX = value;
         }
-    } else {
-        IX = 1_i32;
-        DMAX = DCABS1(complex_at(ZX, 1, "ZX")?);
         IX = IX.checked_add(INCX).ok_or(VectorError::IndexOverflow)?;
-        I = 2_i32;
-        while I <= N {
-            if DCABS1(complex_at(ZX, IX, "ZX")?) > DMAX {
-                IZAMAX = I;
-                DMAX = DCABS1(complex_at(ZX, IX, "ZX")?);
-            }
-            IX = IX.checked_add(INCX).ok_or(VectorError::IndexOverflow)?;
-            I = I.checked_add(1).ok_or(VectorError::IndexOverflow)?;
-        }
+        I = I.checked_add(1).ok_or(VectorError::IndexOverflow)?;
     }
     Ok(IZAMAX)
 }
 
-/// Original scaled real-then-imaginary sum of squares, including its IEEE paths.
-/// Repeated infinities may yield NaN, as in the original recurrence.
-pub fn DZNRM2(N: i32, X: &[Complex64], INCX: i32) -> Result<f64, VectorError> {
-    const ONE: f64 = 1.0;
-    const ZERO: f64 = 0.0;
-    let NORM;
-    let mut SCALE;
-    let mut SSQ;
-    let mut IX;
+pub fn IZAMAX(N: i32, ZX: &[Complex64], INCX: i32) -> VectorResult<i32> {
+    iamax(N, ZX, INCX)
+}
+pub fn ICAMAX(N: i32, CX: &[Complex32], INCX: i32) -> VectorResult<i32> {
+    iamax(N, CX, INCX)
+}
+
+fn nrm2<R: Real>(N: i32, X: &[Complex<R>], INCX: i32) -> VectorResult<R> {
     if N < 1 || INCX < 1 {
-        NORM = ZERO;
-    } else {
-        SCALE = ZERO;
-        SSQ = ONE;
-        // Additional Rust local for the original DO upper-bound expression.
-        let loop_upper = N
-            .checked_sub(1)
-            .and_then(|value| value.checked_mul(INCX))
-            .and_then(|value| 1_i32.checked_add(value))
-            .ok_or(VectorError::IndexOverflow)?;
-        IX = 1_i32;
-        while IX <= loop_upper {
-            let value = complex_at(X, IX, "X")?;
-            for part in [value.re, value.im] {
-                if part != ZERO {
-                    let TEMP = part.abs();
-                    crate::precision::lassq_step(TEMP, &mut SCALE, &mut SSQ);
-                }
-            }
-            IX = IX.checked_add(INCX).ok_or(VectorError::IndexOverflow)?;
-        }
-        NORM = SCALE * SSQ.sqrt();
+        return Ok(R::ZERO);
     }
-    let DZNRM2 = NORM;
-    Ok(DZNRM2)
+    let mut SCALE = R::ZERO;
+    let mut SSQ = R::ONE;
+    let loop_upper =
+        crate::precision::positive_extent(N, INCX).ok_or(VectorError::IndexOverflow)? as i32;
+    let mut IX = 1;
+    while IX <= loop_upper {
+        let value = complex_at(X, IX, "X")?;
+        for part in [value.re, value.im] {
+            if part != R::ZERO {
+                crate::precision::lassq_step(part, &mut SCALE, &mut SSQ);
+            }
+        }
+        IX = IX.checked_add(INCX).ok_or(VectorError::IndexOverflow)?;
+    }
+    Ok(SCALE * SSQ.sqrt())
+}
+
+pub fn DZNRM2(N: i32, X: &[Complex64], INCX: i32) -> VectorResult<f64> {
+    nrm2(N, X, INCX)
+}
+pub fn SCNRM2(N: i32, X: &[Complex32], INCX: i32) -> VectorResult<f32> {
+    nrm2(N, X, INCX)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scasum_rounds_after_each_component() {
+        let large = 16_777_216.0_f32;
+        let cx = [Complex32::from_real(large), Complex32 { re: -1.0, im: 1.0 }];
+        // The two unit increments are each half an ulp at this magnitude.
+        assert_eq!(SCASUM(2, &cx, 1), Ok(large));
+        assert_eq!(SCABS1(&cx[1]), 2.0);
+    }
 
     #[test]
     fn quick_returns_and_single_max_do_not_read_storage() {

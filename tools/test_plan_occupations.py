@@ -25,8 +25,8 @@ class OccupationPlan(unittest.TestCase):
         entry("PW/src/efermig.f90", ["src/pw/efermig.rs"], "efermig")
         entry("PW/src/gweights.f90", ["src/pw/gweights.rs"], "gweights_only", "gweights", "gweights_mix")
         entry("epw.f90", ["src/epw/utilities.rs"], "dos_ef_seq", "fermi_dirac")
-        entry("elphon.f90", ["src/ph.rs", "src/epw/utilities.rs"], "dos_ef")
-        entry("d2mxc.f90", ["src/ph.rs"], "d2mxc")
+        entry("elphon.f90", ["src/ph/mod.rs", "src/epw/utilities.rs"], "dos_ef")
+        entry("d2mxc.f90", ["src/ph/mod.rs"], "d2mxc")
         for replacement in (
             patch.object(occupations.port_status, "read_map", return_value=({}, self.mapped, 0, set())),
             patch.object(occupations.oracle, "source_hashes", side_effect=lambda paths: dict.fromkeys(paths, "hash")),
@@ -63,7 +63,7 @@ class OccupationPlan(unittest.TestCase):
         self.assertEqual(result["suggested_cases"], ["fermi", "smearing"])
         out = io.StringIO()
         with redirect_stdout(out):
-            occupations.main(["--changed", "src/ph.rs", "--changed", "PW/src/gweights.f90"])
+            occupations.main(["--changed", "src/ph/mod.rs", "--changed", "PW/src/gweights.f90"])
         self.assertEqual(set(json.loads(out.getvalue())["groups"]), {"ph_dos_ef", "gweights"})
 
     def test_reject_unknown_or_ambiguous_scope(self):
@@ -75,3 +75,21 @@ class OccupationPlan(unittest.TestCase):
         del self.mapped["PW/src/efermig.f90"]
         with self.assertRaisesRegex(ValueError, "efermig"):
             occupations.plan()
+
+
+class PlaneWavePlan(unittest.TestCase):
+    def test_fft_changes_reach_both_hamiltonian_entry_points(self):
+        plan = occupations.plan(["FFTXlib/src/fft_scalar.FFTW.f90", "src/pw/fft_wave.rs"], scope="pw-action")
+        self.assertEqual(plan["waves"], [["wave"], ["hamiltonian"]])
+        self.assertEqual(plan["suggested_cases"], ["pw_action"])
+        self.assertEqual(len(plan["source_paths"]), len(set(plan["source_paths"])))
+        self.assertIn("PW/src/vloc_psi_acc.f90", plan["source_paths"])
+        self.assertIn("PW/src/h_psi.f90", plan["source_paths"])
+
+    def test_joint_reciprocal_owner_and_independent_geometry(self):
+        plan = occupations.plan(["src/pw/fft_types.rs", "PW/src/kpoint_grid.f90"], scope="pw-action")
+        self.assertEqual(plan["waves"], [["geometry", "reciprocal"], ["wave"], ["hamiltonian"]])
+        self.assertIn("Modules/recvec_subs.f90", plan["source_paths"])
+        self.assertEqual(plan["suggested_cases"], ["pw_action", "pw_geometry"])
+        with self.assertRaises(ValueError):
+            occupations.plan(["src/pw/geometry.rs", "src/pw/not_mapped.rs"], scope="pw-action")

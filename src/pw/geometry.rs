@@ -137,7 +137,7 @@ pub fn check_atoms(
 }
 
 // k varies fastest. The enclosing grid product has already been checked.
-fn position([i, j, k]: [i32; 3], [_, nk2, nk3]: [i32; 3]) -> usize {
+pub(crate) fn position([i, j, k]: [i32; 3], [_, nk2, nk3]: [i32; 3]) -> usize {
     (k + j * nk3 + i * nk2 * nk3) as usize
 }
 

@@ -7,28 +7,34 @@
 #![allow(non_snake_case)]
 
 mod access;
+pub(crate) use access::Scalar;
 
-pub mod complex_dot;
-pub mod complex_hermitian_band_mv;
-pub mod complex_hermitian_mm;
-pub mod complex_hermitian_mv;
-pub mod complex_hermitian_packed_mv;
-pub mod complex_hermitian_packed_rank;
-pub mod complex_hermitian_rank;
-pub mod complex_hermitian_rank2k;
-pub mod complex_hermitian_rankk;
-pub mod complex_matrix;
-pub mod complex_mv;
-pub mod complex_rank1;
-pub mod complex_symmetric_mm;
-pub mod complex_symmetric_rank2k;
-pub mod complex_symmetric_rankk;
-pub mod complex_triangular_band_mv;
-pub mod complex_triangular_mm;
-pub mod complex_triangular_mv;
-pub mod complex_triangular_packed_mv;
-pub mod complex_update;
-pub mod complex_vector;
+macro_rules! complex_modules {
+    ($($module:ident),+ $(,)?) => {$(pub mod $module; pub use $module::*;)+};
+}
+complex_modules!(
+    complex_dot,
+    complex_hermitian_band_mv,
+    complex_hermitian_mm,
+    complex_hermitian_mv,
+    complex_hermitian_packed_mv,
+    complex_hermitian_packed_rank,
+    complex_hermitian_rank,
+    complex_hermitian_rank2k,
+    complex_hermitian_rankk,
+    complex_matrix,
+    complex_mv,
+    complex_rank1,
+    complex_symmetric_mm,
+    complex_symmetric_rank2k,
+    complex_symmetric_rankk,
+    complex_triangular_band_mv,
+    complex_triangular_mm,
+    complex_triangular_mv,
+    complex_triangular_packed_mv,
+    complex_update,
+    complex_vector,
+);
 pub mod matrix;
 pub(crate) mod matrix_in;
 pub mod rotations;
@@ -46,42 +52,23 @@ pub mod triangular_packed_mv;
 pub mod triangular_packed_solve_mv;
 pub mod triangular_solve_mv;
 pub mod vector;
-pub use complex_dot::{ZDOTC, ZDOTU, ZSWAP};
-pub use complex_hermitian_band_mv::ZHBMV;
-pub use complex_hermitian_mm::ZHEMM;
-pub use complex_hermitian_mv::ZHEMV;
-pub use complex_hermitian_packed_mv::ZHPMV;
-pub use complex_hermitian_packed_rank::{ZHPR, ZHPR2};
-pub use complex_hermitian_rank::{ZHER, ZHER2};
-pub use complex_hermitian_rank2k::ZHER2K;
-pub use complex_hermitian_rankk::ZHERK;
-pub use complex_matrix::ZGEMM;
-pub use complex_mv::ZGEMV;
-pub use complex_rank1::{ZGERC, ZGERU};
-pub use complex_symmetric_mm::ZSYMM;
-pub use complex_symmetric_rank2k::ZSYR2K;
-pub use complex_symmetric_rankk::ZSYRK;
-pub use complex_triangular_band_mv::ZTBMV;
-pub use complex_triangular_mm::ZTRMM;
-pub use complex_triangular_mv::ZTRMV;
-pub use complex_triangular_packed_mv::ZTPMV;
-pub use complex_update::{ZAXPY, ZCOPY, ZDSCAL, ZSCAL};
-pub use complex_vector::{DCABS1, DZASUM, DZNRM2, IZAMAX};
+pub use matrix::{DGEMM, DGEMV, DGER, SGEMM, SGEMV, SGER};
 pub use rotations::{
     CROTG, CSROT, DROT, DROTG, DROTM, DROTMG, RotmgError, SROT, SROTG, SROTM, SROTMG, ZDROT, ZROTG,
 };
-pub use symmetric_mm::DSYMM;
-pub use symmetric_mv::DSYMV;
-pub use symmetric_packed_rank::{DSPR, DSPR2};
-pub use symmetric_rank::{DSYR, DSYR2};
-pub use symmetric_rank2k::DSYR2K;
-pub use symmetric_rankk::DSYRK;
-pub use symmetric_storage_mv::{DSBMV, DSPMV};
-pub use triangular_band_mv::DTBMV;
-pub use triangular_band_solve_mv::DTBSV;
-pub use triangular_packed_mv::DTPMV;
-pub use triangular_packed_solve_mv::DTPSV;
-pub use triangular_solve_mv::DTRSV;
+pub use symmetric_mm::{DSYMM, SSYMM};
+pub use symmetric_mv::{DSYMV, SSYMV};
+pub use symmetric_packed_rank::{DSPR, DSPR2, SSPR, SSPR2};
+pub use symmetric_rank::{DSYR, DSYR2, SSYR, SSYR2};
+pub use symmetric_rank2k::{DSYR2K, SSYR2K};
+pub use symmetric_rankk::{DSYRK, SSYRK};
+pub use symmetric_storage_mv::{DSBMV, DSPMV, SSBMV, SSPMV};
+pub use triangular::{CTRSM, DTRMM, DTRMV, DTRSM, STRMM, STRMV, STRSM, ZTRSM};
+pub use triangular_band_mv::{DTBMV, STBMV};
+pub use triangular_band_solve_mv::{CTBSV, DTBSV, STBSV, ZTBSV};
+pub use triangular_packed_mv::{DTPMV, STPMV};
+pub use triangular_packed_solve_mv::{CTPSV, DTPSV, STPSV, ZTPSV};
+pub use triangular_solve_mv::{CTRSV, DTRSV, STRSV, ZTRSV};
 pub use vector::{
     DASUM, DAXPY, DCOPY, DDOT, DSCAL, DSDOT, DSWAP, IDAMAX, ISAMAX, SASUM, SAXPY, SCOPY, SDOT,
     SDSDOT, SSCAL, SSWAP, VectorError,

@@ -1,3 +1,4 @@
+// STRMV, STRMM, STRSM, CTRSM, ZTRSM added from the same BLAS/SRC revision, 2026-12-30.
 // Direct translations of BLAS/SRC/{dtrmv,dtrmm,dtrsm}.f at LAPACK commit
 // 12d825396fcef1e0a1b27be9f119f9e554621e55, Reference BLAS 3.7.0.
 // Copyright University of Tennessee, University of California Berkeley,
@@ -11,22 +12,15 @@
 // Indexed accumulation and multiplication operand order follow the Fortran.
 #![allow(clippy::too_many_arguments, clippy::assign_op_pattern)]
 
+use super::access::{Complex32, Complex64, Real, Scalar};
 use super::access::{
-    LSAME, MatrixError, illegal, offset, source_add, source_sub, vector_last, vector_start,
+    LSAME, MatrixError, offset, source_add, source_sub, vector_last, vector_start,
 };
 use crate::dense::{Buffer, Mat, Storage, VecView};
 
-/// x := op(A)*x. Transpose and conjugate transpose are identical for real A.
-pub fn DTRMV(
-    UPLO: u8,
-    TRANS: u8,
-    DIAG: u8,
-    N: i32,
-    A: &[f64],
-    LDA: i32,
-    X: &mut [f64],
-    INCX: i32,
-) -> Result<(), MatrixError> {
+// x := op(A)*x. Transpose and conjugate transpose are identical for real A.
+super::access::matrix_kernel! {
+fn dtrmv_kernel<R:Real>(UPLO, TRANS, DIAG, N, A, LDA, X:out, INCX) [R] {
     let mut storage = Storage::new(vec![Buffer::Read(A), Buffer::Write(X)]);
     dtrmv_in(
         &mut storage,
@@ -40,24 +34,27 @@ pub fn DTRMV(
         INCX,
     )
 }
+}
 
-/// B := alpha*op(A)*B or alpha*B*op(A), retaining the reference loop nests.
-pub fn DTRMM(
+// Both matrix operations bind disjoint buffers to the same descriptor API.
+fn triangular_public<R: Scalar>(
+    solve: bool,
     SIDE: u8,
     UPLO: u8,
     TRANSA: u8,
     DIAG: u8,
     M: i32,
     N: i32,
-    ALPHA: f64,
-    A: &[f64],
+    ALPHA: R,
+    A: &[R],
     LDA: i32,
-    B: &mut [f64],
+    B: &mut [R],
     LDB: i32,
 ) -> Result<(), MatrixError> {
     let mut storage = Storage::new(vec![Buffer::Read(A), Buffer::Write(B)]);
-    dtrmm_in(
+    triangular_matrix(
         &mut storage,
+        solve,
         SIDE,
         UPLO,
         TRANSA,
@@ -72,40 +69,8 @@ pub fn DTRMM(
     )
 }
 
-/// Solve op(A)*B=alpha*B or B*op(A)=alpha*B. Singular diagonals are not
-/// diagnosed by BLAS: the original branch-dependent IEEE arithmetic remains.
-pub fn DTRSM(
-    SIDE: u8,
-    UPLO: u8,
-    TRANSA: u8,
-    DIAG: u8,
-    M: i32,
-    N: i32,
-    ALPHA: f64,
-    A: &[f64],
-    LDA: i32,
-    B: &mut [f64],
-    LDB: i32,
-) -> Result<(), MatrixError> {
-    let mut storage = Storage::new(vec![Buffer::Read(A), Buffer::Write(B)]);
-    dtrsm_in(
-        &mut storage,
-        SIDE,
-        UPLO,
-        TRANSA,
-        DIAG,
-        M,
-        N,
-        ALPHA,
-        Mat::new(0, 0, "a"),
-        LDA,
-        Mat::new(1, 0, "b"),
-        LDB,
-    )
-}
-
-pub(crate) fn dtrmv_in(
-    storage: &mut Storage<'_>,
+pub(crate) fn dtrmv_in<R: Real>(
+    storage: &mut Storage<'_, R>,
     UPLO: u8,
     TRANS: u8,
     DIAG: u8,
@@ -115,6 +80,7 @@ pub(crate) fn dtrmv_in(
     X: VecView,
     INCX: i32,
 ) -> Result<(), MatrixError> {
+    let zero = R::ZERO;
     let upper = LSAME(UPLO, b'U');
     let nota = LSAME(TRANS, b'N');
     let NOUNIT = LSAME(DIAG, b'N');
@@ -134,7 +100,7 @@ pub(crate) fn dtrmv_in(
         0
     };
     if INFO != 0 {
-        return Err(illegal(b"DTRMV ", INFO));
+        return Err(super::access::illegal_kind::<R>(b"DTRMV ", INFO));
     }
     if N == 0 {
         return Ok(());
@@ -172,7 +138,7 @@ pub(crate) fn dtrmv_in(
     if nota {
         if upper {
             for J in 0..N {
-                if xr!(J) != 0.0 {
+                if xr!(J) != zero {
                     let TEMP = xr!(J);
                     for I in 0..J {
                         xw!(I, xr!(I) + TEMP * ar!(I, J));
@@ -184,7 +150,7 @@ pub(crate) fn dtrmv_in(
             }
         } else {
             for J in (0..N).rev() {
-                if xr!(J) != 0.0 {
+                if xr!(J) != zero {
                     let TEMP = xr!(J);
                     for I in (J + 1..N).rev() {
                         xw!(I, xr!(I) + TEMP * ar!(I, J));
@@ -221,8 +187,8 @@ pub(crate) fn dtrmv_in(
     Ok(())
 }
 
-fn matrix_arguments(
-    routine: &[u8],
+fn matrix_arguments<R: Real>(
+    routine: &[u8; 6],
     SIDE: u8,
     UPLO: u8,
     TRANSA: u8,
@@ -256,32 +222,73 @@ fn matrix_arguments(
     if INFO == 0 {
         Ok(())
     } else {
-        Err(illegal(routine, INFO))
+        Err(super::access::illegal_kind::<R>(routine, INFO))
     }
 }
 
-pub(crate) fn dtrmm_in(
-    storage: &mut Storage<'_>,
+// Keep LAPACK's shared-owner entry points independent of the public slice API.
+macro_rules! real_matrix_entry {
+    ($name:ident, $solve:literal) => {
+        pub(crate) fn $name(
+            storage: &mut Storage<'_>,
+            SIDE: u8,
+            UPLO: u8,
+            TRANSA: u8,
+            DIAG: u8,
+            M: i32,
+            N: i32,
+            ALPHA: f64,
+            A: Mat,
+            LDA: i32,
+            B: Mat,
+            LDB: i32,
+        ) -> Result<(), MatrixError> {
+            triangular_matrix(
+                storage, $solve, SIDE, UPLO, TRANSA, DIAG, M, N, ALPHA, A, LDA, B, LDB,
+            )
+        }
+    };
+}
+real_matrix_entry!(dtrmm_in, false);
+real_matrix_entry!(dtrsm_in, true);
+
+fn order(length: usize, reverse: bool) -> impl Iterator<Item = usize> {
+    (0..length).map(move |index| if reverse { length - 1 - index } else { index })
+}
+
+fn triangular_matrix<R: Scalar>(
+    storage: &mut Storage<'_, R>,
+    solve: bool,
     SIDE: u8,
     UPLO: u8,
     TRANSA: u8,
     DIAG: u8,
     M: i32,
     N: i32,
-    ALPHA: f64,
+    ALPHA: R,
     A: Mat,
     LDA: i32,
     B: Mat,
     LDB: i32,
 ) -> Result<(), MatrixError> {
-    matrix_arguments(b"DTRMM ", SIDE, UPLO, TRANSA, DIAG, M, N, LDA, LDB)?;
+    let zero = R::default();
+    let one = R::one();
+    let name = if !solve {
+        b"DTRMM "
+    } else if R::COMPLEX {
+        b"ZTRSM "
+    } else {
+        b"DTRSM "
+    };
+    matrix_arguments::<R::Kind>(name, SIDE, UPLO, TRANSA, DIAG, M, N, LDA, LDB)?;
     if M == 0 || N == 0 {
         return Ok(());
     }
     let (M, N, LDA, LDB) = (M as usize, N as usize, LDA as usize, LDB as usize);
+    let conjugate = LSAME(TRANSA, b'C');
     macro_rules! ar {
         ($I:expr,$J:expr) => {
-            storage.get(A, $I, $J, LDA)?
+            storage.get(A, $I, $J, LDA)?.conjugated(conjugate)
         };
     }
     macro_rules! br {
@@ -295,10 +302,10 @@ pub(crate) fn dtrmm_in(
             storage.set(B, $I, $J, LDB, value)?;
         }};
     }
-    if ALPHA == 0.0 {
+    if ALPHA == zero {
         for J in 0..N {
             for I in 0..M {
-                bw!(I, J, 0.0);
+                bw!(I, J, zero);
             }
         }
         return Ok(());
@@ -307,141 +314,150 @@ pub(crate) fn dtrmm_in(
     let UPPER = LSAME(UPLO, b'U');
     let nota = LSAME(TRANSA, b'N');
     let NOUNIT = LSAME(DIAG, b'N');
-    if LSIDE {
-        if nota {
-            if UPPER {
-                for J in 0..N {
-                    for K in 0..M {
-                        if br!(K, J) != 0.0 {
-                            let mut TEMP = ALPHA * br!(K, J);
-                            for I in 0..K {
-                                bw!(I, J, br!(I, J) + TEMP * ar!(I, K));
-                            }
-                            if NOUNIT {
-                                TEMP = TEMP * ar!(K, K);
-                            }
-                            bw!(K, J, TEMP);
-                        }
-                    }
-                }
-            } else {
-                for J in 0..N {
-                    for K in (0..M).rev() {
-                        if br!(K, J) != 0.0 {
-                            let TEMP = ALPHA * br!(K, J);
-                            bw!(K, J, TEMP);
-                            if NOUNIT {
-                                bw!(K, J, br!(K, J) * ar!(K, K));
-                            }
-                            for I in K + 1..M {
-                                bw!(I, J, br!(I, J) + TEMP * ar!(I, K));
-                            }
-                        }
-                    }
-                }
-            }
-        } else if UPPER {
-            for J in 0..N {
-                for I in (0..M).rev() {
-                    let mut TEMP = br!(I, J);
-                    if NOUNIT {
-                        TEMP = TEMP * ar!(I, I);
-                    }
-                    for K in 0..I {
-                        TEMP += ar!(K, I) * br!(K, J);
-                    }
-                    bw!(I, J, ALPHA * TEMP);
-                }
-            }
-        } else {
-            for J in 0..N {
+    // All inner sums traverse indices in increasing order. The outer
+    // direction preserves the in-place dependence of the selected operation.
+    let off_diagonal = |index: usize, size: usize| if UPPER { 0..index } else { index + 1..size };
+    if LSIDE && nota {
+        for J in 0..N {
+            if solve && ALPHA != one {
                 for I in 0..M {
-                    let mut TEMP = br!(I, J);
+                    bw!(I, J, ALPHA.times(br!(I, J)));
+                }
+            }
+            for K in order(M, UPPER == solve) {
+                if br!(K, J) == zero {
+                    continue;
+                }
+                if solve {
                     if NOUNIT {
-                        TEMP = TEMP * ar!(I, I);
+                        bw!(K, J, br!(K, J).over(ar!(K, K)));
                     }
-                    for K in I + 1..M {
-                        TEMP += ar!(K, I) * br!(K, J);
+                    for I in off_diagonal(K, M) {
+                        bw!(I, J, br!(I, J).minus(br!(K, J).times(ar!(I, K))));
                     }
-                    bw!(I, J, ALPHA * TEMP);
+                } else {
+                    let mut TEMP = ALPHA.times(br!(K, J));
+                    if !UPPER {
+                        bw!(K, J, TEMP);
+                        if NOUNIT {
+                            bw!(K, J, br!(K, J).times(ar!(K, K)));
+                        }
+                    }
+                    for I in off_diagonal(K, M) {
+                        bw!(I, J, br!(I, J).plus(TEMP.times(ar!(I, K))));
+                    }
+                    if UPPER {
+                        if NOUNIT {
+                            TEMP = TEMP.times(ar!(K, K));
+                        }
+                        bw!(K, J, TEMP);
+                    }
+                }
+            }
+        }
+    } else if LSIDE {
+        for J in 0..N {
+            for I in order(M, UPPER != solve) {
+                let mut TEMP = br!(I, J);
+                if solve {
+                    TEMP = ALPHA.times(TEMP);
+                } else if NOUNIT {
+                    TEMP = TEMP.times(ar!(I, I));
+                }
+                for K in off_diagonal(I, M) {
+                    let product = ar!(K, I).times(br!(K, J));
+                    TEMP = if solve {
+                        TEMP.minus(product)
+                    } else {
+                        TEMP.plus(product)
+                    };
+                }
+                if solve {
+                    if NOUNIT {
+                        TEMP = TEMP.over(ar!(I, I));
+                    }
+                    bw!(I, J, TEMP);
+                } else {
+                    bw!(I, J, ALPHA.times(TEMP));
                 }
             }
         }
     } else if nota {
-        if UPPER {
-            for J in (0..N).rev() {
-                let mut TEMP = ALPHA;
-                if NOUNIT {
-                    TEMP = TEMP * ar!(J, J);
-                }
-                for I in 0..M {
-                    bw!(I, J, TEMP * br!(I, J));
-                }
-                for K in 0..J {
-                    if ar!(K, J) != 0.0 {
-                        TEMP = ALPHA * ar!(K, J);
-                        for I in 0..M {
-                            bw!(I, J, br!(I, J) + TEMP * br!(I, K));
-                        }
-                    }
-                }
-            }
-        } else {
-            for J in 0..N {
-                let mut TEMP = ALPHA;
-                if NOUNIT {
-                    TEMP = TEMP * ar!(J, J);
-                }
-                for I in 0..M {
-                    bw!(I, J, TEMP * br!(I, J));
-                }
-                for K in J + 1..N {
-                    if ar!(K, J) != 0.0 {
-                        TEMP = ALPHA * ar!(K, J);
-                        for I in 0..M {
-                            bw!(I, J, br!(I, J) + TEMP * br!(I, K));
-                        }
-                    }
-                }
-            }
-        }
-    } else if UPPER {
-        for K in 0..N {
-            for J in 0..K {
-                if ar!(J, K) != 0.0 {
-                    let TEMP = ALPHA * ar!(J, K);
-                    for I in 0..M {
-                        bw!(I, J, br!(I, J) + TEMP * br!(I, K));
-                    }
-                }
-            }
+        for J in order(N, UPPER != solve) {
             let mut TEMP = ALPHA;
-            if NOUNIT {
-                TEMP = TEMP * ar!(K, K);
+            if !solve && NOUNIT {
+                TEMP = TEMP.times(ar!(J, J));
             }
-            if TEMP != 1.0 {
+            if !solve || ALPHA != one {
                 for I in 0..M {
-                    bw!(I, K, TEMP * br!(I, K));
+                    bw!(I, J, TEMP.times(br!(I, J)));
+                }
+            }
+            for K in off_diagonal(J, N) {
+                if ar!(K, J) != zero {
+                    if !solve {
+                        TEMP = ALPHA.times(ar!(K, J));
+                    }
+                    for I in 0..M {
+                        let prior = br!(I, J);
+                        let coefficient = if solve { ar!(K, J) } else { TEMP };
+                        let product = coefficient.times(br!(I, K));
+                        bw!(
+                            I,
+                            J,
+                            if solve {
+                                prior.minus(product)
+                            } else {
+                                prior.plus(product)
+                            }
+                        );
+                    }
+                }
+            }
+            if solve && NOUNIT {
+                TEMP = one.over(ar!(J, J));
+                for I in 0..M {
+                    bw!(I, J, TEMP.times(br!(I, J)));
                 }
             }
         }
     } else {
-        for K in (0..N).rev() {
-            for J in K + 1..N {
-                if ar!(J, K) != 0.0 {
-                    let TEMP = ALPHA * ar!(J, K);
+        for K in order(N, UPPER == solve) {
+            if solve && NOUNIT {
+                let TEMP = one.over(ar!(K, K));
+                for I in 0..M {
+                    bw!(I, K, TEMP.times(br!(I, K)));
+                }
+            }
+            for J in off_diagonal(K, N) {
+                if storage.get(A, J, K, LDA)? != zero {
+                    let TEMP = if solve {
+                        ar!(J, K)
+                    } else {
+                        ALPHA.times(ar!(J, K))
+                    };
                     for I in 0..M {
-                        bw!(I, J, br!(I, J) + TEMP * br!(I, K));
+                        let prior = br!(I, J);
+                        let product = TEMP.times(br!(I, K));
+                        bw!(
+                            I,
+                            J,
+                            if solve {
+                                prior.minus(product)
+                            } else {
+                                prior.plus(product)
+                            }
+                        );
                     }
                 }
             }
             let mut TEMP = ALPHA;
-            if NOUNIT {
-                TEMP = TEMP * ar!(K, K);
+            if !solve && NOUNIT {
+                TEMP = TEMP.times(ar!(K, K));
             }
-            if TEMP != 1.0 {
+            if TEMP != one {
                 for I in 0..M {
-                    bw!(I, K, TEMP * br!(I, K));
+                    bw!(I, K, TEMP.times(br!(I, K)));
                 }
             }
         }
@@ -449,209 +465,15 @@ pub(crate) fn dtrmm_in(
     Ok(())
 }
 
-pub(crate) fn dtrsm_in(
-    storage: &mut Storage<'_>,
-    SIDE: u8,
-    UPLO: u8,
-    TRANSA: u8,
-    DIAG: u8,
-    M: i32,
-    N: i32,
-    ALPHA: f64,
-    A: Mat,
-    LDA: i32,
-    B: Mat,
-    LDB: i32,
-) -> Result<(), MatrixError> {
-    matrix_arguments(b"DTRSM ", SIDE, UPLO, TRANSA, DIAG, M, N, LDA, LDB)?;
-    if M == 0 || N == 0 {
-        return Ok(());
-    }
-    let (M, N, LDA, LDB) = (M as usize, N as usize, LDA as usize, LDB as usize);
-    macro_rules! ar {
-        ($I:expr,$J:expr) => {
-            storage.get(A, $I, $J, LDA)?
-        };
-    }
-    macro_rules! br {
-        ($I:expr,$J:expr) => {
-            storage.get(B, $I, $J, LDB)?
-        };
-    }
-    macro_rules! bw {
-        ($I:expr,$J:expr,$v:expr) => {{
-            let value = $v;
-            storage.set(B, $I, $J, LDB, value)?;
-        }};
-    }
-    if ALPHA == 0.0 {
-        for J in 0..N {
-            for I in 0..M {
-                bw!(I, J, 0.0);
-            }
-        }
-        return Ok(());
-    }
-    let LSIDE = LSAME(SIDE, b'L');
-    let UPPER = LSAME(UPLO, b'U');
-    let nota = LSAME(TRANSA, b'N');
-    let NOUNIT = LSAME(DIAG, b'N');
-    if LSIDE {
-        if nota {
-            if UPPER {
-                for J in 0..N {
-                    if ALPHA != 1.0 {
-                        for I in 0..M {
-                            bw!(I, J, ALPHA * br!(I, J));
-                        }
-                    }
-                    for K in (0..M).rev() {
-                        if br!(K, J) != 0.0 {
-                            if NOUNIT {
-                                bw!(K, J, br!(K, J) / ar!(K, K));
-                            }
-                            for I in 0..K {
-                                bw!(I, J, br!(I, J) - br!(K, J) * ar!(I, K));
-                            }
-                        }
-                    }
-                }
-            } else {
-                for J in 0..N {
-                    if ALPHA != 1.0 {
-                        for I in 0..M {
-                            bw!(I, J, ALPHA * br!(I, J));
-                        }
-                    }
-                    for K in 0..M {
-                        if br!(K, J) != 0.0 {
-                            if NOUNIT {
-                                bw!(K, J, br!(K, J) / ar!(K, K));
-                            }
-                            for I in K + 1..M {
-                                bw!(I, J, br!(I, J) - br!(K, J) * ar!(I, K));
-                            }
-                        }
-                    }
-                }
-            }
-        } else if UPPER {
-            for J in 0..N {
-                for I in 0..M {
-                    let mut TEMP = ALPHA * br!(I, J);
-                    for K in 0..I {
-                        TEMP -= ar!(K, I) * br!(K, J);
-                    }
-                    if NOUNIT {
-                        TEMP = TEMP / ar!(I, I);
-                    }
-                    bw!(I, J, TEMP);
-                }
-            }
-        } else {
-            for J in 0..N {
-                for I in (0..M).rev() {
-                    let mut TEMP = ALPHA * br!(I, J);
-                    for K in I + 1..M {
-                        TEMP -= ar!(K, I) * br!(K, J);
-                    }
-                    if NOUNIT {
-                        TEMP = TEMP / ar!(I, I);
-                    }
-                    bw!(I, J, TEMP);
-                }
-            }
-        }
-    } else if nota {
-        if UPPER {
-            for J in 0..N {
-                if ALPHA != 1.0 {
-                    for I in 0..M {
-                        bw!(I, J, ALPHA * br!(I, J));
-                    }
-                }
-                for K in 0..J {
-                    if ar!(K, J) != 0.0 {
-                        for I in 0..M {
-                            bw!(I, J, br!(I, J) - ar!(K, J) * br!(I, K));
-                        }
-                    }
-                }
-                if NOUNIT {
-                    let TEMP = 1.0 / ar!(J, J);
-                    for I in 0..M {
-                        bw!(I, J, TEMP * br!(I, J));
-                    }
-                }
-            }
-        } else {
-            for J in (0..N).rev() {
-                if ALPHA != 1.0 {
-                    for I in 0..M {
-                        bw!(I, J, ALPHA * br!(I, J));
-                    }
-                }
-                for K in J + 1..N {
-                    if ar!(K, J) != 0.0 {
-                        for I in 0..M {
-                            bw!(I, J, br!(I, J) - ar!(K, J) * br!(I, K));
-                        }
-                    }
-                }
-                if NOUNIT {
-                    let TEMP = 1.0 / ar!(J, J);
-                    for I in 0..M {
-                        bw!(I, J, TEMP * br!(I, J));
-                    }
-                }
-            }
-        }
-    } else if UPPER {
-        for K in (0..N).rev() {
-            if NOUNIT {
-                let TEMP = 1.0 / ar!(K, K);
-                for I in 0..M {
-                    bw!(I, K, TEMP * br!(I, K));
-                }
-            }
-            for J in 0..K {
-                if ar!(J, K) != 0.0 {
-                    let TEMP = ar!(J, K);
-                    for I in 0..M {
-                        bw!(I, J, br!(I, J) - TEMP * br!(I, K));
-                    }
-                }
-            }
-            if ALPHA != 1.0 {
-                for I in 0..M {
-                    bw!(I, K, ALPHA * br!(I, K));
-                }
-            }
-        }
-    } else {
-        for K in 0..N {
-            if NOUNIT {
-                let TEMP = 1.0 / ar!(K, K);
-                for I in 0..M {
-                    bw!(I, K, TEMP * br!(I, K));
-                }
-            }
-            for J in K + 1..N {
-                if ar!(J, K) != 0.0 {
-                    let TEMP = ar!(J, K);
-                    for I in 0..M {
-                        bw!(I, J, br!(I, J) - TEMP * br!(I, K));
-                    }
-                }
-            }
-            if ALPHA != 1.0 {
-                for I in 0..M {
-                    bw!(I, K, ALPHA * br!(I, K));
-                }
-            }
-        }
-    }
-    Ok(())
+super::access::matrix_entries! {
+    pub fn DTRMV(UPLO, TRANS, DIAG, N, A, LDA, X:out, INCX) { "dtrmv.f", f64, dtrmv_kernel }
+    pub fn STRMV(UPLO, TRANS, DIAG, N, A, LDA, X:out, INCX) { "strmv.f", f32, dtrmv_kernel }
+    pub fn DTRMM(SIDE, UPLO, TRANSA, DIAG, M, N, ALPHA, A, LDA, B:out, LDB) { "dtrmm.f", f64, triangular_public(false) }
+    pub fn STRMM(SIDE, UPLO, TRANSA, DIAG, M, N, ALPHA, A, LDA, B:out, LDB) { "strmm.f", f32, triangular_public(false) }
+    pub fn DTRSM(SIDE, UPLO, TRANSA, DIAG, M, N, ALPHA, A, LDA, B:out, LDB) { "dtrsm.f", f64, triangular_public(true) }
+    pub fn ZTRSM(SIDE, UPLO, TRANSA, DIAG, M, N, ALPHA, A, LDA, B:out, LDB) { "ztrsm.f", Complex64, triangular_public(true) }
+    pub fn CTRSM(SIDE, UPLO, TRANSA, DIAG, M, N, ALPHA, A, LDA, B:out, LDB) { "ctrsm.f", Complex32, triangular_public(true) }
+    pub fn STRSM(SIDE, UPLO, TRANSA, DIAG, M, N, ALPHA, A, LDA, B:out, LDB) { "strsm.f", f32, triangular_public(true) }
 }
 
 #[cfg(test)]
