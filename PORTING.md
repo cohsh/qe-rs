@@ -82,7 +82,7 @@ This selection reaches the projector, fixed-field and SCF checks. A change to th
 
 ## Follow a change through a crystal calculation
 
-The `crystal` scope extends the electronic graph with namelists and cards, symmetry, the starting density and orbitals, PBE gradients, the Broyden factorization, the band path and forces. The plan links the small LAPACK solve to the density residual and then to the final force correction. Shared physical owners appear once in each batch.
+The `crystal` scope extends the electronic graph with namelists and cards, symmetry, the starting density and orbitals, PBE gradients, the Broyden factorization, the band path and forces. The plan links the small LAPACK solve to the density residual and follows its effects through the force correction, stress, relaxation and saved-density DOS. The metal and collinear paths include the Fermi search and the two spin blocks. A change to the density file layout selects the file and DOS groups. A change to the force kernels reaches the ionic and stress calculations. Shared physical owners appear once in each batch.
 
 ```sh
 python3 -B tools/plan_occupations.py --scope crystal --changed src/lapack/indefinite.rs

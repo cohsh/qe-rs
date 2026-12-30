@@ -36,6 +36,7 @@ type Trmv<T> = fn(u8, u8, u8, i32, &[T], i32, &mut [T], i32) -> Result<(), Matri
 pub(super) trait Householder: Factor {
     const GEMV: Gemv<Self>;
     const GER: Ger<Self>;
+    const GERU: Ger<Self>;
     const LARFG: Generate<Self>;
     const GEMM: Gemm<Self>;
     const TRMM: Trmm<Self>;
@@ -43,10 +44,11 @@ pub(super) trait Householder: Factor {
 }
 
 macro_rules! families {
-    ($($t:ty => $gemv:ident,$ger:ident,$larfg:ident,$mm:ident,$tm:ident,$tv:ident;)+)=>{
+    ($($t:ty => $gemv:ident,$ger:ident,$geru:ident,$larfg:ident,$mm:ident,$tm:ident,$tv:ident;)+)=>{
         $(impl Householder for $t {
             const GEMV:Gemv<Self>=blas::$gemv;
             const GER:Ger<Self>=blas::$ger;
+            const GERU:Ger<Self>=blas::$geru;
             const LARFG:Generate<Self>=$larfg;
             const GEMM:Gemm<Self>=blas::$mm;
             const TRMM:Trmm<Self>=blas::$tm;
@@ -55,10 +57,10 @@ macro_rules! families {
     }
 }
 families! {
-    f32=>SGEMV,SGER,SLARFG,SGEMM,STRMM,STRMV;
-    f64=>DGEMV,DGER,DLARFG,DGEMM,DTRMM,DTRMV;
-    Complex32=>CGEMV,CGERC,CLARFG,CGEMM,CTRMM,CTRMV;
-    Complex64=>ZGEMV,ZGERC,ZLARFG,ZGEMM,ZTRMM,ZTRMV;
+    f32=>SGEMV,SGER,SGER,SLARFG,SGEMM,STRMM,STRMV;
+    f64=>DGEMV,DGER,DGER,DLARFG,DGEMM,DTRMM,DTRMV;
+    Complex32=>CGEMV,CGERC,CGERU,CLARFG,CGEMM,CTRMM,CTRMV;
+    Complex64=>ZGEMV,ZGERC,ZGERU,ZLARFG,ZGEMM,ZTRMM,ZTRMV;
 }
 
 fn last<T: Scalar>(_: &[u8], columns: bool, M: i32, N: i32, A: &[T], LDA: i32) -> Outcome<i32> {

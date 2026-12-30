@@ -146,6 +146,35 @@ fn panel_product<T: Block>(
     )
 }
 
+// GE* and TZRZF use the same crossover and workspace test for
+// bottom-up panels. The requested workspace and the usable width can differ.
+pub(super) fn panel_plan(
+    k: usize,
+    nw: i32,
+    mut nb: i32,
+    LWORK: i32,
+    env: impl Fn(i32) -> Outcome<i32>,
+) -> Outcome<(usize, usize, i32)> {
+    let mut iws = nw;
+    let mut kk = 0;
+    if nb > 1 && nb < k as i32 {
+        let nx = env(3)?.max(0) as usize;
+        if nx < k {
+            iws = product(nw, nb)?;
+            let mut minimum = 2;
+            if LWORK < iws {
+                nb = LWORK / nw;
+                minimum = env(2)?.max(2);
+            }
+            if nb >= minimum && nb < k as i32 {
+                kk = k.min((k - nx).div_ceil(nb as usize) * nb as usize);
+            }
+        }
+    }
+    let nb = nb.max(1) as usize;
+    Ok((nb, kk, iws))
+}
+
 fn decompose<T: Block>(
     name: &[u8],
     form: Form,
@@ -174,7 +203,7 @@ fn decompose<T: Block>(
     let nw = lines as i32;
     let empty = if generating { lines == 0 } else { k == 0 };
     let env = |spec| ILAENV(spec, name, b" ", M, N, source_k, -1);
-    let mut nb = env(1)?;
+    let nb = env(1)?;
     let optimum = if back && empty {
         1
     } else {
@@ -191,23 +220,7 @@ fn decompose<T: Block>(
     }
     matrix("A", M, N, LDA, A.len())?;
     storage("TAU", task.tau().len(), k)?;
-    let mut iws = nw;
-    let mut kk = 0;
-    if nb > 1 && nb < k as i32 {
-        let nx = env(3)?.max(0) as usize;
-        if nx < k {
-            iws = product(nw, nb)?;
-            let mut minimum = 2;
-            if LWORK < iws {
-                nb = LWORK / nw;
-                minimum = env(2)?.max(2);
-            }
-            if nb >= minimum && nb < k as i32 {
-                kk = k.min((k - nx).div_ceil(nb as usize) * nb as usize);
-            }
-        }
-    }
-    let nb = nb.max(1) as usize;
+    let (nb, kk, iws) = panel_plan(k, nw, nb, LWORK, env)?;
     let unblocked = |task: &mut Task<'_, T>, a: &mut [T], work: &mut [T]| -> Outcome<()> {
         if kk < lines && (generating || kk < order) {
             let first = if back { 0 } else { kk };
@@ -287,7 +300,7 @@ fn decompose<T: Block>(
     Ok(0)
 }
 
-adapter!(factor<T:Block>(form:Form,m:i32,n:i32,a:&mut[T],lda:i32,tau:&mut[T],work:&mut[T],lwork:i32)
+adapter!(pub(super) factor<T:Block>(form:Form,m:i32,n:i32,a:&mut[T],lda:i32,tau:&mut[T],work:&mut[T],lwork:i32)
     -> i32, decompose(form,m,n,a,lda,Task::Factor(tau),work,lwork));
 adapter!(form_q<T:Block>(form:Form,m:i32,n:i32,k:i32,a:&mut[T],lda:i32,tau:&[T],work:&mut[T],lwork:i32)
     -> i32, generate(form,(m,n,k),(a,lda),tau,(work,lwork)));
@@ -315,23 +328,18 @@ pub(super) fn generate<T: Block>(
     )
 }
 
-pub(super) fn apply_blocks<T: Block>(
+const NBMAX: i32 = 64;
+pub(super) const LDT: i32 = NBMAX + 1;
+const TSIZE: i32 = NBMAX * LDT;
+
+pub(super) fn apply_plan(
     name: &[u8],
     form: Form,
     (SIDE, TRANS): (u8, u8),
     (M, N, K): (i32, i32, i32),
-    (A, LDA): (&[T], i32),
-    TAU: &[T],
-    (C, LDC): (&mut [T], i32),
-    (WORK, LWORK): (&mut [T], i32),
-) -> Outcome<i32> {
-    const NBMAX: i32 = 64;
-    const LDT: i32 = NBMAX + 1;
-    const TSIZE: i32 = NBMAX * LDT;
-    let (left, normal, nq) =
-        reflector::apply_args::<T>(name, form, SIDE, TRANS, M, N, K, LDA, LDC)?;
-    let nw = if left { N } else { M }.max(1);
-    work_check(name, WORK.len(), LWORK, nw, 12)?;
+    nw: i32,
+    LWORK: i32,
+) -> Outcome<(i32, i32)> {
     let env = |spec| ILAENV(spec, name, &[SIDE, TRANS], M, N, K, -1);
     let mut nb = env(1)?.min(NBMAX);
     let empty = M == 0 || N == 0;
@@ -344,6 +352,45 @@ pub(super) fn apply_blocks<T: Block>(
             .checked_add(TSIZE)
             .ok_or(LapackError::IntegerOverflow)?
     };
+    if LWORK == -1 || empty || K == 0 {
+        return Ok((optimum, 0));
+    }
+    let mut minimum = 2;
+    if nb > 1 && nb < K && LWORK < optimum {
+        nb = (LWORK - TSIZE) / nw;
+        minimum = env(2)?.max(2);
+    }
+    Ok((optimum, if nb < minimum || nb >= K { 0 } else { nb }))
+}
+
+pub(super) fn blocks(k: usize, nb: usize, ascending: bool) -> impl Iterator<Item = (usize, usize)> {
+    let count = k.div_ceil(nb);
+    (0..count).map(move |b| {
+        let i = if ascending {
+            b * nb
+        } else {
+            (count - 1 - b) * nb
+        };
+        (i, nb.min(k - i))
+    })
+}
+
+pub(super) fn apply_blocks<T: Block>(
+    name: &[u8],
+    form: Form,
+    (SIDE, TRANS): (u8, u8),
+    (M, N, K): (i32, i32, i32),
+    (A, LDA): (&[T], i32),
+    TAU: &[T],
+    (C, LDC): (&mut [T], i32),
+    (WORK, LWORK): (&mut [T], i32),
+) -> Outcome<i32> {
+    let (left, normal, nq) =
+        reflector::apply_args::<T>(name, form, SIDE, TRANS, M, N, K, LDA, LDC)?;
+    let nw = if left { N } else { M }.max(1);
+    work_check(name, WORK.len(), LWORK, nw, 12)?;
+    let empty = M == 0 || N == 0;
+    let (optimum, nb) = apply_plan(name, form, (SIDE, TRANS), (M, N, K), nw, LWORK)?;
     query(WORK, optimum)?;
     if LWORK == -1 {
         return Ok(0);
@@ -354,27 +401,14 @@ pub(super) fn apply_blocks<T: Block>(
         }
         return Ok(0);
     }
-    let mut minimum = 2;
-    if nb > 1 && nb < K && LWORK < optimum {
-        nb = (LWORK - TSIZE) / nw;
-        minimum = env(2)?.max(2);
-    }
-    if nb < minimum || nb >= K {
+    if nb == 0 {
         reflector::apply_q(name, form, SIDE, TRANS, M, N, K, A, LDA, TAU, C, LDC, WORK)?;
     } else {
         let (k, nb) = (K as usize, nb as usize);
         reflector::apply_storage(form, nq, k, (A.len(), LDA), TAU.len(), (C.len(), LDC), M, N)?;
         let (scratch, t) = WORK.split_at_mut(nw as usize * nb);
-        let blocks = k.div_ceil(nb);
-        let ascending = form.ascending(left, normal);
         let trans = block::op::<T>(!normal ^ form.row());
-        for b in 0..blocks {
-            let i = if ascending {
-                b * nb
-            } else {
-                (blocks - 1 - b) * nb
-            };
-            let ib = nb.min(k - i);
+        for (i, ib) in blocks(k, nb, form.ascending(left, normal)) {
             let (start, order) = if form.trailing() {
                 (0, nq - k + i + ib)
             } else {

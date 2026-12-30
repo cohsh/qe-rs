@@ -272,7 +272,7 @@ pub fn ZLACGV(N: i32, X: &mut [Complex64], INCX: i32) -> Result<(), LapackError>
     lacgv(N, X, INCX)
 }
 
-fn lascl2<R: Real, T: Copy>(
+pub(super) fn lascl2<R: Real, T: Copy>(
     M: i32,
     N: i32,
     D: &[R],

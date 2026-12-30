@@ -114,7 +114,9 @@ class PlaneWavePlan(unittest.TestCase):
 class CrystalPlan(unittest.TestCase):
     def test_indefinite_solve_reaches_mixing_and_forces(self):
         plan = occupations.plan(["src/lapack/indefinite.rs"], scope="crystal")
-        self.assertEqual(plan["waves"], [["factor"], ["mix"], ["scf"], ["forces"]])
+        self.assertEqual(plan["waves"][:3], [["factor"], ["mix"], ["scf"]])
+        self.assertEqual(set(plan["waves"][3]), {"forces", "density_file"})
+        self.assertEqual(set(plan["waves"][4]), {"dos", "relax", "stress"})
         self.assertEqual(plan["suggested_cases"], ["crystal", "indefinite", "scf", "structured_refine"])
         self.assertIn("PW/src/force_corr.f90", plan["source_paths"])
 
@@ -128,4 +130,13 @@ class CrystalPlan(unittest.TestCase):
     def test_force_change_does_not_repeat_unrelated_linear_algebra(self):
         selected = occupations.plan(["PW/src/force_us.f90"], scope="crystal")
         self.assertEqual(selected["suggested_cases"],["crystal"])
-        self.assertEqual(list(selected["groups"]),["forces"])
+        self.assertEqual(set(selected["groups"]), {"forces", "relax", "stress"})
+
+    def test_metal_and_restart_paths(self):
+        selected = occupations.plan(["PW/src/efermig.f90"], scope="crystal")
+        self.assertTrue({"gweights", "forces", "stress", "density_file", "dos"} <= set(selected["groups"]))
+        self.assertIn("fermi", selected["suggested_cases"])
+        selected = occupations.plan(["src/pw/io_base.rs"], scope="crystal")
+        self.assertEqual(selected["suggested_cases"], ["crystal"])
+        self.assertEqual(selected["waves"], [["density_file"], ["dos"]])
+        self.assertEqual(set(selected["source_paths"]), {"Modules/io_base.f90", "PP/src/dosg.f90"})

@@ -33,10 +33,20 @@ DEFAULT_JOBS = 1
 
 # One registry for suite selection, grouped Cargo builds and standalone probes.
 PROBES = {
+    "epw_kernels": ("epw-kernels-probe",),
+    "rz_panels": ("rz-panels-probe",),
+    "rz": ("rz-probe",),
     "cp_ions": ("cp-ions-probe",),
+    "generalized_qr": ("generalized-qr-probe",),
     "cp_cell": ("cp-cell-probe",),
+    "spectrum": ("spectrum-probe",),
+    "amv": ("amv-probe",),
+    "growth": ("growth-probe",),
     "ph_response": ("ph-response-probe",),
+    "lapacke_factor": ("lapacke-factor-probe",),
+    "lapacke_solve": ("lapacke-solve-probe",),
     "plotproj": ("plotproj",),
+    "lapacke_storage": ("lapacke-storage-probe",),
     "abcoeff_to_eps": ("abcoeff_to_eps",),
     "memory_pw4gww": ("memory_pw4gww",),
     "jdos_gaus": ("jdos_gaus",),
@@ -375,6 +385,15 @@ def parse_hex_records(output, cases, *, width):
 
 # Each probe and the evidence checker must agree on complete output records.
 VECTOR_WIDTHS = {
+    "rz_panels": 131674,
+    "rz": 2072,
+    "generalized_qr": 2276,
+    "spectrum": 232,
+    "amv": 202,
+    "growth": 1230,
+    "lapacke_factor": 6090,
+    "lapacke_solve": 6013,
+    "lapacke_storage": 2400,
     "unitary_panels": 280986,
     "general_refine": 860,
     "structured_refine": 2386,
@@ -413,6 +432,15 @@ VECTOR_WIDTHS = {
 }
 
 
+def _output_class(word):
+    value = bits_float(word)
+    if math.isnan(value):
+        return "nan"
+    if math.isinf(value):
+        return "infinite"
+    return "zero" if value == 0.0 else "finite-nonzero"
+
+
 def compare_words(cases, expected, actual, nan_policy):
     exact = 0
     nan_differences = 0
@@ -426,9 +454,16 @@ def compare_words(cases, expected, actual, nan_policy):
     nan_examples = []
     classes = Counter()
     for (name, _, inputs), wanted, got in zip(cases, expected, actual, strict=True):
+        # LAPACK records contain large repeated regions of untouched storage.
+        # Compare the entire tuple of raw words, including padding, before
+        # aggregating equal reference values for the diagnostic histogram.
+        if len(wanted) >= 128 and wanted == got:
+            for word, count in Counter(wanted).items():
+                classes[_output_class(word)] += count
+            exact += len(wanted)
+            continue
         for index, (left, right) in enumerate(zip(wanted, got, strict=True)):
-            value = bits_float(left)
-            classes["nan" if math.isnan(value) else "infinite" if math.isinf(value) else "zero" if value == 0.0 else "finite-nonzero"] += 1
+            classes[_output_class(left)] += 1
             if left == right:
                 exact += 1
                 continue
@@ -530,7 +565,7 @@ def fixed_observations(*args, validator, width, **kwargs):
 
 def vector_batch(args, source, compiler, env, report, *, validator, sources, driver,
                  cases, nan_policy="bitwise", flags=FORTRAN_FLAGS, diagnose_vectorization=False,
-                 compare=None, parse_output=None, audit=None):
+                 compare=None, parse_output=None, audit=None, build=compile_program):
     """Compare all binary64 output words for every input record."""
     name = probe_name(validator)
     inputs = "".join(" ".join(f"{word:016x}" for word in bits) + "\n" for _, _, bits in cases)
@@ -541,7 +576,7 @@ def vector_batch(args, source, compiler, env, report, *, validator, sources, dri
                     driver=driver, flags=flags, cases=cases, inputs=inputs,
                     parse_output=parse_output or partial(parse_hex_records, width=VECTOR_WIDTHS[driver_id(validator)]),
                     compare=compare or partial(compare_words, nan_policy=nan_policy),
-                    diagnose_vectorization=diagnose_vectorization, audit=audit)
+                    diagnose_vectorization=diagnose_vectorization, audit=audit, build=build)
     return finish(args, report, failures="failures", values="output_values")
 
 

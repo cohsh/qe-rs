@@ -111,3 +111,64 @@ pub fn s_crystocart(s: &Rotation, at: &Lattice, bg: &Lattice) -> Lattice {
     let sb = s.map(|column| cartesian(bg, column.map(f64::from)));
     std::array::from_fn(|j| cartesian(at, sb.map(|column| column[j])))
 }
+
+/// One-based strict minimum in input order.
+pub fn find_minimum(grid: &[f64]) -> Option<usize> {
+    let mut minvalore = *grid.first()?;
+    let mut minpos = 1;
+    for (i, &v) in grid.iter().enumerate().skip(1) {
+        if v < minvalore {
+            minvalore = v;
+            minpos = i + 1;
+        }
+    }
+    Some(minpos)
+}
+
+/// Translate plane-wave columns by the fractional phase of the selected
+/// symmetry operation, including the spinor component where present.
+pub fn fractrasl(
+    npwx: usize,
+    npol: usize,
+    igk: &[i32],
+    evc: &mut [crate::fortran::Complex64],
+    eigv1: &[crate::fortran::Complex64],
+    eig0v: crate::fortran::Complex64,
+) -> crate::basic_algebra_routines::Result<()> {
+    use crate::{ph::geometry::subscript, precision::complex_product};
+    if !(1..=2).contains(&npol)
+        || npwx == 0
+        || igk.len() > npwx
+        || evc.len() % npwx != 0
+        || evc.len() / npwx % npol != 0
+    {
+        return Err("incompatible Bloch columns".into());
+    }
+    for column in evc.chunks_exact_mut(npwx) {
+        for (ig, &index) in igk.iter().enumerate() {
+            let z = eigv1[subscript(index, eigv1.len())?];
+            column[ig] = complex_product(complex_product(column[ig], z), eig0v);
+        }
+    }
+    Ok(())
+}
+
+/// Endpoints for the interval-assisted search in sorted electronic grids.
+pub fn create_interval(
+    v: &[i32],
+    n_intval: usize,
+) -> crate::basic_algebra_routines::Result<(Vec<i32>, Vec<usize>)> {
+    if n_intval < 2 || v.is_empty() {
+        return Err("invalid interval dimensions".into());
+    }
+    let nkl = v.len() / (n_intval - 1);
+    let nkr = v.len() - nkl * (n_intval - 1);
+    let mut val_intval = Vec::new();
+    let mut pos_intval = Vec::new();
+    for i in 1..=n_intval {
+        let pos = nkl * (i - 1) + i.min(nkr) + usize::from(nkr == 0 && i < n_intval);
+        val_intval.push(v[pos - 1]);
+        pos_intval.push(pos);
+    }
+    Ok((val_intval, pos_intval))
+}

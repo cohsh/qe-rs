@@ -46,7 +46,7 @@ fn vector(name: &[u8], vect: u8) -> Outcome<bool> {
 }
 
 // Keep the underlying driver identity when looking up its block size.
-fn child(name: &[u8], form: Form) -> [u8; 6] {
+pub(super) fn child(name: &[u8], form: Form) -> [u8; 6] {
     let mut code: [u8; 6] = name.try_into().expect("six-character LAPACK name");
     code[4..].copy_from_slice(match form {
         Qr => b"QR",

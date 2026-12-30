@@ -346,8 +346,20 @@ fn finish(
     Ok(INFO)
 }
 
-// A shorter W requests the first W.len() eigenpairs through ZHEEVX.
-fn ZHEEV(N: usize, A: &mut [Z], W: &mut [f64]) -> Result<usize> {
+fn square_size(n: usize) -> Result<usize> {
+    i32::try_from(n).map_err(|_| LapackError::IntegerOverflow)?;
+    n.checked_mul(n).ok_or(LapackError::IntegerOverflow)
+}
+
+/// Dense upper matrix with LDA=N. A shorter W requests the first W.len()
+/// eigenpairs through ZHEEVX. Ignore any storage beyond the last column.
+pub(crate) fn ZHEEV(N: usize, A: &mut [Z], W: &mut [f64]) -> Result<usize> {
+    let len = square_size(N)?;
+    storage("A", A.len(), len)?;
+    storage("W", W.len(), N.min(1))?;
+    let A = &mut A[..len];
+    let count = N.min(W.len());
+    let W = &mut W[..count];
     if N == 0 {
         return Ok(0);
     }
@@ -459,8 +471,8 @@ pub fn ZHEGVX(N: usize, M: usize, A: &mut [Z], B: &mut [Z], W: &mut [f64]) -> Re
 }
 
 fn generalized(N: usize, M: usize, A: &mut [Z], B: &mut [Z], W: &mut [f64]) -> Result<usize> {
-    let n = i32::try_from(N).map_err(|_| LapackError::IntegerOverflow)?;
-    let len = N.checked_mul(N).ok_or(LapackError::IntegerOverflow)?;
+    let len = square_size(N)?;
+    let n = N as i32;
     storage("A", A.len(), len)?;
     storage("B", B.len(), len)?;
     storage("W", W.len(), M)?;

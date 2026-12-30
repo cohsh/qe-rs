@@ -455,3 +455,15 @@ Spin, ionic and cell dynamics (2026-12-30):
   Modules, PW, FFTXlib, CPV and NEB sources. The original PWSCF, Quantum
   ESPRESSO, FPMD and CPV attributions and terms in the source files apply.
   See licenses/QE-GPL-2.0.txt.
+
+LAPACKE and additional LAPACK translations (2026-12-30):
+  The safe Rust matrix layout, NaN handling and solver interfaces derive
+  from the pinned LAPACKE C files. Copyright (c) 2010, 2014, 2015, 2017
+  Intel Corp. All rights reserved. The notices, conditions and disclaimer
+  in licenses/lapacke-LICENSE.txt apply. The translated Fortran numerical
+  kernels retain the LAPACK terms in licenses/lapack-LICENSE.
+
+EPW additions (2026-12-30):
+  Real- and imaginary-axis kernels, long-range matrix elements and
+  low-level utilities retain the EPW-Collaboration and individual
+  contributor notices in the Rust files. The QE license above applies.

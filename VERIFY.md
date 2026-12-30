@@ -314,3 +314,26 @@ After reviewing comparison evidence or editing a mapping directly, refresh and c
 python3 -IB tools/port_status.py --write
 python3 -IB tools/port_status.py --check
 ```
+
+## LAPACKE and spectral routines
+
+The LAPACKE comparisons compile pinned C files with their original headers
+and Fortran dependencies. The generated GNU interface supplies the hidden
+lengths of scalar CHARACTER arguments. The two matrix orders share one Rust
+implementation per operation and precision family. For the selected LP64
+interfaces, compare integer status, stored entries, overwritten arguments
+and padding bitwise after widening each native component to binary64.
+
+- Run `lapacke_storage`, `lapacke_solve` and `lapacke_factor` together.
+  The original packed unit-diagonal NaN scanner may inspect trailing
+  padding. The tests supply that storage. A short Rust slice returns a
+  storage error. The comparisons cover explicit NaN control settings.
+- Run `growth`, `spectrum`, `amv` and `generalized_qr` for pivoting,
+  error bounds, bisection, weighted products and constrained solvers.
+  Run both `rz` and `rz_panels` to exercise small and blocked transforms,
+  including 129 by 132 inputs. Workspace, inactive elements and status
+  values remain in the observations.
+- The diagnostic value histogram counts repeated guard words only after
+  comparing the entire input and output records by raw word. A mismatch
+  still goes through the indexed comparison, including NaN payloads,
+  signed zeros and the original per-driver acceptance policy.

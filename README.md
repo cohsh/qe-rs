@@ -8,14 +8,14 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**1,122 / 9,988 source files (11.23%)** have Rust mappings covering 1,735 routines.
+**1,596 / 9,988 source files (15.98%)** have Rust mappings covering 2,222 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | `PW` | `████▏···············` | 68 / 325 | 20.92% | 52 | 14 | 2 |
 | `PHonon` | `█▊··················` | 23 / 260 | 8.85% | 23 | 0 | 0 |
 | `PP` | `▌···················` | 4 / 150 | 2.67% | 4 | 0 | 0 |
-| `EPW` | `██··················` | 14 / 142 | 9.86% | 12 | 2 | 0 |
+| `EPW` | `██▍·················` | 17 / 142 | 11.97% | 15 | 2 | 0 |
 | `external/wannier90` | `█▌··················` | 10 / 129 | 7.75% | 9 | 1 | 0 |
 | `CPV` | `██··················` | 12 / 122 | 9.84% | 12 | 0 | 0 |
 | `NEB` | `██████▍·············` | 12 / 38 | 31.58% | 12 | 0 | 0 |
@@ -24,7 +24,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 1 | 4 | 0 |
 | `upflib` | `██████████▏·········` | 31 / 61 | 50.82% | 16 | 14 | 1 |
 | `XClib` | `████████████▉·······` | 20 / 31 | 64.52% | 8 | 8 | 4 |
-| `external/lapack` | `██▊·················` | 863 / 6,249 | 13.81% | 845 | 17 | 1 |
+| `external/lapack` | `████▎···············` | 1,334 / 6,249 | 21.35% | 1314 | 18 | 2 |
 | `Other sources` | `▏···················` | 17 / 2,143 | 0.79% | 16 | 1 | 0 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
@@ -53,7 +53,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 1037 have numerical comparisons for the mapped scope, 71 have partial checks and 14 have implementation records only.
+Of the mapped files, 1509 have numerical comparisons for the mapped scope, 72 have partial checks and 15 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -172,7 +172,7 @@ The program table marks a verified workflow for the stated input domain. Other b
 
 ## Numerical libraries
 
-[BLAS](src/blas.rs) covers single, double and mixed precision vectors, plane rotations and selected real and complex matrix operations. [LAPACK](src/lapack.rs) includes matrix setup, scaling, precision conversion, row swaps and norms for dense, band and packed storage, plane rotations, elementary reflectors and small eigenproblems. It also implements rectangular full packed conversions, matrix equilibration, several triangular and tridiagonal solves and positive-definite factorizations. New families include Householder reductions and applications, band and dense LU, symmetric and Hermitian indefinite solves, condition estimates, refinement and inversion. Large blocked indefinite factorization remains open. The [comparison guide](VERIFY.md#serial-geometry-bands-and-matrix-kernels) specifies which outputs each probe checks.
+[BLAS](src/blas.rs) covers single, double and mixed precision vectors, plane rotations and selected real and complex matrix operations. [LAPACK](src/lapack.rs) includes matrix setup, scaling, precision conversion, row swaps and norms for dense, band and packed storage, plane rotations, elementary reflectors and small eigenproblems. It also implements rectangular full packed conversions, matrix equilibration, several triangular and tridiagonal solves and positive-definite factorizations. New families include Householder reductions and applications, band and dense LU, symmetric and Hermitian indefinite solves, condition estimates, refinement and inversion. The [LAPACKE interfaces](src/lapack/lapacke.rs) include row- and column-major data transfer, NaN checks and calls into the same Rust solver kernels. The numerical library also includes generalized QR and RQ factorizations, RZ reflectors, constrained least squares, spectral separation and error bounds. Large blocked indefinite factorization remains open. The [comparison guide](VERIFY.md#serial-geometry-bands-and-matrix-kernels) specifies which outputs each probe checks.
 
 ## EPW and Wannier90
 
@@ -180,7 +180,7 @@ The port includes [EPW](https://gitlab.com/QEF/q-e/-/tree/qe-7.6/EPW) and the [p
 
 [EPW utilities](src/epw/utilities.rs) implement the Fermi occupation and the serial density of states at a supplied Fermi energy. EPW also provides linear gap mixing and Padé continuation. [PHonon](src/ph/mod.rs) shares the serial density-of-states sum. Its [geometry routines](src/ph/geometry.rs) rotate modes and transform dynamical matrices. The occupation is used in [EPW self-energies](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/src/selfen.f90). [Wannier90 coordinate routines](src/w90_utility.rs) compute the determinant, reciprocal lattice, cell volume and both metric tensors. They also convert Cartesian and fractional vectors and translate centres into the home unit cell. The [matrix utilities](src/w90_matrix.rs) compute adjugates, diagonals and traces. [Wannier90 operations](src/w90_operations.rs) include weighted matrix products, rotations and occupations.
 
-[EPW interpolation](src/epw/interpolation.rs) covers fine-grid indexing, degeneracy weights and selected Wannier-to-Bloch transformations without long-range corrections. [PHonon](src/ph/dynamics.rs) includes atom selection, nonanalytic corrections, projected phonon DOS and [acoustic sum rules](src/ph/ifconstants.rs). The [q-point symmetry routines](src/ph/symmetry.rs) handle stars, modes and effective charges. The [EPW projection functions](src/epw/pw2wan.rs) handle guiding orbitals and spinors. [Wannier interpolation](src/w90_postw90_common.rs) uses preloaded operators to obtain band derivatives, spin and distribution functions. [EPW self-energy routines](src/epw/selfen.rs) accept a fixed Fermi level, temperature and broadening. The [Wigner–Seitz distance routines](src/w90_ws_distance.rs) share lattice enumeration with EPW. Wannier localization and the full program interfaces remain open.
+[EPW interpolation](src/epw/interpolation.rs) covers fine-grid indexing, degeneracy weights and selected Wannier-to-Bloch transformations without long-range corrections. [PHonon](src/ph/dynamics.rs) includes atom selection, nonanalytic corrections, projected phonon DOS and [acoustic sum rules](src/ph/ifconstants.rs). The [q-point symmetry routines](src/ph/symmetry.rs) handle stars, modes and effective charges. The [EPW projection functions](src/epw/pw2wan.rs) handle guiding orbitals and spinors. [Wannier interpolation](src/w90_postw90_common.rs) uses preloaded operators to obtain band derivatives, spin and distribution functions. [EPW self-energy routines](src/epw/selfen.rs) accept a fixed Fermi level, temperature and broadening. The [Wigner–Seitz distance routines](src/w90_ws_distance.rs) share lattice enumeration with EPW. The [isotropic EPW kernels](src/epw/supercond_iso.rs) evaluate frequency sums and analytic continuation on supplied data. Full program workflows remain open.
 
 The [linear response kernels](src/ph/response_operators.rs) evaluate serial preconditioners, perturbations and first and second wavefunction derivatives on supplied inputs. The [cell](src/cpv/cell_base.rs) and [ionic](src/cpv/ions_positions.rs) modules advance the cell and atomic coordinates, including thermostat steps. The [NEB kernels](src/neb/mod.rs) use supplied energies and forces for tangents, path gradients, interpolation and image updates. [CPV routines](src/cpv/mod.rs) cover electronic masses, thermostat updates, entropy, phases and orbital motion. These kernels do not run the full molecular dynamics or transition-path programs.
 

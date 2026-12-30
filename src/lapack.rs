@@ -5,8 +5,9 @@
 // University of Colorado Denver. See licenses/lapack-LICENSE.
 
 //! Reference LAPACK tridiagonal solver and complete environment helpers.
-//! All storage is column major. Original INFO and partial updates are retained;
-//! an original XERBLA STOP is a structured error, separate from safe Rust
+//! The Fortran interfaces use column-major storage. The LAPACKE interfaces
+//! support both orders. Original INFO and partial updates are retained.
+//! An original XERBLA STOP is a structured error, separate from safe Rust
 //! storage/overflow constraints. Arrays must not alias. No FFI is used.
 #![allow(non_snake_case)]
 
@@ -14,9 +15,11 @@ use crate::fortran::FChar;
 use std::fmt;
 
 // Matrix storage and reduction primitives.
+pub mod amv;
 pub mod aux_matrix;
 pub mod auxiliary;
 pub mod complex_division;
+pub mod lapacke;
 pub mod linear;
 pub mod norms;
 pub mod other_norms;
@@ -29,6 +32,7 @@ pub mod band_lu;
 pub mod cholesky;
 pub mod equilibration;
 pub mod factor_ops;
+pub mod growth;
 /// Bunch-Kaufman factorization and symmetric solves.
 #[doc(alias = "Bunch-Kaufman")]
 pub mod indefinite;
@@ -38,6 +42,9 @@ pub mod positive_tridiagonal;
 pub use positive_tridiagonal::{DPTSV, DPTTRF, DPTTRS, DPTTS2};
 pub mod estimates;
 pub mod general_refine;
+/// Equality-constrained least squares and Gauss-Markov models.
+#[doc(alias = "Gauss-Markov")]
+pub mod generalized_qr;
 pub mod gt_refine;
 pub mod structured_refine;
 pub mod triangle_solve;
@@ -49,7 +56,11 @@ pub mod hermitian;
 pub mod orthogonal;
 pub mod reduction_q;
 pub mod reflector;
+/// Upper-trapezoidal factorization and application of Z.
+#[doc(alias = "TZRZF")]
+pub mod rz;
 pub mod selected_eigen;
+pub mod spectrum;
 pub mod unitary;
 
 #[derive(Clone, Debug, Eq, PartialEq)]

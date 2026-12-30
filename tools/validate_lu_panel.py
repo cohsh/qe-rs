@@ -108,10 +108,12 @@ def corpus(seed, random_cases):
         yield row(i+len(SHAPES), shape, i % 8 == 0)
 
 
-def main():
-    blas = (*variants("swap", "copy", "gemv", "gemm", "trsm", "tbsv", "scal"),
+BLAS = (*variants("swap", "copy", "gemv", "gemm", "trsm", "tbsv", "scal"),
             *variants("ger", prefixes="sd"), *variants("geru", prefixes="cz"),
             "isamax", "idamax", "icamax", "izamax", "scabs1", "dcabs1")
+
+
+def main():
     dependencies = (*variants("getrs", "laswp"), *variants("lacgv", prefixes="cz"),
                     "ilaenv", "iparmq", "ieeeck")
     extra = ("src/lapack/lu.rs", "src/lapack/band_lu.rs", "src/lapack/indefinite.rs",
@@ -120,7 +122,7 @@ def main():
              ("matrix_in", "vector", "complex_matrix", "complex_rank1", "complex_update", "complex_mv",
               "triangular", "complex_triangular_mv", "triangular_band_solve_mv")))
     return check_native(__doc__, __file__, 0x4C55504E, ROUTINES, corpus, driver(), extra=extra,
-                        install=("slamch", "dlamch"), blas=blas, dependencies=dependencies,
+                        install=("slamch", "dlamch"), blas=BLAS, dependencies=dependencies,
                         batch=variable_batch(output_width),
                         scope="Dense and band LU, rectangular panels, singular columns, large blocks and band fill")
 

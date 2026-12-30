@@ -48,27 +48,7 @@ impl Sturm<'_> {
     // IJOB=1 uses a strict absolute-value cutoff. The subsequent bisections
     // count every pivot <= PIVMIN, including equality on the positive side.
     fn count(&self, x: f64, endpoint: bool) -> i32 {
-        let mut count = 0;
-        let mut pivot = 0.;
-        for (i, &d) in self.d.iter().enumerate() {
-            pivot = if i == 0 {
-                d - x
-            } else {
-                d - self.e2[i - 1] / pivot - x
-            };
-            if endpoint {
-                if pivot.abs() < self.pivmin {
-                    pivot = -self.pivmin;
-                }
-                if pivot <= 0. {
-                    count += 1;
-                }
-            } else if pivot <= self.pivmin {
-                count += 1;
-                pivot = pivot.min(-self.pivmin);
-            }
-        }
-        count
+        super::spectrum::sturm_count(self.d, self.e2, self.pivmin, x, endpoint)
     }
 
     fn done(&self, ab: Interval) -> bool {
@@ -86,7 +66,7 @@ impl Sturm<'_> {
         span: f64,
         rank: Option<(i32, f64)>,
     ) -> Outcome<Vec<Interval>> {
-        let itmax = (((span + self.pivmin).ln() - self.pivmin.ln()) / 2.0f64.ln()) as usize + 2;
+        let itmax = super::spectrum::bisection_limit(span, self.pivmin);
         let (below, through, first) = if let Some((_, initial)) = rank {
             (-1, self.d.len() as i32 + 1, initial)
         } else {

@@ -170,19 +170,10 @@ impl Screening<'_> {
                     cartesian_component(self.bg, &m.map(f64::from), i)
                 })
             };
-            let mut val = 1.0e24;
-            let mut nearest = [0; 3];
-            for m in symmetric([5; 3]) {
-                let mut shifted = g(m);
-                for (x, v) in shifted.iter_mut().zip(cart) {
-                    *x = v + *x;
-                }
-                let norm = dot(shifted, shifted).sqrt();
-                if norm < val {
-                    val = norm;
-                    nearest = m;
-                }
-            }
+            let nearest = super::longrange::nearest(self.bg, 5, 1.0e24, |g| {
+                let shifted = std::array::from_fn(|a| cart[a] + g[a]);
+                dot(shifted, shifted).sqrt()
+            });
             let mut q2inv = 0.;
             for m in symmetric([1; 3]) {
                 let mut shifted = g(m);

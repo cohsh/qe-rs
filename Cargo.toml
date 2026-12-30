@@ -642,8 +642,38 @@ path = "tools/unitary_panels_probe.rs"
 required-features = ["oracle-probe"]
 
 [[bin]]
+name = "lapacke-storage-probe"
+path = "tools/lapacke_storage_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "lapacke-solve-probe"
+path = "tools/lapacke_solve_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "lapacke-factor-probe"
+path = "tools/lapacke_factor_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
 name = "ph-response-probe"
 path = "tools/ph_response_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "growth-probe"
+path = "tools/growth_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "amv-probe"
+path = "tools/amv_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "spectrum-probe"
+path = "tools/spectrum_probe.rs"
 required-features = ["oracle-probe"]
 
 [[bin]]
@@ -652,6 +682,26 @@ path = "tools/cp_cell_probe.rs"
 required-features = ["oracle-probe"]
 
 [[bin]]
+name = "generalized-qr-probe"
+path = "tools/generalized_qr_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
 name = "cp-ions-probe"
 path = "tools/cp_ions_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "rz-probe"
+path = "tools/rz_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "rz-panels-probe"
+path = "tools/rz_panels_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "epw-kernels-probe"
+path = "tools/epw_kernels_probe.rs"
 required-features = ["oracle-probe"]

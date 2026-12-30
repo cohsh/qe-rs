@@ -149,6 +149,18 @@ impl View {
         storage("IPIV", ipiv.len(), self.n)
     }
 
+    pub(super) fn swap_cross<T: Field>(self, a: &mut [T], k: usize, kp: usize, hermitian: bool) {
+        for j in k.min(kp) + 1..k.max(kp) {
+            let x = self.at(j, k);
+            let y = self.at(kp, j);
+            let temp = a[x].conjugated(hermitian);
+            a[x] = a[y].conjugated(hermitian);
+            a[y] = temp;
+        }
+        let cross = self.at(kp, k);
+        a[cross] = a[cross].conjugated(hermitian);
+    }
+
     fn interchange<T: Field>(self, a: &mut [T], k: usize, kp: usize, paired: Option<usize>) {
         if kp == k {
             return;
@@ -156,15 +168,7 @@ impl View {
         for i in self.outside(kp) {
             a.swap(self.at(i, k), self.at(i, kp));
         }
-        for j in k.min(kp) + 1..k.max(kp) {
-            let x = self.at(j, k);
-            let y = self.at(kp, j);
-            let temp = a[x].conjugated(true);
-            a[x] = a[y].conjugated(true);
-            a[y] = temp;
-        }
-        let cross = self.at(kp, k);
-        a[cross] = a[cross].conjugated(true);
+        self.swap_cross(a, k, kp, true);
         a.swap(self.at(k, k), self.at(kp, kp));
         if let Some(other) = paired {
             a.swap(self.at(k, other), self.at(kp, other));

@@ -5,6 +5,7 @@ import validate_reflector as basic
 from validate_linear import check_linear, expanded, native_data, variants
 
 
+AXPY = (*variants("axpy"),"scabs1","dcabs1")
 FAMILY = tuple(name for p in "sdcz" for form in basic.FORMS for name in basic.triple(p, form, blocked=True))
 ROUTINES = (*variants("larft", "larfb"), *FAMILY)
 WIDTH = harness.VECTOR_WIDTHS["unitary"]
@@ -56,7 +57,8 @@ def observe(p, scalar):
 
 
 def check_unitary(description, file, seed, routines, observe_case, width, scope, *, extra=(),
-                  cases=basic.corpus, inputs=basic.INPUTS, batch=harness.vector_batch):
+                  cases=basic.corpus, inputs=basic.INPUTS, batch=harness.vector_batch,
+                  extra_blas=(),extra_dependencies=(),extra_helpers=()):
     base = (*basic.ROUTINES, *basic.DEPENDENCIES, "ilaenv", "ieeeck", "iparmq")
     dependencies = (*(name for name in ROUTINES if name not in routines), *base)
     helpers = ("tools/validate_reflector.py",)
@@ -68,9 +70,9 @@ def check_unitary(description, file, seed, routines, observe_case, width, scope,
     if not set(FAMILY).isdisjoint(routines):
         files += ("tools/unitary_case.rs",)
     return check_linear(description, file, seed, routines, cases, observe_case, inputs, width,
-                        extra=files, dependencies=dependencies, install=basic.INSTALL,
-                        blas=(*basic.BLAS, *variants("copy", "gemm", "trmm", "trmv")),
-                        helpers=helpers, scope=scope, batch=batch)
+                        extra=files, dependencies=(*dependencies,*extra_dependencies), install=basic.INSTALL,
+                        blas=(*basic.BLAS, *variants("copy", "gemm", "trmm", "trmv"), *extra_blas),
+                        helpers=(*helpers,*extra_helpers), scope=scope, batch=batch)
 
 
 def main():

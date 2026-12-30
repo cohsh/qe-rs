@@ -216,6 +216,18 @@ pub(super) fn op<T: Scalar>(transpose: bool) -> u8 {
     if transpose { adjoint::<T>() } else { b'N' }
 }
 
+pub(super) fn check_product(
+    (m, n, k): (i32, i32, i32),
+    width: i32,
+    t: (i32, usize),
+    c: (i32, usize),
+    work: (i32, usize),
+) -> Outcome<()> {
+    matrix("T", k, k, t.0, t.1)?;
+    matrix("C", m, n, c.0, c.1)?;
+    matrix("WORK", width, k, work.0, work.1)
+}
+
 pub(super) fn apply<T: Block>(
     form: Form,
     left: bool,
@@ -231,9 +243,13 @@ pub(super) fn apply<T: Block>(
     }
     let (order, width) = if left { (M, N) } else { (N, M) };
     form.check_v(order, K, LDV, V.len())?;
-    matrix("T", K, K, LDT, t.len())?;
-    matrix("C", M, N, LDC, C.len())?;
-    matrix("WORK", width, K, LDWORK, WORK.len())?;
+    check_product(
+        (M, N, K),
+        width,
+        (LDT, t.len()),
+        (LDC, C.len()),
+        (LDWORK, WORK.len()),
+    )?;
     let rest = order - K;
     let (anchor, tail) = if form.trailing() {
         (rest as usize, 0)

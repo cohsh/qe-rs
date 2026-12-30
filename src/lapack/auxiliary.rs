@@ -24,7 +24,12 @@ use crate::blas::{Scalar, rotations::rotate};
 use crate::fortran::{Complex32, Complex64, workspace};
 use crate::precision::{Real, square};
 
-fn adjust<T: Real>(_: &[u8], log10: fn(T) -> T, SMALL: &mut T, LARGE: &mut T) -> Outcome<()> {
+pub(super) fn adjust<T: Real>(
+    _: &[u8],
+    log10: fn(T) -> T,
+    SMALL: &mut T,
+    LARGE: &mut T,
+) -> Outcome<()> {
     if log10(*LARGE) > T::from_f64(2000.) {
         *SMALL = SMALL.sqrt();
         *LARGE = LARGE.sqrt();

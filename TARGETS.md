@@ -8,7 +8,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `COUPLE` | 0 / 10 | 0.00% | 0 | 0 | 0 |
 | `CPV` | 12 / 122 | 9.84% | 12 | 0 | 0 |
-| `EPW` | 14 / 142 | 9.86% | 12 | 2 | 0 |
+| `EPW` | 17 / 142 | 11.97% | 15 | 2 | 0 |
 | `FFTXlib` | 8 / 47 | 17.02% | 4 | 1 | 3 |
 | `GUI` | 0 / 144 | 0.00% | 0 | 0 | 0 |
 | `GWW` | 2 / 176 | 1.14% | 2 | 0 | 0 |
@@ -37,7 +37,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `external/devxlib` | 0 / 61 | 0.00% | 0 | 0 | 0 |
 | `external/fox` | 0 / 603 | 0.00% | 0 | 0 | 0 |
 | `external/initialize_external_repos.sh` | 0 / 1 | 0.00% | 0 | 0 | 0 |
-| `external/lapack` | 863 / 6,249 | 13.81% | 845 | 17 | 1 |
+| `external/lapack` | 1,334 / 6,249 | 21.35% | 1314 | 18 | 2 |
 | `external/mbd` | 0 / 50 | 0.00% | 0 | 0 | 0 |
 | `external/pw2qmcpack` | 0 / 2 | 0.00% | 0 | 0 | 0 |
 | `external/qe-gipaw` | 0 / 56 | 0.00% | 0 | 0 | 0 |

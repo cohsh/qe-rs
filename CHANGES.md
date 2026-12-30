@@ -72,3 +72,12 @@ fixed-cell BFGS to successive electronic solves and charge extrapolation.
 Added comparisons of ionic evaluations and magnetic densities. Ported
 serial cell dynamics, small boxes, thermostat chains, Berry forces and
 selected NEB image transfers.
+
+## 2026-12-30 — Numerical interfaces and EPW kernels
+
+Implemented LAPACKE matrix storage, NaN checks, row-major adaptation and
+column-major calls through the existing Rust kernels. Added generalized QR
+and RQ, RZ, constrained least squares, complete pivoting, reciprocal growth,
+error bounds and spectral routines. Extended the serial EPW library with
+isotropic frequency kernels, Coulomb and overlap operations. Extended
+dependency planning and the verification of full matrix records.

@@ -466,7 +466,8 @@ def main():
                     (work / filename).write_bytes(data)
                 command = [exe, "-in", "crystal.in"]
                 second = name in BAND_CASES
-                if not reference and (second or name == NSCF):
+                save_density = not reference and (second or name in (NSCF, pw_lsda.CASE))
+                if save_density:
                     command.extend(["--density", "charge-density.dat"])
                 if second and not reference:
                     command.extend(["--bands", "bands.in"])
@@ -477,9 +478,11 @@ def main():
                     result = pw_lsda.candidate(process.stdout, candidate)
                 else:
                     result = candidate(process.stdout)
-                if not reference and (second or name == NSCF):
-                    saved = binary_density(work / "charge-density.dat", len(result["rho"]))
-                    if saved != result["rho"]:
+                if save_density:
+                    lsda = name == pw_lsda.CASE
+                    saved = binary_density(work / "charge-density.dat", len(result["rho"]), 2 if lsda else 1)
+                    columns = (result["rho"], result["rho_spin"]) if lsda else result["rho"]
+                    if saved != columns:
                         raise ValueError("saved density differs from the computed coefficients")
                 if reference and second:
                     run = oracle.run([exe, "-in", "bands.in"], work, env=env)

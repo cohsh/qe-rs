@@ -113,12 +113,39 @@ def crystal_groups():
         "forces": ("src/pw/forces.rs", ("force_lc", "force_us", "force_ew", "force_corr", "forces"),
                    ("scf", "atomic", "symmetry"), ("crystal",)),
     })
+    for name in ("efermig", "gweights"):
+        groups[name] = GROUPS[name]
+    groups.update({
+        "core": ("src/pw/rhoc_mod.rs", ("init_tab_rhc", "interp_rhc", "interp_drhc"),
+                 ("radial",), ("crystal",)),
+        "spin": ("src/pw/scf.rs", ("rhoz_or_updw",),
+                 ("rho", "namelists", "index"), ("crystal",)),
+        "density_file": ("src/pw/io_base.rs", ("write_rhog", "read_rhog"),
+                         ("scf",), ("crystal",)),
+        "dos": ("src/dosg.rs", ("dos_g",), ("density_file", "gweights"), ("crystal",)),
+        "stress": ("src/pw/stress.rs", ("stress", "stres_loc", "stres_gradcorr", "stres_har",
+                    "stres_ewa", "stres_knl", "stres_us", "stres_us_k", "stres_cc"),
+                   ("forces", "pbe", "core"), ("crystal",)),
+        "relax": (("src/pw/bfgs_module.rs", "src/pw/move_ions.rs", "src/pw/extrapolation.rs"),
+                  ("bfgs", "init_bfgs", "reset_bfgs", "update_inverse_hessian",
+                   "energy_wolfe_condition", "gradient_wolfe_condition", "compute_trust_radius",
+                   "scnorm", "move_ions", "extrapolate_charge"),
+                  ("forces", "atomic"), ("crystal",)),
+    })
+    extend("index", ("set_kup_and_kdw",))
+    extend("namelists", ("set_occupations",), checks=("jdos_gaus",))
+    extend("symmetry", ("copy_sym", "is_group", "mcm", "symmatrix", "checkallsym"))
+    extend("atomic", ("set_rhoc",), ("core",))
+    extend("rho", ("rho_g2r_Nspin", "rho_r2g_Nspin"))
+    extend("radial", ("dvloc_of_g", "interp_dvloc"))
+    extend("projectors", ("gen_us_dj", "gen_us_dy", "gen_us_dj_base", "gen_us_dy_base", "dylmr2"))
+    extend("forces", ("force_cc",))
     extend("reduced", ("ZHPEVX",), ("transforms",))
     extend("davidson", ("rotate_wfc_k",))
     extend("electrons", ("setup", "init_wfc", "rotate_wfc", "non_scf", "c_bands_nscf"),
-           ("cards", "random"))
+           ("cards", "random", "spin", "gweights"))
     extend("mix", depends=("factor",))
-    extend("scf", depends=("pbe", "atomic"), checks=("crystal",))
+    extend("scf", ("compute_magnetization",), ("pbe", "atomic"), ("crystal",))
     return groups
 
 

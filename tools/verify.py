@@ -16,7 +16,25 @@ from oracle import (BUILT_PROBES, COMPILERS, DEFAULT_JOBS, PROBES, PROJECT, REFE
 from port2rust_pin import core
 
 DRIVERS = tuple(PROBES)
+FILE_PROGRAMS = (
+    "fqha", "plotproj", "abcoeff_to_eps", "memory_pw4gww", "jdos_gaus", "rotate",
+    "kpoints_band_str_unfold", "create_qlist", "lambda", "cell2ibrav", "ibrav2cell", "pwi2xsf", "sumpdos",
+)
+STAGE_BATCHES = (
+    "wannier_projection", "w90_interpolation", "cp_dynamics", "path_dynamics", "wigner_cells",
+    "cubic_symmetry", "cp_cell", "cp_ions", "epw_kernels", "ph_response",
+    "epw_transport",
+)
 ROUTINE_BATCHES = (
+    "rz_panels",
+    "rz",
+    "generalized_qr",
+    "spectrum",
+    "amv",
+    "growth",
+    "lapacke_factor",
+    "lapacke_solve",
+    "lapacke_storage",
     "unitary_panels", "general_refine", "epw_transport", "structured_refine", "auxiliary", "inverse_panels",
     "lu_panel", "reduction_q", "path_dynamics", "gt_refine", "unitary", "estimates",
     "positive_tridiagonal", "reflector", "indefinite", "linear", "triangle_solve", "equilibration",
@@ -88,7 +106,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
             if (not core.case_coverage(ROUTINES, report["routines"])["complete"]
                     or any(row.get("real_values") != REAL_VALUES or row.get("explicit_skip_lines", 0) != 0 for row in rows)):
                 raise ValueError("incomplete defined UPF sections")
-        if name in ("fqha", "plotproj", "abcoeff_to_eps", "memory_pw4gww", "jdos_gaus", "rotate", "kpoints_band_str_unfold", "create_qlist", "lambda", "cell2ibrav", "ibrav2cell", "pwi2xsf", "sumpdos"):
+        if name in FILE_PROGRAMS:
             driver = import_module("validate_" + name)
             expected = [case[0] for case in driver.corpus()]
             if report["cases"] != len(expected) or not core.case_coverage(expected, report["case_names"])["complete"]:
@@ -98,7 +116,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
                            or (row["output_files"], row["free_energy_rows"])
                            != (rows[0]["output_files"], rows[0]["free_energy_rows"]) for row in rows):
                 raise ValueError("incomplete phonon free-energy comparison")
-        if name in ("wannier_projection", "w90_interpolation", "cp_dynamics", "path_dynamics", "wigner_cells", "cubic_symmetry", "cp_cell", "cp_ions", "ph_response", "epw_transport"):
+        if name in STAGE_BATCHES:
             sizes = import_module("validate_" + name).SIZES
             if any(row["stage_values"] != {key: n*report["cases"] for key,n in sizes.items()}
                    or row["output_values"] != sum(sizes.values())*report["cases"] for row in rows):
@@ -125,7 +143,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
                     raise ValueError("missing electronic state measurements")
             if any(row["output_values"] != driver.WIDTH * report["cases"] for row in rows):
                 raise ValueError(f"incomplete {name} comparison")
-        if name in (*ROUTINE_BATCHES, "ph_asr", "wannier_projection", "cp_dynamics", "wigner_cells", "cubic_symmetry", "cp_cell", "cp_ions", "ph_response"):
+        if name in (*ROUTINE_BATCHES, *STAGE_BATCHES, "ph_asr"):
             required = import_module("validate_" + name).ROUTINES
             if not core.case_coverage(required, report["routines"])["complete"]:
                 raise ValueError("incomplete matrix or vector routine coverage")
@@ -143,6 +161,8 @@ def report_counts(name, report, *, details=None, require_pass=True):
                    for row in rows):
                 raise ValueError("incomplete BLAS rotation coverage")
         if name == "crystal":
+            import pw_lsda
+            import pw_relax
             from validate_crystal import BAND_CASES, CASES, LIMITS, METALS, NSCF, STRESS_CASES
             if report["cases"]!=len(CASES):
                 raise ValueError("missing direct PW input")
@@ -173,13 +193,11 @@ def report_counts(name, report, *, details=None, require_pass=True):
                         expected.add("core")
                         if counts.get("core") != 6:
                             raise ValueError("incomplete core forces")
-                    import pw_lsda
                     if r["case"] == pw_lsda.CASE:
                         expected.update(pw_lsda.LIMITS)
                         if not pw_lsda.coverage(r):
                             raise ValueError("incomplete spin channels")
                     if r["case"] == "si":
-                        import pw_relax
                         expected.update(pw_relax.LIMITS)
                         if not pw_relax.coverage(r.get("relaxation"), counts):
                             raise ValueError("incomplete relaxation trajectory")

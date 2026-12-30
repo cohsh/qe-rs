@@ -205,9 +205,13 @@ struct Rectangle {
     transpose: bool,
 }
 
+pub(super) fn rectangle_shape(n: usize) -> (usize, usize) {
+    (n + usize::from(n % 2 == 0), n.div_ceil(2))
+}
+
 impl Rectangle {
     fn shape(self) -> (usize, usize) {
-        (self.n + usize::from(self.n % 2 == 0), self.n.div_ceil(2))
+        rectangle_shape(self.n)
     }
     fn address(self, i: usize, j: usize) -> (usize, bool) {
         let (rows, cols) = self.shape();
@@ -357,8 +361,8 @@ fn convert<T: Scalar>(
 // The source places LDA immediately after A even when the full matrix
 // is the destination. Keep those positions in the public interfaces.
 macro_rules! adapter {
-    ($name:ident<$t:ident:$bound:ident>($($arg:ident:$ty:ty),+) -> $out:ty, $core:ident($($value:expr),+))=>{
-        fn $name<$t:$bound>(name:&[u8],$($arg:$ty),+)->Outcome<$out>{
+    ($vis:vis $name:ident<$t:ident:$bound:ident>($($arg:ident:$ty:ty),+) -> $out:ty, $core:ident($($value:expr),+))=>{
+        $vis fn $name<$t:$bound>(name:&[u8],$($arg:$ty),+)->Outcome<$out>{
             $core(name,$($value),+)
         }
     };

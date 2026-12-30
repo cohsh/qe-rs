@@ -7841,7 +7841,10 @@
         "degen_sort",
         "eqvect_strict",
         "rotate_cart",
-        "s_crystocart"
+        "s_crystocart",
+        "find_minimum",
+        "create_interval",
+        "fractrasl"
       ],
       "whole_source_implemented": false
     },
@@ -13590,6 +13593,4159 @@
     },
     {
       "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "194f68762990db9873c3b3889d164b12628c2438",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_s_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_s_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "fd0a7bad124a61f9126517bbabe173b48324fd24",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_c_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_c_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "1771cede08265f401bfb7ad5cd374318aa659e82",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_d_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_d_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "539ab9a8dccfc1a0335616662435e8102764ca06",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_z_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_z_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "ea4f76306397877436797b9f9a4e220a07592562",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_sgt_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgt_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "eed95f894ff5171aaeb902bd7718309c764639f9",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_cgt_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgt_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "feeaebaea1fed0acac739e4c27c97abec68ea53a",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dgt_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgt_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "4bda8b4e4dbbb65499e97cba908bd506030b7b87",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_zgt_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgt_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "67cdaf39a469f8a94edccaf4da2121ba26b8f934",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_spt_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spt_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "d45c2774e1b5f8354566b5aeae64ebf3526a056d",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_cpt_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpt_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "aa46c0749d9a8079b333b4a462c85171aec6bd95",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dpt_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpt_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "8a6401cadb88f33777b189a835491ebc1be0c51d",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_zpt_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpt_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "c1098de7021588ea0933eee1a56de343374f94f2",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_spp_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spp_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "23174d68bd51e62ba5911db5f9530c98f7f14a20",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_cpp_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpp_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "0ba66f96c1f2b96594997f2d6afb02d94aa3114a",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dpp_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpp_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "450878bcf1fc49801d1afcc8bb07cbac46e5f8ad",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_zpp_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpp_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "a47e7e2b8dd44f25cf5dc89cc52a24441dbec59a",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_sge_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sge_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "67eb3d5c41bb06378a7025f7993f78bb6bb1612b",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_cge_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cge_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "fcb85ea1bb411c3b5711a2dbca71630441070a0c",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dge_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dge_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "0aa9ae36e64e701909dea07160bfb1ef63b9e4b9",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_zge_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zge_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "0e128e17964a2b7a2188360b235daa9e0de3b39b",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_sge_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sge_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "d110a417153004a34be7d2f4e71df80f72330227",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_cge_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cge_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "4dd71f33f00cbe81b35111409c13cc4c2e6f50cd",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dge_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dge_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "79090ecb792575484830f5d406a685399d4ddc8a",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_zge_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zge_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "e20cb2421c743c209f0be25732ba0a1a3e1e9144",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_sgb_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgb_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "400e806f2ad0d698b77958644dadeb2e4bfa4d90",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_cgb_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgb_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "e94d488d73d38a2c41f5b8f0835158a951fb33ed",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dgb_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgb_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "8f0ffc1d69b8d7ea0c3d41b5139f78b8f2845bcd",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_zgb_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgb_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "cfdce0e302aec478b6b164d94c5832ff4d1746bd",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_sgb_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgb_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "43f5766702f8e705ab806d23f11a84dc7f57ac98",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_cgb_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgb_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "8930a6e5fe6f6cb335ac4d0e39448d5b99923f1e",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dgb_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgb_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "c0b122aa894989d7771fa76f011446f22228325a",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_zgb_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgb_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "5a54a2f59c10bc56b081a76034cfb19405ed1d16",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_shs_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_shs_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "ffe179dd8640cef6632f9f7c21f94e7c897350a0",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_chs_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_chs_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "b0ded003e70e1bb9cc69d6db744ad44197138b78",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dhs_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dhs_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "af73e7d4fd046b1339bbca2ce0ad88c5afeb1091",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_zhs_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zhs_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "fc97bfafedbdf33c92c98f84530bdd8d4716c45d",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_shs_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_shs_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "aa10f8130db3f229cb8e77713ccb71ce3095559c",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_chs_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_chs_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "0a5635a4f2fbef4710892e1b5c2c686622f7009a",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dhs_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dhs_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "95ab6a363195e9088851533bb2901b50713b75c6",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_zhs_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zhs_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "b04b88923231bcdd378d66fd45c9763c941244ef",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_spb_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spb_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "b557c4b0464be8cd625b232eb15b25004674d64e",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_cpb_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpb_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "af21e725e0b2aa4472dac9404525622547f0a821",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dpb_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpb_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "4c9d221cb1b4414e63cd7be5b7c2c1a203de477f",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_zpb_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpb_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "5e27e79c7ccf0ae22f05bc5f2c2f6dc9f9e0cda7",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_spb_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spb_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "93d54026957519459186b833cab26d92b4e3c4bd",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_cpb_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpb_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "8ce4de7310e8d0f433516c9261f78d098b125853",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dpb_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpb_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "f175ebcc04e7ce263a029cdfad8abfe7cb82c169",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_zpb_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpb_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "5a870561839501d155c458d03d67e5f5ee622d69",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_stb_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_stb_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "a46f67f81cffd1aa620bf8e0e51eec4dad6b58e4",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ctb_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctb_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "58e4a3b0b425d4c960eb6d450d7fe26ccba76227",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dtb_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtb_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "7c2297308719f9ae36fbf3d42d3704448c688e5b",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ztb_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztb_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "2a2159dbcf0ae1b3afc62a2beea253a73ae52705",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_stb_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_stb_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "23149cc36940ba6f484aad0f0e5b58807994e5d7",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ctb_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctb_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "168c0e86471ee2882cce0a3cfa0f17e994a75a76",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dtb_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtb_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "868629b99d35c6db8fcaf3513c317e5108ae6911",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ztb_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztb_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "96861c22e67d74b46044ddf80e70f75d0469137f",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_stf_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_stf_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "084bbf1f50efd12b25d6af61bceb88684f35602a",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ctf_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctf_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "450d1224d4bfad3deb1eca61f94ba54b43922f1a",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dtf_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtf_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "4c899d597e0c3c13928b39d53cd80dfc7b39d82b",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ztf_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztf_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "065329fa97ece1b660cb2bae03aa21f44f16302e",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_stf_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_stf_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "5de54dc7221843bb9f02fb2a6974978f8a0ef6bd",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ctf_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctf_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "0a5d6fa32c23a965fb056ccc9005542e72faa56e",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dtf_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtf_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "566d95ae3cf5e242e2c16ee87acf726238bf2b4e",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ztf_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztf_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "4dfef0200728e599d816c32e74af646f443db9b9",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_stp_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_stp_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "35c48a4099f5d4612dd9ba40de5e52a7bdd58f7b",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ctp_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctp_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "43f33bdd24a175a8c256f6344127e202e5c58007",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dtp_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtp_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "d3a06c38129768db67e7b2a60aaa599dea0dc854",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ztp_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztp_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "7e676004f5cfa2f60177577b03be938f07fbecbd",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_stp_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_stp_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "6678e1a5ba326ad216f6180eefba2fcd58ed7a33",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ctp_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctp_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "7d7455de7ed75c5d4043af22da404eb93e98bc7d",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dtp_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtp_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "e7369baae7bf886224fcf14584e2655465d71e10",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ztp_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztp_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "c149b7d32398b5fa2e48cfbbb675a0eae0041592",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_str_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_str_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "1ce2c747cf4628efeb1cbb7c37f785e79e1b4bc3",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ctr_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctr_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "3033dd10f01b0e1302aea0713aa4ebe450acb46a",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dtr_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtr_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "e8e792e8a7188f086f1bc1b7d605be4426a07a65",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ztr_nancheck.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztr_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "3a7ec33d98461902122b85de212df979a60a22ea",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_str_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_str_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "f4fa41e03384db5dd17f4d9add8f58e3f649c641",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ctr_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctr_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "e011d3705c09dd8b7d501fbd5feab2c4a13e652f",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_dtr_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtr_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke.rs"
+      ],
+      "source_blob": "23f17b9ecf8e1d092127aa13b6b382cae7f3a922",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_ztr_trans.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztr_trans"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers.rs"
+      ],
+      "source_blob": "c63e8e84b6e38a7b16c1bf75c7ef53078fe74f72",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_nancheck.c",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "LAPACKE_set_nancheck",
+        "LAPACKE_get_nancheck"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers.rs"
+      ],
+      "source_blob": "de4761faabe70a996a1bfee63380b4922efe94a7",
+      "source_path": "external/lapack/LAPACKE/utils/lapacke_xerbla.c",
+      "status": "implemented",
+      "translated_routines": [
+        "LAPACKE_xerbla"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "4b97ea1f78b6153723c0bc32638e9e0cfc0503eb",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgetrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgetrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "51a4865f21babeb3c5f0e692e9a28d817f2c0425",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgetrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgetrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "18d4221d9a9170a1f56324d35b0f0419f24df5a1",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgetrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgetrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "a3a619b7048764c27a75bc92d488be673bc37ae6",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgetrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgetrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "ef2c0e256287efe833fd7ae9014ba0ebef8f3789",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgetrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgetrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "2b05285bc9a8c7d6df5cb1af6ac4da82ada32c57",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgetrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgetrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "f074b9edb615f39ce6ef9572808ef796c3b91424",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgetrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgetrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "b4010b8a8552d2bc57b4bbfe11927ff105c7edb4",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgetrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgetrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "81d487b3288d9c703601f3c6c5ad644f4d17398a",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgetrf2.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgetrf2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "8b557f18eed16fba0281efb95670bf3c5f36fbd2",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgetrf2_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgetrf2_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "fb2ec9e8ecf40b3f041b4582b2ab4022551a0802",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgetrf2.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgetrf2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "35a9e658336d6c5b1262b1c1a1cc2fd39444b5d3",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgetrf2_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgetrf2_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "4c808be22e295cdb3c55777c1e41115b25a82099",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgetrf2.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgetrf2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "3fe8c2b32512288f5ddc68d7ba620a7d46d852ee",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgetrf2_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgetrf2_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "44793c9f839428d48d166a69bbca6b78fad25d73",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgetrf2.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgetrf2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "e438b842abd5ae614596441ac416f13861f0d81a",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgetrf2_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgetrf2_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "bedd4653a0ebad5b8e6371ac6b6dace756ed9463",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgetrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgetrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "68d274788569ced9557572804b360815b2110ba9",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgetrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgetrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "cf10e63857a3a21539cd8fe0e900061bdb906b37",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgetrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgetrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "d1d3e5b1a76b68bd51def4adc35a9c7147fc812c",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgetrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgetrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "8af10825d6f500ffa70aa73e10574f9049457196",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgetrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgetrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "aaac57c45986acfef1a0ab2546a4323e9597ea55",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgetrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgetrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "3ce08b778a6315ab9f6eb30d65a83a5a9cf917c5",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgetrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgetrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "fd3fb65c537269c8a5f878972baa7c09e74b5c76",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgetrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgetrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "0ef406ea84014fd77e1c20fe0f1047c2a20a0fe0",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgesv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgesv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "3fb1a613730d1bb506ddf6cceb916ff56ec0af9b",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgesv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgesv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "ce91af9a1814e2f68b7b805cf890aacd90e21ed1",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgesv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgesv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "9e04e1d1307167a4cf65b09a6e24ad0e76899f39",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgesv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgesv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "57f9208f6ad9e4286aae20c22d2dc015377ac515",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgesv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgesv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "66674336b393d59a2f67f8ab5e2807db466cc872",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgesv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgesv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "23015ccc6b7f82a9f14ac1f4edaf13840334f08c",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgesv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgesv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "04d97f90df6d80fc4f14a98e7eca51d77f012164",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgesv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgesv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "c7375ec393b4d7b0bdfe6ff13967da186c70a716",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgbsv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgbsv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "891427e46b5ce8039bf74cac21d6165c2f1cfd08",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgbsv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgbsv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "1b48c3d65b0569199a38cff5737436cb7aaa135b",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgbsv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgbsv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "9232451f1f661616e24754d5215acc34e7239b29",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgbsv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgbsv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "f2e868c5f0504a3f6a73ea4b7c4d2d4502af89f9",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgbsv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgbsv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "e019b942d8344beec080256d1a46552319e2a55d",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgbsv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgbsv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "17aa1d37f52f0f3ba1685a7edc23e98ac47d407c",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgbsv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgbsv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "50fd1166976f063b3df0d82171c78df475396cfb",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgbsv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgbsv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "8752144a0748f037102c90382c76ff014de751a0",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgbtrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgbtrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "06499ff94e679cdb1e477fdb9c6fdd58d1868f00",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgbtrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgbtrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "0cc2b38a108f48a4b042a3b450771455d98dbd01",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgbtrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgbtrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "70409ddc198bf2dbf825ca37d55481cb82c3f607",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgbtrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgbtrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "a08116fea7c16d0fdb31f7ee6ca57ff5aaa563cf",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgbtrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgbtrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "799a8551d4d92736f4a95b33149a0cb65f44f0e3",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgbtrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgbtrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "34e84f25ae219d0d7a620ca49d4ba4b2eb3730c6",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgbtrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgbtrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "0eccd0c0d0033a006b3be3d54e8205b58037256e",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgbtrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgbtrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "ecaa459eaa90c610cae11f71c00a87b720fa2a8d",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgbtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgbtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "cde79430a70c4d2760c39fd66daf4e2245cd7e6b",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgbtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgbtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "3e009f9beb1c306dcb1dd0e4f209a193b0d6fca1",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgbtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgbtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "519c4dd2dc6fd16cb07a1f8c2886023b3be0913a",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgbtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgbtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "27e5c18cf28dc17a131198a3826107f4324ac1f2",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgbtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgbtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "93fa3782f192f88823df8433848792599ea63f11",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgbtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgbtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "7192fd234443c6cb5228e0510ee561be7266a4db",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgbtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgbtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "cc9cfd2483f01822c37863a9ef6a9fd7a6f9ccfd",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgbtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgbtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "75095e9ad26ebcc48eda1d9ce6e73a16e92a75b7",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgeequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgeequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "c0658f7cc306a05bd0237a367406dd3d8c91b0bc",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgeequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgeequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "f2095cafa278acda69fe956a492412d1f8628cf4",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgeequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgeequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "a19de2314bbfa65584e7f80a32f52d0ba07b5b12",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgeequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgeequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "e96de374200721e89ef669ff5678c5bbc04803ec",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgeequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgeequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "e8fae93a1263d8213745435919d96f7a33e307dc",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgeequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgeequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "43b5c2f9fd9a9648921c4c99445eacdc00585ec3",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgeequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgeequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "7633b8bda366bfaefd7b6d62c36ba5b3914cc959",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgeequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgeequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "d98cce32d6910fc28f8b502fcf49e616bb26b2d8",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgeequb.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgeequb"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "233d007556d14f226dd4611534229415bc597abd",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgeequb_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgeequb_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "728686d7097f4df16d11074bccd2c8a648ccdfcb",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgeequb.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgeequb"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "d4fbadf162b4ade356f1f1fb724cce598b0fb106",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgeequb_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgeequb_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "a80e2bd7fd2199b30a569d375d64ef4341ea1f8c",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgeequb.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgeequb"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "03ebb54c816fc4a5406c9a438a4a85da5ed50e54",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgeequb_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgeequb_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "a97aa2d16a3bf56b95434c15498173b1349045bb",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgeequb.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgeequb"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "a9299f1ebab92cba0ba82ce7bfeb49eb1a85ce51",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgeequb_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgeequb_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "4c02db84df0774948d716fa211868e47ef85c952",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgbequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgbequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "209ba44e9ad48fafbc45ffe23c177bbb15ee118b",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgbequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgbequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "05b1f2b4d639d666b7ae9a10500395e063593ec8",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgbequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgbequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "e8b8afda0556acaa4354b35239e228a645b723d2",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgbequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgbequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "171177843f2b7da9badf05c8c0567cb4c0029a25",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgbequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgbequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "5803e45427009494bc69314d436cb4ac736e5efc",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgbequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgbequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "33781a10a83bc85bbe1cfb4b6be6534ba41d1514",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgbequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgbequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "08dcd685b5780270efaeb2986ad4093666776ec1",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgbequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgbequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "2210e51388ff630d560174b6b0ce5df9ea0241f7",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgbequb.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgbequb"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "0d15cd25a60d6e24d66be5be3b31883ff4d0f74a",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sgbequb_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sgbequb_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "142886314ee18a36a3eb3eed19ec26661f249ecd",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgbequb.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgbequb"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "2a7cce077f36d292b7e218b98fee636c1013c61c",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cgbequb_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cgbequb_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "da6bf077b65473072dfe4413d2229f77a1d2d567",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgbequb.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgbequb"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "326c2db2d84e552ec0356e1db40dd7a4831d3b9a",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dgbequb_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dgbequb_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "96038277e3abc3228bb743a68c9acbee1032b08b",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgbequb.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgbequb"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "cc6e21b158d5ba24bea47b0add8eafec13b9e777",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zgbequb_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zgbequb_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "320e208d33f782fc3d5c6130b14c21e942c276db",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spoequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spoequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "a303c43a99b6f94888fe6cb79228691687b7b84b",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spoequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spoequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "9ee976448973101b58ce039012ba692889501a37",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpoequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpoequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "72f2748a86b0a6e9a4bd9ba84b719cd8180586be",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpoequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpoequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "ba7ad1da3f8b91428fa7292edb7179406f69ef97",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpoequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpoequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "27b36eda6d23267f2eb82d3639def58450d7d44c",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpoequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpoequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "7bb4fbb44bbbbd811c5a01b8a8cfaa6ec97e0aad",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpoequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpoequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "3d3fb023c2b5aba2a3f55be968015977a8bfd0ed",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpoequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpoequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "aecfceebfab8c9b69a677dae86b0fa1677561545",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spoequb.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spoequb"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "5f6e121192b94d69f779091beff901790bc6121f",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spoequb_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spoequb_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "3b5b4cfbf353177d44c9e3afcc92499b7b97b75f",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpoequb.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpoequb"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "8662ceb25f2e2afbf4b9268569b65d70c86fea87",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpoequb_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpoequb_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "ce6378b845b42268e3100b35cda0359cd9179f9d",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpoequb.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpoequb"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "73682b08416e99cfc09b1fe036bbfd676324f488",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpoequb_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpoequb_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "3c188c6d4304b06b95157ae66281a146bb41f5dd",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpoequb.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpoequb"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "a3c905945de1e95383e32f10776c7b2af35b2cbd",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpoequb_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpoequb_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "d07d1aece52828590381aefd191f867db66e23ee",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spbequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spbequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "147e1c6685c90604368003038035e0382883193a",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spbequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spbequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "4468f57f214a678c170b24a0f711b3b9de2b9395",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpbequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpbequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "3b05b59fa14d924e14fcb64882fa75fecf6e7692",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpbequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpbequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "8bc8a9f33a38d189e046a45e2aaa737285a08d63",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpbequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpbequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "126fb7670ab2568525bd070bc9a5dc4551852cdb",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpbequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpbequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "caedf208be3a113d8d64844e032c4c3e171f4d36",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpbequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpbequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "a491f4380a329f08f329cadea0dd6475d290c9ca",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpbequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpbequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "606072a241dc3a35969442d0b8ec559a96f23497",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sppequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sppequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "2e2816603b27e91277e749c2f8b530d1414f0901",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sppequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sppequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "f0e546523ea3f47fe3d455408867e3007e6e5e0b",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cppequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cppequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "610bbb8aabd44cb45a9ad95e8eaef48940ac148c",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cppequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cppequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "f444e7c4cc89d4bc35dffef9dec6bdf6cad909ae",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dppequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dppequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "1e02826df8c971ab8e597e64581b10e487c522a3",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dppequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dppequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "136b00b51db8659e8ff91c1421b153c9eeeb82f0",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zppequ.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zppequ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/factor.rs"
+      ],
+      "source_blob": "66035fd155bbcb297602f344e6547b06f6e9e73a",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zppequ_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zppequ_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "2da01cc8031cbcc65cfc245bd5b6825209b70238",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spotrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spotrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "f28dfd1f59d21f502a8a77018349bdaa4af276ee",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spotrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spotrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "ac1805d4c8590de0f823f93caafa95ebc9fbb4b2",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpotrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpotrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "635d1d3051140817247c11405fe14325894d43d1",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpotrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpotrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "e69d399868608394b0cb90aaa7052e6b38e6c008",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpotrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpotrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "760edb4e64e53282285a7b735436fb3212130573",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpotrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpotrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "07ef2572fc80ad09204f31aa978a7322899bd7a5",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpotrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpotrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "fdd3664915e24d551c0bfbd4aa35ceee1ebbe5fa",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpotrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpotrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "1a262a34d9c5030ef20af2a6f28f3db5e3ebe251",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spotrf2.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spotrf2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "07cbf31ca58e89dfdc6fa0058249519c1b52be72",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spotrf2_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spotrf2_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "b1bf4ba3b675d4b8a61c1fe33acaa8efcab0b588",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpotrf2.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpotrf2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "4d9b20ae288c0761771d27361608b8796e698bae",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpotrf2_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpotrf2_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "06390dcadc3db7e3cd25b22a1ecf55a95f0e44a0",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpotrf2.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpotrf2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "d8748c7622f6593ae2c9263a8c895d6bfa93e0a0",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpotrf2_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpotrf2_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "9628425a173c80a60e943d3b27f26f33c719e0cc",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpotrf2.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpotrf2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "daaca792f3351e2ceb5afa05d6bbfc511da12e16",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpotrf2_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpotrf2_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "8eddb7d1224bf646fd961f28165bf1cc2e501cba",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spotri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spotri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "b1bd3d242f4cb09049c1e60cdabba17accc38b33",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spotri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spotri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "bf80ec5ed1378ccf65c663ff847d89a4f67f474f",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpotri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpotri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "8623d63a7f1e560ec2d9b2b0afc829a31c726d70",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpotri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpotri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "1bacec9a25621bd174d806457eb0f8ab27b306ae",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpotri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpotri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "b02773945206e0ad5119816262eedb16cfc5d626",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpotri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpotri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "68252cd2d5cc81c60be0a7ee6a1a22d4c95bf6a4",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpotri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpotri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "990aba1af1bea51b5a5912b6ea8193e5f561445f",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpotri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpotri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "7cabc16c19db3276ad57ce96b2a3df9914ef3e7b",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spotrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spotrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "977e1d46e94090b624a1758bb2c53135fcba2d9e",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spotrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spotrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "a5f05669832df479bba7b656eaba93fc03165d38",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpotrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpotrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "a73f7d43e724b5f7a56971ef322b10eab11e2bd0",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpotrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpotrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "17fa8c82f66295df990a1527c4c0e82a2df9228b",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpotrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpotrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "138e2557629e44457c3c22f5a81a002c05c60c01",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpotrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpotrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "bd8ca4b770e710e42d6903226eaaabf788f9614b",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpotrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpotrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "02acc49c7867471e5411c5e6bbfb67c50a70224d",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpotrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpotrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "a06c92f3efe01288a1296bf2f808876faf9e9ca4",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sposv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sposv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "a3dd46a844e22081e8f6a9f483bf575ef2400541",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sposv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sposv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "bb9a670ebf518d24c4d2334cbc447927773470a9",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cposv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cposv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "1f6810ae3f7cf4001570a12a375cb28a0d2d7d58",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cposv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cposv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "a8602a4508d993a6ba344d5d6f2181b4ccd7eb16",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dposv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dposv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "d230ffe7f4358b918e6290e2d9f2c80663345ca9",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dposv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dposv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "a2bf87418f83613e06ee934488abfb4927ea13b3",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zposv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zposv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "1b207033151f8b6caa60a22eeb9e023e540cb83b",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zposv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zposv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "f3297c720e68dffb24a6830170e9f1b78e2a7a46",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spptrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spptrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "4ae8417460d4d7f7599c498016e27e8385838ede",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spptrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spptrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "dad29b6d0edcab23c0840216b02a58320e941c81",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpptrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpptrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "fa7bda5254ecc9270243445e0c8efec01b976a1f",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpptrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpptrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "2b5c7a746d77a2c35f086eb95883c6fc58250b22",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpptrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpptrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "76fcba6f9a4a9b8bca25f6fd722e204a97ac7252",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpptrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpptrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "749b82256d32b2a2450b5297ab47ac3eb6772b7f",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpptrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpptrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "d9e445aca12bb518c78ab15ae8d3265e6be61446",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpptrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpptrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "e1a6b41135df5751970e850c1caa284f0a1b574c",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spptri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spptri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "216389234001d800eb383ebd2efd2d6a85a067e9",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spptri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spptri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "5a80ef347a1d48355d80d976cf709d8cc4e55664",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpptri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpptri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "ee536decbe6de93ade1b7d0f6cc40e2b6cacc876",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpptri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpptri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "06d25947c62f462df6e65c5479b999099d3982e3",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpptri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpptri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "ae44af7b697c4ace40dea90a1e82b63a7a398435",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpptri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpptri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "e5f9be90d195ccbc70fdc91f9d2bbc64de06aa4a",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpptri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpptri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "7577cbddd4acd6d603c25ec573ade660370405a6",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpptri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpptri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "9322f3cd64d7f10fbfba13f2913067824f981f3e",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spptrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spptrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "73f48fc2cd567040def8a7dd9a44a3a3e564346c",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spptrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spptrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "6eab29d0540afb57477f87040b1bfad3c7f298ad",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpptrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpptrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "ddd4e098bdcc895d6b3d8c8736fd97e715237095",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpptrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpptrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "9336f39ff4a25fcd16aee46d6775f4a67cfc3469",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpptrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpptrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "325cd34de6ef8bc26a040c6b7ee30f6c49b7dd2b",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpptrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpptrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "25dd5f1969f7876104bc1f988ad751863b132f23",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpptrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpptrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "ff9feb89fee221ec3bd4b22b24a889d41b857c04",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpptrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpptrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "cdfe486a87741c0fdd3d24548c56381fae7b1ea0",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sppsv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sppsv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "d8fc1833b2e1c9744d4daa640ac8698f3b6101b0",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_sppsv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_sppsv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "6a182fae9eb0d80a8d7f97abaf07ae04de7e421d",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cppsv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cppsv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "acbc1a8f05a1ee203e7c0fb891018d0c23a247c3",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cppsv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cppsv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "90d12728d786089aa4f6f49090c2ecdcf7ff88ad",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dppsv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dppsv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "949bcd1a99aaa669cb1212d70aacbc02bdb7acd4",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dppsv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dppsv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "9cb839e0f30f0caa67cfd03ae07f5be84592fc65",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zppsv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zppsv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "9a75171c5bfe827dedfa17c3b218cddf7b55fd9f",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zppsv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zppsv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "5612caee03817da2cc2c4013fe208750ee08772c",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spbtrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spbtrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "5a02bafcb78a479da3e8d41d2b3e6598d5b902da",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spbtrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spbtrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "975c08158ac92f2bced3a05bc512d4bab10a36f7",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpbtrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpbtrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "1349bab8a4acb7d078fe3ff98eefec5d40090403",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpbtrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpbtrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "256557fb94f7c31da83c3c6ff260d941da5c457f",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpbtrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpbtrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "66acad6cf259e698b39f13f8c0b9a659d14a4636",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpbtrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpbtrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "f0cd1fac424c8ffe6cd4d502e6e4de90a6cfd377",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpbtrf.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpbtrf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "d02f8685c75cdb1aede981b82785d4e08177dfb3",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpbtrf_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpbtrf_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "8601cfdbf22bb46b9eced9e7e4ee1950003953e2",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spbtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spbtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "acc83afabc919a5b8d3788f7b06c718ccb623c14",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spbtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spbtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "9ff63c177e599cbfc4bc0d276a6cbfa515aa6761",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpbtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpbtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "59d2cef3c9b1a64fc945d1467a1ffc90ddcff25e",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpbtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpbtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "f624d2927d67c6ebd6012ea797f28adad6cae840",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpbtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpbtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "5da81ae57624e0d4e920d3ba21cc8c89f6e6c379",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpbtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpbtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "1302831f23bbeb585e4a9f6c81ee6cd08a7c270e",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpbtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpbtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "773879ac6160aecb438360f3702512b090c7e83a",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpbtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpbtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "ef810c632da142414b4519de069aeb6bc443ef08",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spbsv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spbsv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "7dc810da3b4991a1e7ec20d6e6ca9e47f7ffa547",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_spbsv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_spbsv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "6528cec0c6ea49ac2a6fac5f636375019ca946c1",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpbsv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpbsv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "4e74b455a7124c9a3f76e1e05b21c0498b1638a3",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_cpbsv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_cpbsv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "e77bba88350904d315959e3bba209b761e201ad9",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpbsv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpbsv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "83dbf218cc91bcf46b6e6f74196899a4a4338d02",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dpbsv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dpbsv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "8ec762aa42fe2ce0edcd80a8385c02449eb07523",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpbsv.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpbsv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "9d324fad2a575a9323b0a4bf2e5f12786707856c",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zpbsv_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zpbsv_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "d31a9b974480f3e567da13d045cf1285739deac1",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_slauum.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_slauum"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "0dc66de2d9a7d4fda009d4746f997b10c4ec0c8f",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_slauum_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_slauum_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "1ce7078b0ae34118e34dc61f14b3d119cab607f0",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_clauum.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_clauum"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "0b9f91539cdf80d9c0e7d8c4f898cc8e0672c396",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_clauum_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_clauum_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "d873f046cbfc15a75a0d4cb0fb5455e0030464b2",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dlauum.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dlauum"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "4b78b50ed26f482a0d581feb11a5963e659850e9",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dlauum_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dlauum_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "fbda5b0bc37949264e3f610162672d31e46d37e7",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zlauum.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zlauum"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "836c72132dcdde1dbca226e9b94d7c55bb7610c7",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_zlauum_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_zlauum_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "2888624aa0e07fdc38eafba063ca52e7f360d502",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_strtri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_strtri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "f8cb2499cfb847604b9746bb7e74577a72ec0c17",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_strtri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_strtri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "4fc39cae72d6d7ab1ffc990d19ae6b87b7ba8923",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ctrtri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctrtri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "68951183ac7b6781e3de85efc85135a8d2cbb3c5",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ctrtri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctrtri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "cdb92a63804f1087d0cdf0d93d23f2bc7b38f2f8",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dtrtri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtrtri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "338dc1e18cf5ef5e838fe3267db267d10813a1aa",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dtrtri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtrtri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "2f1c639f5c1de87363fa5054f847fe657708feff",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ztrtri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztrtri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "e4d2b18e161a772fca526ff91e795983a826a256",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ztrtri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztrtri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "edd25bd748cc3044759efd8410dc1f705b9a0d51",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_stptri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_stptri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "85df20717c9c9d38df2ddf119d16c54523216297",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_stptri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_stptri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "720c5dadbd6cff62be58f9a51de64f7c458d2c0e",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ctptri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctptri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "3aefe6c3f0d56b8575f96f678d68cc4075ebd729",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ctptri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctptri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "4e84c571213098c2455e49793e5bb0301282f52f",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dtptri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtptri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "207a76b64dd0b0a0a7bc45942d67feaf55189da0",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dtptri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtptri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "15c8b423e57106d82bc98f4087b333faffdf9442",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ztptri.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztptri"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "eeaadd202e798eb3795b1866aaa99ca274fa66ec",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ztptri_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztptri_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "b4c0aaeae9c815be22dea532f02e6cf50ebd5cf1",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_strtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_strtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "e814653af540395507fe7c413f4341fa7570c1e0",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_strtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_strtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "6669f3f7a1c543ea522230e45c10f064963458eb",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ctrtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctrtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "53138d2f5d79a4086e75270d734a89465dc3f717",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ctrtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctrtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "ae75b02097c0f9407a4780b89857a35e7a9f1e33",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dtrtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtrtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "3e4399ab87281f536ff6f5d3e815605b4730d21d",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dtrtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtrtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "3482fcdd90c6503204c5c8aef9ed7aaf4183eb6e",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ztrtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztrtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "330f335c5288aade9805cf95d9443e4210e2cb49",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ztrtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztrtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "fc24e5f16971e2608c56732f0921934aeb77759a",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_stptrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_stptrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "c1dcf4abfe5ea8ca13083ae8df6e31f786ccce9a",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_stptrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_stptrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "5b6a9141ce87962accabc55496ff8cb84eb51a77",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ctptrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctptrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "4a32aac078aa3c43fa1da2494995413ebbcfb78e",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ctptrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctptrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "2b804b89ee3b90f7f6f36f3e42cdbb6b6af090c4",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dtptrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtptrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "b20c039c5994782ea6b3b06054cf198c74b86b05",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dtptrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtptrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "6f7bb4056d08a36378f5435847dd7d5b6e0b4b23",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ztptrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztptrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "1aa1a2df51389fe88ed0aba6725e583c173f0bbd",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ztptrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztptrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "a99c37ad3dd05a18fb1ab9a42be5c316cb843497",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_stbtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_stbtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "662421f15e12d6c575a13e9bb7b5d9734ccc248d",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_stbtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_stbtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "b97f12029ed90b51872a3a2f95907ed86b8629b6",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ctbtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctbtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "a236b332c5bd4c4312c94ab2af1a7755a41c0569",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ctbtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ctbtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "f868e18d9fea7e475baf8b7e0e07b7b25eca1b29",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dtbtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtbtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "5d00dc636bb9b3a13c97a57af0086159c9bc92de",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_dtbtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_dtbtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "4c4e1885ea4645e42a23fab1b0e574df3576059a",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ztbtrs.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztbtrs"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lapacke/drivers/solve.rs"
+      ],
+      "source_blob": "4c6de59b8967ae5542b1e41b28f6872a6baf022c",
+      "source_path": "external/lapack/LAPACKE/src/lapacke_ztbtrs_work.c",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "LAPACKE_ztbtrs_work"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
         "src/ph/response.rs"
       ],
       "source_blob": "94123ba9a287849cc64569cd3d08db75a4f8b2e0",
@@ -13827,6 +17983,558 @@
     },
     {
       "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "e390c9fab9cf51b8907dcfc539205f9ae68b3885",
+      "source_path": "external/lapack/SRC/sla_wwaddw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLA_WWADDW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "4f50540d6937cc3a69459cef8a3a73724096e0b3",
+      "source_path": "external/lapack/SRC/dla_wwaddw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLA_WWADDW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "08e45ac798d6ca42e297ab78aace05d5600c464c",
+      "source_path": "external/lapack/SRC/cla_wwaddw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CLA_WWADDW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "f06113a95f36488d726d0a8779a74e2bf7ed145a",
+      "source_path": "external/lapack/SRC/zla_wwaddw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZLA_WWADDW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "5f57d337181b564802df7cff7b391d0566036e86",
+      "source_path": "external/lapack/SRC/slarscl2.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLARSCL2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "1b5ea5384157f00144eea1beda9fd027dafd08a6",
+      "source_path": "external/lapack/SRC/dlarscl2.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLARSCL2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "e7c1c215d21169337cd8da8f7e842d292cf0411d",
+      "source_path": "external/lapack/SRC/clarscl2.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CLARSCL2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "0d7cb1e88744fbe51df65e1246bb636c544ea8f0",
+      "source_path": "external/lapack/SRC/zlarscl2.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZLARSCL2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "a41a0351eedfc9738bf9248549451b307f9531a2",
+      "source_path": "external/lapack/SRC/sla_gerpvgrw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLA_GERPVGRW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "88cc7be5f109facf33824d4ef1f00d2c8e0bf67c",
+      "source_path": "external/lapack/SRC/dla_gerpvgrw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLA_GERPVGRW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "f6d27c8c0f8e126d23155481cb6d5c160bddf350",
+      "source_path": "external/lapack/SRC/cla_gerpvgrw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CLA_GERPVGRW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "a5f517467752f3b5ebfcaa3b9b2d74558d3bc9a3",
+      "source_path": "external/lapack/SRC/zla_gerpvgrw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZLA_GERPVGRW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "77e9f26b4ec4410442a8fb880f8af67ba4fcda75",
+      "source_path": "external/lapack/SRC/sla_gbrpvgrw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLA_GBRPVGRW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "3d566c20250cba07a99d2571494b4eba26e6b705",
+      "source_path": "external/lapack/SRC/dla_gbrpvgrw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLA_GBRPVGRW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "f60b714c0802d092c5641b35f1dbe3758ed020a7",
+      "source_path": "external/lapack/SRC/cla_gbrpvgrw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CLA_GBRPVGRW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "b2ae02bf666454d45e38cde95dbccc1498422506",
+      "source_path": "external/lapack/SRC/zla_gbrpvgrw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZLA_GBRPVGRW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "de034efba054a1131f0f743915e33cb40010299f",
+      "source_path": "external/lapack/SRC/sla_porpvgrw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLA_PORPVGRW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "8a6f9e1a77fa30ccb393bab948e5c101ea9405df",
+      "source_path": "external/lapack/SRC/dla_porpvgrw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLA_PORPVGRW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "f10299c5a215e804bb10dd90bb9cbd116943768d",
+      "source_path": "external/lapack/SRC/cla_porpvgrw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CLA_PORPVGRW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "f669b2864fc8777363f337260bf9e078fef8adeb",
+      "source_path": "external/lapack/SRC/zla_porpvgrw.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZLA_PORPVGRW"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "2da50cbdab0a892d2c1ce9ca04bad46866dd5882",
+      "source_path": "external/lapack/SRC/sla_lin_berr.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLA_LIN_BERR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "0fec6989be18c9d40f80d28045f30cba98db7d2f",
+      "source_path": "external/lapack/SRC/dla_lin_berr.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLA_LIN_BERR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "c892d8b0e4db1469257d0db1a4c358223e94ffb2",
+      "source_path": "external/lapack/SRC/cla_lin_berr.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CLA_LIN_BERR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "91be519399e2d2914a98034a8afbde1bb2416d98",
+      "source_path": "external/lapack/SRC/zla_lin_berr.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZLA_LIN_BERR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "17ce4dbd9c37202476edd7b5704164da78e56c57",
+      "source_path": "external/lapack/SRC/ssyswapr.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SSYSWAPR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "6e6c0f7e5c00921b3becea3357cb3fe3a708fe7a",
+      "source_path": "external/lapack/SRC/dsyswapr.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DSYSWAPR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "b8291dafc533c1d9896d1f1d86840699836b972d",
+      "source_path": "external/lapack/SRC/csyswapr.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CSYSWAPR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "ea79c8fc0581c8b716942fc8bb66f0647096e4ac",
+      "source_path": "external/lapack/SRC/zsyswapr.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZSYSWAPR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "f251b9205f61a1eed30168a233dafd99fc696344",
+      "source_path": "external/lapack/SRC/cheswapr.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CHESWAPR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "1eec8477fcd9144cecbed1c254d2ff20c392ca00",
+      "source_path": "external/lapack/SRC/zheswapr.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZHESWAPR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "5c64c8b9724b9e0006dfbbe85b4884f7e4438594",
+      "source_path": "external/lapack/SRC/sgebak.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SGEBAK"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "10a78aa1a601783132597141406c27598ec76666",
+      "source_path": "external/lapack/SRC/dgebak.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DGEBAK"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "9b64026220491e78cb4c799e5307eb0e9c2c02d7",
+      "source_path": "external/lapack/SRC/cgebak.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CGEBAK"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "70c265e05b03cffb08c233cade123e2c768cee66",
+      "source_path": "external/lapack/SRC/zgebak.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZGEBAK"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "7e5620ee6d891fab71ffa8effde999758cabb77c",
+      "source_path": "external/lapack/SRC/sggbak.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SGGBAK"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "cd5c26064b08c4569e2861848da3f5112461b219",
+      "source_path": "external/lapack/SRC/dggbak.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DGGBAK"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "3626ecbeb8500c88a79f73f6720690bd87e8f7a4",
+      "source_path": "external/lapack/SRC/cggbak.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CGGBAK"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "cb10b4f8cac5dc1fe3815267475f831e9ed02c34",
+      "source_path": "external/lapack/SRC/zggbak.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZGGBAK"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "6bf0a93c65b44eae4cef1539805b435b6ff816b9",
+      "source_path": "external/lapack/SRC/sgetc2.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SGETC2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "5bf5b890f92c84e965a1c139815ff182fbdd7533",
+      "source_path": "external/lapack/SRC/dgetc2.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DGETC2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "e4a414fc27c82ffbf97d67dfed740291bb88f2bb",
+      "source_path": "external/lapack/SRC/cgetc2.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CGETC2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "b790e34d49a0a8df98816ba3d747795e99ad5846",
+      "source_path": "external/lapack/SRC/zgetc2.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZGETC2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "3a6f34584d1faba4fc372e551a464b0805bfb1f9",
+      "source_path": "external/lapack/SRC/sgesc2.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SGESC2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "72d8a38f0680d6353bcee021d1ccfc9948255991",
+      "source_path": "external/lapack/SRC/dgesc2.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DGESC2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "6f45a09a633cc5711609aa27af88bdbd2febe120",
+      "source_path": "external/lapack/SRC/cgesc2.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CGESC2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/growth.rs"
+      ],
+      "source_blob": "cdf15e4f456fbea65c4be48f8199fa98d8f6849c",
+      "source_path": "external/lapack/SRC/zgesc2.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZGESC2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
         "src/pw/klist.rs"
       ],
       "source_blob": "b0cd8383cce8364ea76a5132d3f115a8e189a1a8",
@@ -13947,6 +18655,618 @@
       "translated_routines": [
         "initbox",
         "phbox"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "6b90bfc765b3b602abb1cdda95f42bc59a7b01b6",
+      "source_path": "external/lapack/SRC/ilatrans.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ILATRANS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "0630a759bc04b3baef7c177409d1d1acce6cf1e6",
+      "source_path": "external/lapack/SRC/chla_transtype.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CHLA_TRANSTYPE"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "89bc9b225e3acb71bc6429831f35c8a069fbd516",
+      "source_path": "external/lapack/SRC/ilauplo.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ILAUPLO"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "58614d26826f84167d77d3d027dd6ca13f93d7ce",
+      "source_path": "external/lapack/SRC/iladiag.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ILADIAG"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "f1f32ac4b2ef773e0823dab717e44ca644782201",
+      "source_path": "external/lapack/SRC/ilaprec.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ILAPREC"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "7906d04d6c74ea3de993db3461d7052b766abbcb",
+      "source_path": "external/lapack/SRC/sla_geamv.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLA_GEAMV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "0a83e4b640e463190065e7a6ddf5d934eef50c1f",
+      "source_path": "external/lapack/SRC/dla_geamv.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLA_GEAMV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "cbbcca8932e64f07ab541b4c28c80f01e338e949",
+      "source_path": "external/lapack/SRC/cla_geamv.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CLA_GEAMV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "221e0c3fdd321240d70dd1aaba01bf6f49c11c36",
+      "source_path": "external/lapack/SRC/zla_geamv.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZLA_GEAMV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "b513f24da6365e35e088d8af728f5a7df79d4e44",
+      "source_path": "external/lapack/SRC/sla_gbamv.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLA_GBAMV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "350284cfbd85b956004819ba6551219716b03656",
+      "source_path": "external/lapack/SRC/dla_gbamv.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLA_GBAMV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "e043d744463bbecd09fffab5cf833b11d64ffd4f",
+      "source_path": "external/lapack/SRC/cla_gbamv.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CLA_GBAMV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "6ffaf8f7d122410046191b39e2aa159aca6f5d90",
+      "source_path": "external/lapack/SRC/zla_gbamv.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZLA_GBAMV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "4459f4d8bdf7bece2703bcab5edab3efa7177467",
+      "source_path": "external/lapack/SRC/sla_syamv.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLA_SYAMV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "bb6dbe2889c31092cee43708a9d0a1f1c339e526",
+      "source_path": "external/lapack/SRC/dla_syamv.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLA_SYAMV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "695b5e4786a5e4b4692a636d01f9661d0461e1ae",
+      "source_path": "external/lapack/SRC/cla_syamv.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CLA_SYAMV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "cfdb3cdc8741df572297b6d1e556a56a9db3752b",
+      "source_path": "external/lapack/SRC/zla_syamv.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZLA_SYAMV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "38a94929279b759a938956bf641a1801e931a887",
+      "source_path": "external/lapack/SRC/cla_heamv.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CLA_HEAMV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/amv.rs"
+      ],
+      "source_blob": "cd536efb2ad70f77710d776d8d5d977cab28c99f",
+      "source_path": "external/lapack/SRC/zla_heamv.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZLA_HEAMV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "649d2c54e3efb305016217d60b29dc734b6b9892",
+      "source_path": "external/lapack/SRC/slamrg.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLAMRG"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "de19508e459695e7132a8fb7806b7310003d3333",
+      "source_path": "external/lapack/SRC/dlamrg.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLAMRG"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "fe5aaa6426ad73af9fe9c0a0e5b461ed9e21a69a",
+      "source_path": "external/lapack/SRC/slasdt.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLASDT"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "37da2d035e91a3d4ef9ace7396dc2de5511091af",
+      "source_path": "external/lapack/SRC/dlasdt.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLASDT"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "ef6aa4df7bc748d2afd99a27eb7d02a0dd8fa313",
+      "source_path": "external/lapack/SRC/slasrt.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLASRT"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "4705311d78325b7d0b6188f324e29c64cc7eb5e2",
+      "source_path": "external/lapack/SRC/dlasrt.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLASRT"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "b034033871a3b9cc2420b83f143245ffe5dbf1de",
+      "source_path": "external/lapack/SRC/sdisna.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SDISNA"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "61345c6e7ae7d80b09df27a9b2bd9077c26475e9",
+      "source_path": "external/lapack/SRC/ddisna.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DDISNA"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "0456263a68a1767af8c777bc9ba571ee983e4041",
+      "source_path": "external/lapack/SRC/slarra.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLARRA"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "7406a8f98cdf07f1d9ab99e94f071da4d68ff882",
+      "source_path": "external/lapack/SRC/dlarra.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLARRA"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "3f77d3888b4304f065703ec4c6cf782befbeb5eb",
+      "source_path": "external/lapack/SRC/slarrr.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLARRR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "7aa22476b114520c89cd420f02d4dbb39d70593c",
+      "source_path": "external/lapack/SRC/dlarrr.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLARRR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "f0c033514cf8a84d0f1c0642c45785fe819ac353",
+      "source_path": "external/lapack/SRC/slarrc.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLARRC"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "093bfa02c8191e32c071d91f6bd026de3b38f786",
+      "source_path": "external/lapack/SRC/dlarrc.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLARRC"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "f39f074dbb0e9c51880fd2ee94c9c5078d81e1a1",
+      "source_path": "external/lapack/SRC/slarrk.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLARRK"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/spectrum.rs"
+      ],
+      "source_blob": "e92fe727e68f31bcf09d7c5e697ae84e18f696fd",
+      "source_path": "external/lapack/SRC/dlarrk.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLARRK"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "bce1d5b9e660c8cf0dba07706bde52f4224d1955",
+      "source_path": "external/lapack/SRC/sggqrf.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SGGQRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "3ce21d8fd90105e987e1059a261b7a5ab8fa5651",
+      "source_path": "external/lapack/SRC/dggqrf.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DGGQRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "6d3496bef3c9e0a19cbcfd38cc44f49015e50281",
+      "source_path": "external/lapack/SRC/cggqrf.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CGGQRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "ba04d076032f82016da695d35f505d352c65c4a4",
+      "source_path": "external/lapack/SRC/zggqrf.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZGGQRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "82a57b17059d546918f9d385dda62ea5a2afa297",
+      "source_path": "external/lapack/SRC/sggrqf.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SGGRQF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "9c377cc5a601cd41135e1bb968b0e94dca2b9eec",
+      "source_path": "external/lapack/SRC/dggrqf.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DGGRQF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "cad1cc0a7b1671abdd6485dbdc08f3e8d1632dcf",
+      "source_path": "external/lapack/SRC/cggrqf.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CGGRQF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "27970e8336a24f23c53f3503635be8cfeb26f282",
+      "source_path": "external/lapack/SRC/zggrqf.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZGGRQF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "fe63da5f5e88285182e2cc4d9203b39e754a86ae",
+      "source_path": "external/lapack/SRC/sggglm.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SGGGLM"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "2e92912e0d5cbaa597f51aafe400569fbf4ae80c",
+      "source_path": "external/lapack/SRC/dggglm.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DGGGLM"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "336f419091292e6ef9ff22b5298b69f9507324fa",
+      "source_path": "external/lapack/SRC/cggglm.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CGGGLM"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "d6a30cee71025ae951febc7c04cd9f326c49e3aa",
+      "source_path": "external/lapack/SRC/zggglm.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZGGGLM"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "20e319ce8283769be9d98693eecf79c73a4c9252",
+      "source_path": "external/lapack/SRC/sgglse.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SGGLSE"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "5d5cac23b69f4bae2b9f77426df86b8728d227a4",
+      "source_path": "external/lapack/SRC/dgglse.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DGGLSE"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "b84dbeca8e750a1d6c5472d98f2b786b055bc551",
+      "source_path": "external/lapack/SRC/cgglse.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CGGLSE"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/generalized_qr.rs"
+      ],
+      "source_blob": "1b5f468bcee28264d0fef870868f49bc3c870e62",
+      "source_path": "external/lapack/SRC/zgglse.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZGGLSE"
       ],
       "whole_source_implemented": false
     },
@@ -14100,11 +19420,392 @@
         "engine_to_path_tot_charge"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "9c9d8311616f0a630706438f7b6e8413b2089742",
+      "source_path": "external/lapack/SRC/slarz.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLARZ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "73dc3f50df7c226e2ccf472ebdc231a25b2d7085",
+      "source_path": "external/lapack/SRC/dlarz.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLARZ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "b7fde5438281de0efd6ae080c914dfdd955fd697",
+      "source_path": "external/lapack/SRC/clarz.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CLARZ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "5c28cee2812e096acaa278428bfe3c4d851191fb",
+      "source_path": "external/lapack/SRC/zlarz.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZLARZ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "16e973294f069682540cafccf8c549fb7fdf8c7b",
+      "source_path": "external/lapack/SRC/slatrz.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLATRZ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "8fbe87585cd3c9044065209b39f7e24f1d191e5f",
+      "source_path": "external/lapack/SRC/dlatrz.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLATRZ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "0328e31c39b187fd81a890980d7644823f196b09",
+      "source_path": "external/lapack/SRC/clatrz.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CLATRZ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "5d415fe76ac0ca5e5ac1a39b4123dc191affafc6",
+      "source_path": "external/lapack/SRC/zlatrz.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZLATRZ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "d6428d097cf1e9382fb384230bd60cb0f2981a04",
+      "source_path": "external/lapack/SRC/slarzt.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLARZT"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "59255691083823b6685a6a5ed7f13b19f79033cb",
+      "source_path": "external/lapack/SRC/dlarzt.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLARZT"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "6bea5d465f7d91762b1ca6c8339212e8d03217d4",
+      "source_path": "external/lapack/SRC/clarzt.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CLARZT"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "ccd8c4b841b6c3db7dd46f94797bd05a828a357a",
+      "source_path": "external/lapack/SRC/zlarzt.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZLARZT"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "3e5aab6c33379dd24d4989778db12ada8ef439f5",
+      "source_path": "external/lapack/SRC/slarzb.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SLARZB"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "e34eef937f910af88537440963f4116b3b8ddd1f",
+      "source_path": "external/lapack/SRC/dlarzb.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DLARZB"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "ffa884282e0ef030bc5669f5e8b515e007db0ece",
+      "source_path": "external/lapack/SRC/clarzb.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CLARZB"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "e27c7e0dfccad7caa2f030db459275f6a926ae7e",
+      "source_path": "external/lapack/SRC/zlarzb.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZLARZB"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "461957afb5452592232ddeadb6e504089e0c7bf1",
+      "source_path": "external/lapack/SRC/sormr3.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SORMR3"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "5f20db724c73b18352ec8d8f42161f571920bdc5",
+      "source_path": "external/lapack/SRC/dormr3.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DORMR3"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "0a8bad8f098cc6c26f63283ac7889a1621cf3e7b",
+      "source_path": "external/lapack/SRC/cunmr3.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CUNMR3"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "138a3c05402f92abc404bbc8b3f6c618e93bb033",
+      "source_path": "external/lapack/SRC/zunmr3.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZUNMR3"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "e86d1aa869df708f61f3c24c0a1464c7907c11e4",
+      "source_path": "external/lapack/SRC/sormrz.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "SORMRZ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "8e1bd56cccf3d4957fc49700e383b0f713490c25",
+      "source_path": "external/lapack/SRC/dormrz.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DORMRZ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "ccf9cd5d069c11562abba49bfb10e140894d813a",
+      "source_path": "external/lapack/SRC/cunmrz.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CUNMRZ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "71609f3e65439db210976fc3ba8d0dfc3176c6ca",
+      "source_path": "external/lapack/SRC/zunmrz.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZUNMRZ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "6da3c4a0e896289d9704330add6384cc5b5a1c8b",
+      "source_path": "external/lapack/SRC/stzrzf.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "STZRZF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "0d4f922c89fba31558a124d587042b34416ad741",
+      "source_path": "external/lapack/SRC/dtzrzf.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "DTZRZF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "f3f5fdfc3c1dc0ad648e84d1f9001c3bc523b7b3",
+      "source_path": "external/lapack/SRC/ctzrzf.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "CTZRZF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/rz.rs"
+      ],
+      "source_blob": "d806dc073bc222f3feb57b55d4b3529a9129f988",
+      "source_path": "external/lapack/SRC/ztzrzf.f",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ZTZRZF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/epw/supercond.rs"
+      ],
+      "source_blob": "2b84f2d9fab6083f33c68404e05b97d62b5df7af",
+      "source_path": "EPW/src/supercond.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "gen_freqgrid_raxis",
+        "gamma_acont",
+        "crit_temp_solver"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/epw/supercond_iso.rs"
+      ],
+      "source_blob": "6c9c661e5bea96e34ad47354181a9b0b0d17a455",
+      "source_path": "EPW/src/supercond_iso.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "kernel_iso_iaxis",
+        "lambdar_iso",
+        "kernel_iso_analytic_cont",
+        "lambdai_iso",
+        "kernel_raxis"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/epw/longrange.rs"
+      ],
+      "source_blob": "5d5896178a1c8d165a45c6f1bdec5cd7ee7d2c97",
+      "source_path": "EPW/src/longrange.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "find_min_qG",
+        "find_gmin",
+        "kernel_2d",
+        "compute_umn_f"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 1735,
+  "standalone_translated_routine_count": 2222,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",
