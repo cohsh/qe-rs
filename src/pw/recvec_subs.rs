@@ -51,6 +51,64 @@ fn count_mismatch(actual: i32, expected: i32, message: &'static str) -> PwKernel
     }
 }
 
+/// Count and fill use the same traversal and inclusive cutoff.
+pub(super) fn visit_vectors(
+    dfftp: &fft_type_descriptor,
+    gamma_only: bool,
+    global_sort: bool,
+    bg: &FArray<f64, 2>,
+    gcutm: f64,
+    mut visit: impl FnMut(i32, i32, i32, f64, bool) -> Result<(), PwKernelError>,
+) -> Result<(), PwKernelError> {
+    let mut tt = workspace(extent(dfftp.nr3), ArrayError::AllocationFailure)?;
+
+    let max_index = |length: i32| {
+        length
+            .checked_sub(1)
+            .map(|last| last / 2)
+            .ok_or(PwKernelError::IntegerOverflow)
+    };
+    let ni = max_index(dfftp.nr1)?;
+    let nj = max_index(dfftp.nr2)?;
+    let nk = max_index(dfftp.nr3)?;
+    // Halved i32 bounds guarantee safe negations and k-kstart+1 <= i32::MAX.
+    let istart = if gamma_only { 0 } else { -ni };
+    for i in istart..=ni {
+        let jstart = if gamma_only && i == 0 { 0 } else { -nj };
+        let tx = scaled_column(bg, 1, i)?;
+        for j in jstart..=nj {
+            let is_local = if !global_sort {
+                if fft_stick_index(dfftp, i, j)? == 0 {
+                    continue;
+                }
+                true
+            } else {
+                !(dfftp.lpara && fft_stick_index(dfftp, i, j)? == 0)
+            };
+            let kstart = if gamma_only && i == 0 && j == 0 {
+                0
+            } else {
+                -nk
+            };
+            let ty = shift(tx, bg, 2, j)?;
+            for k in kstart..=nk {
+                let t = shift(ty, bg, 3, k)?;
+                let index = extent(k - kstart);
+                let size = tt.len();
+                *tt.get_mut(index)
+                    .ok_or(ArrayError::LinearIndexOutOfBounds { index, size })? = dot(t, t);
+            }
+            for k in kstart..=nk {
+                let norm = tt[extent(k - kstart)];
+                if norm <= gcutm {
+                    visit(i, j, k, norm, is_local)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Generate, sort and map reciprocal vectors, retaining QE's two-pass
 /// per-stick enumeration and the original inclusive squared-norm cutoff.
 /// `gstart` and the array masks represent the original INTENT(OUT) state.
@@ -93,72 +151,37 @@ pub fn ggen(
     let mut g2l = workspace(extent(ngm_max), ArrayError::AllocationFailure)?;
     let mut g2sort_g = workspace(extent(ngm_max), ArrayError::AllocationFailure)?;
     g2sort_g.fill(1.0e20);
-    let mut tt = workspace(extent(dfftp.nr3), ArrayError::AllocationFailure)?;
-
-    let max_index = |length: i32| {
-        length
-            .checked_sub(1)
-            .map(|last| last / 2)
-            .ok_or(PwKernelError::IntegerOverflow)
-    };
-    let ni = max_index(dfftp.nr1)?;
-    let nj = max_index(dfftp.nr2)?;
-    let nk = max_index(dfftp.nr3)?;
-    // Halved i32 bounds guarantee safe negations and k-kstart+1 <= i32::MAX.
-    let istart = if gamma_only { 0 } else { -ni };
-    for i in istart..=ni {
-        let jstart = if gamma_only && i == 0 { 0 } else { -nj };
-        let tx = scaled_column(bg, 1, i)?;
-        for j in jstart..=nj {
-            let is_local = if !global_sort {
-                if fft_stick_index(dfftp, i, j)? == 0 {
-                    continue;
-                }
-                true
+    visit_vectors(
+        dfftp,
+        gamma_only,
+        global_sort,
+        bg,
+        gcutm,
+        |i, j, k, norm, is_local| {
+            *ngm = ngm.checked_add(1).ok_or(PwKernelError::IntegerOverflow)?;
+            if *ngm > ngm_max {
+                return Err(PwKernelError::Qe(QeError {
+                    routine: "ggen 1",
+                    message: "too many g-vectors",
+                    code: *ngm,
+                }));
+            }
+            let index = extent(*ngm - 1);
+            g2sort_g[index] = if norm > eps8 { norm } else { 0.0 };
+            g2l[index] = if is_local {
+                ngm_local = ngm_local
+                    .checked_add(1)
+                    .ok_or(PwKernelError::IntegerOverflow)?;
+                mill_unsorted.set([1, ngm_local], i)?;
+                mill_unsorted.set([2, ngm_local], j)?;
+                mill_unsorted.set([3, ngm_local], k)?;
+                ngm_local
             } else {
-                !(dfftp.lpara && fft_stick_index(dfftp, i, j)? == 0)
-            };
-            let kstart = if gamma_only && i == 0 && j == 0 {
                 0
-            } else {
-                -nk
             };
-            let ty = shift(tx, bg, 2, j)?;
-            for k in kstart..=nk {
-                let t = shift(ty, bg, 3, k)?;
-                let index = extent(k - kstart);
-                let size = tt.len();
-                *tt.get_mut(index)
-                    .ok_or(ArrayError::LinearIndexOutOfBounds { index, size })? = dot(t, t);
-            }
-            for k in kstart..=nk {
-                let norm = tt[extent(k - kstart)];
-                if norm <= gcutm {
-                    *ngm = ngm.checked_add(1).ok_or(PwKernelError::IntegerOverflow)?;
-                    if *ngm > ngm_max {
-                        return Err(PwKernelError::Qe(QeError {
-                            routine: "ggen 1",
-                            message: "too many g-vectors",
-                            code: *ngm,
-                        }));
-                    }
-                    let index = extent(*ngm - 1);
-                    g2sort_g[index] = if norm > eps8 { norm } else { 0.0 };
-                    g2l[index] = if is_local {
-                        ngm_local = ngm_local
-                            .checked_add(1)
-                            .ok_or(PwKernelError::IntegerOverflow)?;
-                        mill_unsorted.set([1, ngm_local], i)?;
-                        mill_unsorted.set([2, ngm_local], j)?;
-                        mill_unsorted.set([3, ngm_local], k)?;
-                        ngm_local
-                    } else {
-                        0
-                    };
-                }
-            }
-        }
-    }
+            Ok(())
+        },
+    )?;
     if *ngm != ngm_max {
         return Err(count_mismatch(*ngm, ngm_max, "g-vectors missing !"));
     }
@@ -172,7 +195,7 @@ pub fn ggen(
         eps8,
     )
     .map_err(PwKernelError::Sort)?;
-    drop((g2sort_g, tt));
+    drop(g2sort_g);
 
     let mut ngm_offset = 0_i32;
     if !global_sort {

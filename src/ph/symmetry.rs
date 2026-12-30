@@ -52,7 +52,7 @@ pub struct Star {
     pub imq: i32,
 }
 
-fn rotate(s: &Rotation, aq: Cartesian, reverse: bool, from_zero: bool) -> Cartesian {
+pub(crate) fn rotate(s: &Rotation, aq: Cartesian, reverse: bool, from_zero: bool) -> Cartesian {
     std::array::from_fn(|i| {
         let row = s.map(|axis| f64::from(axis[i]));
         let value = if from_zero {
@@ -64,7 +64,7 @@ fn rotate(s: &Rotation, aq: Cartesian, reverse: bool, from_zero: bool) -> Cartes
     })
 }
 
-fn cartesian(bg: &Tensor, vector: Cartesian) -> Cartesian {
+pub(crate) fn cartesian(bg: &Tensor, vector: Cartesian) -> Cartesian {
     std::array::from_fn(|i| cartesian_component(bg, &vector, i))
 }
 

@@ -137,11 +137,24 @@ impl Projectors {
         psi: &[Complex64],
         hpsi: &mut [Complex64],
     ) -> Result<(), ProjectorError> {
+        self.add_sites(lda, n, m, psi, hpsi, self.nkb)
+    }
+
+    /// One species. Each atomic block uses the same unmodified coupling matrix.
+    pub(super) fn add_sites(
+        &self,
+        lda: usize,
+        n: usize,
+        m: usize,
+        psi: &[Complex64],
+        hpsi: &mut [Complex64],
+        nh: usize,
+    ) -> Result<(), ProjectorError> {
         if self.nkb == 0 {
             return Ok(());
         }
         let becp = self.overlaps(lda, n, m, psi)?;
-        self.add_vuspsi(lda, n, m, hpsi, &becp)
+        self.add_vuspsi_k(lda, n, m, hpsi, &becp, nh)
     }
 
     pub fn add_vuspsi(
@@ -152,7 +165,7 @@ impl Projectors {
         hpsi: &mut [Complex64],
         becp: &bec_type,
     ) -> Result<(), ProjectorError> {
-        self.add_vuspsi_k(lda, n, m, hpsi, becp)
+        self.add_vuspsi_k(lda, n, m, hpsi, becp, self.nkb)
     }
 
     fn add_vuspsi_k(
@@ -162,6 +175,7 @@ impl Projectors {
         m: usize,
         hpsi: &mut [Complex64],
         becp: &bec_type,
+        nh: usize,
     ) -> Result<(), ProjectorError> {
         let nkb = self.nkb;
         if nkb == 0 {
@@ -169,7 +183,10 @@ impl Projectors {
         }
         let count = product(nkb, m)?;
         let mut ps = workspace(count, ArrayError::AllocationFailure)?;
-        let length = product(nkb, nkb)?;
+        if nh == 0 || nkb % nh != 0 {
+            return Err(ProjectorError::Input("projector block size"));
+        }
+        let length = product(nh, nh)?;
         prefix(length, self.deeq.len())?;
         let mut deeaux = workspace(length, ArrayError::AllocationFailure)?;
         for (entry, &d) in deeaux.iter_mut().zip(&self.deeq) {
@@ -192,21 +209,24 @@ impl Projectors {
             dimension(nkb)?,
         );
         let one = Complex64::from_real(1.0);
-        ZGEMM(
-            b'N',
-            b'N',
-            nkb,
-            m,
-            nkb,
-            one,
-            &deeaux,
-            nkb,
-            k.data(),
-            nkb,
-            Complex64::default(),
-            &mut ps,
-            nkb,
-        )?;
+        let block = dimension(nh)?;
+        for offset in (0..self.nkb).step_by(nh) {
+            ZGEMM(
+                b'N',
+                b'N',
+                block,
+                m,
+                block,
+                one,
+                &deeaux,
+                block,
+                &k.data()[offset..],
+                nkb,
+                Complex64::default(),
+                &mut ps[offset..],
+                nkb,
+            )?;
+        }
         ZGEMM(
             b'N', b'N', n, m, nkb, one, &self.vkb, lda, &ps, nkb, one, hpsi, lda,
         )?;
@@ -388,7 +408,7 @@ pub fn init_us_1(upf: pseudo_upf) -> Result<AtomicProjectors, ProjectorSetupErro
     })
 }
 
-fn phase(arg: f64) -> Complex64 {
+pub(crate) fn phase(arg: f64) -> Complex64 {
     Complex64 {
         re: arg.cos(),
         im: -arg.sin(),

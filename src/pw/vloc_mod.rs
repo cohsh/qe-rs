@@ -63,33 +63,18 @@ impl LocalTable {
     }
 
     fn interp_vloc(&self, gl: &[f64], tpiba2: f64) -> Result<Vec<f64>, ProjectorError> {
-        if !tpiba2.is_finite() || tpiba2 <= 0. {
-            return Err(ProjectorError::Input("tpiba2"));
-        }
-        let mut vlocg = workspace(gl.len(), ArrayError::AllocationFailure)?;
-        for (value, &g) in vlocg.iter_mut().zip(gl) {
-            if !g.is_finite() || g < 0. {
-                return Err(ProjectorError::Input("gl"));
-            }
-            *value = if g < eps8 {
-                self.tab_vloc[0]
-            } else {
-                let sample = stencil((g * tpiba2).sqrt(), false)?;
-                let window = self
-                    .tab_vloc
-                    .get(extent(sample.i0)..=extent(sample.i3))
-                    .ok_or(ProjectorError::Input(
-                        "local potential beyond tabulated grid",
-                    ))?;
-                sample.value(
-                    window
-                        .try_into()
-                        .map_err(|_| ProjectorError::Input("local interpolation stencil"))?,
-                )
-            };
-        }
-        Ok(vlocg)
+        interpolate_shells(&self.tab_vloc, gl, tpiba2, true)
     }
+}
+
+pub(super) fn radial_extent(r: &[f64]) -> Result<usize, ProjectorError> {
+    // readpp includes the first point beyond rcut, then forces an odd mesh.
+    let first = r.iter().position(|&ri| ri > 10.).map_or(r.len(), |i| i + 1);
+    if first == 0 {
+        return Err(ProjectorError::Input("empty radial grid"));
+    }
+    let msh = 2 * first.div_ceil(2) - 1;
+    Ok(msh)
 }
 
 fn init_tab_vloc(
@@ -100,14 +85,10 @@ fn init_tab_vloc(
     rab: &[f64],
     vloc: &[f64],
 ) -> Result<Vec<f64>, ProjectorError> {
-    // readpp includes the first point beyond rcut, then forces an odd mesh.
-    let first = r.iter().position(|&ri| ri > 10.).map_or(r.len(), |i| i + 1);
-    if first == 0 || vloc.len() < first {
-        return Err(ProjectorError::Input(
-            "empty or truncated local radial grid",
-        ));
+    let msh = radial_extent(r)?;
+    if vloc.len() < msh {
+        return Err(ProjectorError::Input("truncated local radial grid"));
     }
-    let msh = 2 * first.div_ceil(2) - 1;
     let (mut qmax, mut nqx) = (0., 0);
     table_extent(qmax_, &mut qmax, &mut nqx, false)?;
     let mut aux = workspace(msh, ArrayError::AllocationFailure)?;
@@ -131,4 +112,37 @@ fn init_tab_vloc(
     }
     tab_vloc[0] = simpson(count, &aux, rab)? * fpi / omega;
     Ok(tab_vloc)
+}
+
+/// Both QE radial transforms use the same stencil. Vloc alone has a
+/// separately integrated G=0 element at index zero.
+pub(super) fn interpolate_shells(
+    table: &[f64],
+    gl: &[f64],
+    tpiba2: f64,
+    special_zero: bool,
+) -> Result<Vec<f64>, ProjectorError> {
+    if !tpiba2.is_finite() || tpiba2 <= 0. {
+        return Err(ProjectorError::Input("tpiba2"));
+    }
+    let mut vlocg = workspace(gl.len(), ArrayError::AllocationFailure)?;
+    for (value, &g) in vlocg.iter_mut().zip(gl) {
+        if !g.is_finite() || g < 0. {
+            return Err(ProjectorError::Input("gl"));
+        }
+        *value = if special_zero && g < eps8 {
+            table[0]
+        } else {
+            let sample = stencil((g * tpiba2).sqrt(), false)?;
+            let window = table
+                .get(extent(sample.i0)..=extent(sample.i3))
+                .ok_or(ProjectorError::Input("momentum beyond tabulated grid"))?;
+            sample.value(
+                window
+                    .try_into()
+                    .map_err(|_| ProjectorError::Input("interpolation stencil"))?,
+            )
+        };
+    }
+    Ok(vlocg)
 }

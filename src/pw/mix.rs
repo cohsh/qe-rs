@@ -1,4 +1,4 @@
-//! One-history modified Broyden mixing on the full smooth NC grid.
+//! Modified Broyden mixing on the full smooth NC grid.
 //! PW/src/mix_rho.f90, Copyright (C) 2001-2025 Quantum ESPRESSO group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-30.
 
@@ -6,6 +6,7 @@ use super::electrons::{Result, StationaryIons};
 use super::fft_scalar_FFTW::storage;
 use crate::constants::{e2, fpi};
 use crate::fortran::Complex64;
+use crate::lapack::indefinite::{DSYTRF, DSYTRI};
 use crate::precision::{complex_product, complex_sum, real_complex_product};
 
 #[allow(non_camel_case_types)]
@@ -14,8 +15,10 @@ pub struct mix_type {
     pub of_g: Vec<Complex64>,
 }
 
-#[derive(Default)]
 pub struct Mixer {
+    n_iter: usize,
+    ipos: usize,
+    history: Vec<(mix_type, mix_type)>,
     previous: Option<(mix_type, mix_type)>,
 }
 
@@ -46,8 +49,25 @@ pub struct Mixed {
     pub next: Option<mix_type>,
 }
 
+impl Default for Mixer {
+    fn default() -> Self {
+        Self::new(1).expect("one history vector is supported")
+    }
+}
 impl Mixer {
-    /// n_iter=1, imix=0, no separate high-frequency tail.
+    pub fn new(n_iter: usize) -> Result<Self> {
+        if !(1..=25).contains(&n_iter) {
+            return Err("mixing_ndim must be in 1..=25".into());
+        }
+        Ok(Self {
+            n_iter,
+            ipos: 0,
+            history: Vec::new(),
+            previous: None,
+        })
+    }
+
+    /// imix=0, no separate high-frequency tail.
     /// Persist the unmodified input and residual before either Broyden update.
     pub fn mix_rho(
         &mut self,
@@ -75,26 +95,52 @@ impl Mixer {
         }
         if dr2 < tr2 || dr2 < tr2_min {
             self.previous = None;
+            self.history.clear();
+            self.ipos = 0;
             return Ok(Mixed { dr2, next: None });
         }
-        let history = (rhout_m.clone(), rhoin_m.clone());
-        if let Some((mut df, mut dv)) = self.previous.clone() {
+        let current = (rhout_m.clone(), rhoin_m.clone());
+        if let Some((mut df, mut dv)) = self.previous.take() {
             storage(df.of_g.len(), rhoin.len())?;
             mix_type_AXPY(-1., &rhout_m, &mut df);
             mix_type_AXPY(-1., &rhoin_m, &mut dv);
-            let norm = ions.rho_ddot(&df, &df)?;
-            if norm <= 0. || !norm.is_finite() {
+            if self.history.len() < self.n_iter {
+                self.history.push((df, dv));
+            } else {
+                self.history[self.ipos] = (df, dv);
+            }
+            self.ipos = (self.ipos + 1) % self.n_iter;
+            let iter_used = self.history.len();
+            let n = iter_used as i32;
+            let mut betamix = vec![0.; iter_used * iter_used];
+            let mut work = vec![0.; iter_used];
+            let mut iwork = vec![0; iter_used];
+            for i in 0..iter_used {
+                for j in i..iter_used {
+                    let element = ions.rho_ddot(&self.history[j].0, &self.history[i].0)?;
+                    betamix[i + j * iter_used] = element;
+                    betamix[j + i * iter_used] = element;
+                }
+            }
+            if DSYTRF(b'U', n, &mut betamix, n, &mut iwork, &mut work, n)? != 0
+                || DSYTRI(b'U', n, &mut betamix, n, &iwork, &mut work)? != 0
+            {
                 return Err("singular Broyden history".into());
             }
-            // The one-by-one symmetric inverse reduces to a reciprocal.
-            let betamix = 1. / norm;
-            let work = ions.rho_ddot(&df, &rhout_m)?;
-            let gamma0 = betamix * work;
-            mix_type_AXPY(-gamma0, &dv, &mut rhoin_m);
-            mix_type_AXPY(-gamma0, &df, &mut rhout_m);
+            for i in 0..iter_used {
+                for j in i + 1..iter_used {
+                    betamix[j + i * iter_used] = betamix[i + j * iter_used];
+                }
+                work[i] = ions.rho_ddot(&self.history[i].0, &rhout_m)?;
+            }
+            for ((df, dv), column) in self.history.iter().zip(betamix.chunks_exact(iter_used)) {
+                let gamma0 = column.iter().zip(&work).fold(0., |s, (a, b)| s + a * b);
+                mix_type_AXPY(-gamma0, dv, &mut rhoin_m);
+                mix_type_AXPY(-gamma0, df, &mut rhout_m);
+            }
         }
         mix_type_AXPY(alphamix, &rhout_m, &mut rhoin_m);
-        self.previous = Some(history);
+        self.previous = Some(current);
         Ok(Mixed {
             dr2,
             next: Some(rhoin_m),

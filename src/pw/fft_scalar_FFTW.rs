@@ -5,7 +5,7 @@
 //!
 //! The QE driver defines the axis order, sparse sticks, normalization and
 //! coefficient maps. The one-dimensional provider below is an independent
-//! radix-two implementation. No FFTW code or external library is linked.
+//! mixed-radix implementation. No FFTW code or external library is linked.
 
 use super::PwKernelError;
 use super::fft_types::fft_type_descriptor;
@@ -14,7 +14,7 @@ use crate::fortran::{ArrayError, Complex64, workspace};
 use crate::precision::{complex_difference, complex_product, complex_sum, scale_parts};
 
 /// The shape and active sticks are fixed when the plane-wave basis is built.
-/// A single table serves all three axes and both signs of the transform.
+/// The forward and backward transforms share each axis plan.
 #[derive(Debug)]
 pub struct WaveFft {
     nx: usize,
@@ -23,7 +23,7 @@ pub struct WaveFft {
     nnr: usize,
     do_fft_z: Vec<bool>,
     do_fft_y: Vec<bool>,
-    roots: Vec<Complex64>,
+    axes: [LinePlan; 3],
 }
 
 pub(super) fn storage(actual: usize, expected: usize) -> Result<(), PwKernelError> {
@@ -39,11 +39,7 @@ impl WaveFft {
             return Err(PwKernelError::UnsupportedMpi);
         }
         let dims = [dfft.nr1, dfft.nr2, dfft.nr3];
-        if dfft.lgamma
-            || dims != [dfft.nr1x, dfft.nr2x, dfft.nr3x]
-            || dims
-                .iter()
-                .any(|&n| n <= 0 || !(n as usize).is_power_of_two())
+        if dfft.lgamma || dims != [dfft.nr1x, dfft.nr2x, dfft.nr3x] || dims.iter().any(|&n| n <= 0)
         {
             return Err(PwKernelError::UnsupportedWaveGrid);
         }
@@ -65,17 +61,7 @@ impl WaveFft {
             do_fft_z[stick] = true;
             do_fft_y[stick % nx] = true;
         }
-        let longest = nx.max(ny).max(nz);
-        let mut roots = workspace(longest / 2, ArrayError::AllocationFailure)?;
-        for (j, w) in roots.iter_mut().enumerate() {
-            // The quarter turn is exactly representable in binary64.
-            let (im, re) = if j * 4 == longest {
-                (1., 0.)
-            } else {
-                (tpi * j as f64 / longest as f64).sin_cos()
-            };
-            *w = Complex64 { re, im };
-        }
+        let axes = [LinePlan::new(nx)?, LinePlan::new(ny)?, LinePlan::new(nz)?];
         Ok(Self {
             nx,
             ny,
@@ -83,46 +69,12 @@ impl WaveFft {
             nnr,
             do_fft_z,
             do_fft_y,
-            roots,
+            axes,
         })
     }
 
     pub fn nnr(&self) -> usize {
         self.nnr
-    }
-
-    /// One strided line, with the first array subscript varying fastest.
-    fn line(&self, f: &mut [Complex64], base: usize, stride: usize, len: usize, inverse: bool) {
-        if len == 1 {
-            return;
-        }
-        let shift = usize::BITS - len.trailing_zeros();
-        for i in 0..len {
-            let j = i.reverse_bits() >> shift;
-            if i < j {
-                f.swap(base + i * stride, base + j * stride);
-            }
-        }
-        let mut half = 1;
-        while half < len {
-            let step = self.roots.len() / half;
-            for start in (0..len).step_by(2 * half) {
-                for j in 0..half {
-                    let k = base + (start + j) * stride;
-                    let l = k + half * stride;
-                    let w = self.roots[j * step];
-                    let a = f[k];
-                    let b = if j == 0 {
-                        f[l]
-                    } else {
-                        complex_product(if inverse { w } else { w.conj() }, f[l])
-                    };
-                    f[k] = complex_sum(a, b);
-                    f[l] = complex_difference(a, b);
-                }
-            }
-            half *= 2;
-        }
     }
 
     /// QE cfft3ds with howmany=1. Transform Z, Y, X on the way to real
@@ -144,14 +96,17 @@ impl WaveFft {
         storage(f.len(), self.nnr)?;
         let (nx, ny, nz) = (self.nx, self.ny, self.nz);
         let inverse = isign > 0;
+        let mut scratch = workspace(nx.max(ny).max(nz), ArrayError::AllocationFailure)?;
         for axis in if inverse { [2, 1, 0] } else { [0, 1, 2] } {
+            let mut line =
+                |base, stride| self.axes[axis].execute(f, base, stride, inverse, &mut scratch);
             match axis {
                 2 => {
                     for i in 0..nx {
                         for j in 0..ny {
                             let ii = i + nx * j;
                             if !sparse || self.do_fft_z[ii] {
-                                self.line(f, ii, nx * ny, nz, inverse);
+                                line(ii, nx * ny);
                             }
                         }
                     }
@@ -160,14 +115,14 @@ impl WaveFft {
                     for i in 0..nx {
                         if !sparse || self.do_fft_y[i] {
                             for k in 0..nz {
-                                self.line(f, i + k * nx * ny, nx, ny, inverse);
+                                line(i + k * nx * ny, nx);
                             }
                         }
                     }
                 }
                 _ => {
                     for m in 0..ny * nz {
-                        self.line(f, m * nx, 1, nx, inverse);
+                        line(m * nx, 1);
                     }
                 }
             }
@@ -179,5 +134,111 @@ impl WaveFft {
             }
         }
         Ok(())
+    }
+}
+
+/// Mixed-radix digit reversal, followed by increasing butterfly sizes.
+/// Factors are those accepted by the ordinary FFTW branch of good_fft_order.
+#[derive(Debug)]
+struct LinePlan {
+    radices: Vec<usize>,
+    permutation: Vec<usize>,
+    roots: Vec<Complex64>,
+}
+impl LinePlan {
+    fn new(len: usize) -> Result<Self, PwKernelError> {
+        if len == 0 {
+            return Err(PwKernelError::UnsupportedWaveGrid);
+        }
+        let mut n = len;
+        let mut radices = Vec::new();
+        for r in [2, 3, 5] {
+            while n % r == 0 {
+                radices.push(r);
+                n /= r;
+            }
+        }
+        if n != 1 {
+            return Err(PwKernelError::UnsupportedWaveGrid);
+        }
+        let mut permutation = workspace(len, ArrayError::AllocationFailure)?;
+        let mut roots = workspace(len, ArrayError::AllocationFailure)?;
+        for j in 0..len {
+            let mut t = j;
+            let mut source = 0;
+            for &r in &radices {
+                source = source * r + t % r;
+                t /= r;
+            }
+            permutation[j] = source;
+            let (im, re) = match j * 4 {
+                0 => (0., 1.),
+                q if q == len => (1., 0.),
+                q if q == 2 * len => (0., -1.),
+                q if q == 3 * len => (-1., 0.),
+                _ => (tpi * j as f64 / len as f64).sin_cos(),
+            };
+            roots[j] = Complex64 { re, im };
+        }
+        Ok(Self {
+            radices,
+            permutation,
+            roots,
+        })
+    }
+
+    fn execute(
+        &self,
+        f: &mut [Complex64],
+        base: usize,
+        stride: usize,
+        inverse: bool,
+        work: &mut [Complex64],
+    ) {
+        let n = self.roots.len();
+        let data = &mut work[..n];
+        for (x, &i) in data.iter_mut().zip(&self.permutation) {
+            *x = f[base + i * stride];
+        }
+        let mut span = 1;
+        for &radix in &self.radices {
+            let block = span * radix;
+            let step = n / block;
+            for chunk in data.chunks_exact_mut(block) {
+                for j in 0..span {
+                    let root = |z: Complex64, q: usize| {
+                        if q == 0 {
+                            z
+                        } else {
+                            let w = self.roots[q];
+                            complex_product(if inverse { w } else { w.conj() }, z)
+                        }
+                    };
+                    let a = chunk[j];
+                    if radix == 2 {
+                        let b = root(chunk[j + span], j * step);
+                        chunk[j] = complex_sum(a, b);
+                        chunk[j + span] = complex_difference(a, b);
+                    } else {
+                        let mut result = [a; 5];
+                        for (q, y) in result.iter_mut().take(radix).enumerate() {
+                            for h in 1..radix {
+                                *y = complex_sum(
+                                    *y,
+                                    root(chunk[j + h * span], h * (j + q * span) % block * step),
+                                );
+                            }
+                        }
+                        for q in 0..radix {
+                            chunk[j + q * span] = result[q];
+                        }
+                    }
+                }
+            }
+            span = block;
+        }
+        for (i, &z) in data.iter().enumerate() {
+            f[base + i * stride] = z;
+        }
     }
 }

@@ -1,0 +1,30 @@
+&CONTROL
+  calculation='bands', prefix='crystal', pseudo_dir='./', outdir='./',
+  verbosity='high', disk_io='low'
+/
+&SYSTEM
+  ibrav=2, celldm(1)=10.26, nat=2, ntyp=1, nbnd=8,
+  ecutwfc=5.0, occupations='fixed', input_dft='PZ',
+  nosym=.true., noinv=.true.
+/
+&ELECTRONS
+  startingpot='file', startingwfc='random', diagonalization='david',
+  conv_thr=1.0d-12, diago_thr_init=1.0d-12, diago_full_acc=.true.,
+  mixing_beta=0.3, mixing_ndim=4
+/
+ATOMIC_SPECIES
+Si 28.085 Si_ONCV_PBE-1.1.upf
+ATOMIC_POSITIONS alat
+Si 0.0 0.0 0.0
+Si 0.25 0.25 0.25
+K_POINTS tpiba
+9
+0.0   0.0   0.0   1
+0.0   0.25  0.0   1
+0.0   0.5   0.0   1
+0.0   0.75  0.0   1
+0.0   1.0   0.0   1
+0.125 0.875 0.125 1
+0.25  0.75  0.25  1
+0.375 0.625 0.375 1
+0.5   0.5   0.5   1

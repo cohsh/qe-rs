@@ -27,8 +27,10 @@ pub mod pbecor;
 pub mod qe_dft_list;
 #[path = "derivatives_lda.rs"]
 pub mod qe_drivers_d_lda_lsda;
+pub mod qe_drivers_gga;
 #[path = "drivers_lda.rs"]
 pub mod qe_drivers_lda_lsda;
+pub mod wrapper_gga;
 pub mod wrapper_lda;
 #[path = "utils.rs"]
 pub mod xclib_utils_and_para;

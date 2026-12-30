@@ -176,6 +176,34 @@ pub fn laxlib_cdiaghg(
     Ok(())
 }
 
+/// Serial NC rotation from PW/src/rotate_wfc.f90 and
+/// KS_Solvers/DENSE/rotate_wfc_k.f90. Copyright (C) 2001-2025
+/// Quantum ESPRESSO Foundation. Both matrices use the computed upper half.
+pub(super) fn rotate_wfc_k(
+    npwx: usize,
+    npw: usize,
+    nstart: usize,
+    psi: &mut [Z],
+    aux: &[Z],
+) -> Result {
+    let basis = Basis {
+        kdim: dimension(npw)?,
+        kdmx: dimension(npwx)?,
+        nvecx: dimension(nstart)?,
+    };
+    let size = count(nstart, nstart)?;
+    let mut hc = buffer(size)?;
+    let mut sc = buffer(size)?;
+    let mut vc = buffer(size)?;
+    let mut en = buffer(nstart)?;
+    basis.overlap(0, nstart, psi, aux, &mut hc, &mut sc, false)?;
+    laxlib_cdiaghg(nstart, nstart, &mut hc, &mut sc, nstart, &mut en, &mut vc)?;
+    let mut evc = buffer(count(npwx, nstart)?)?;
+    basis.multiply(nstart, nstart, psi, &vc, ZERO, &mut evc)?;
+    psi.copy_from_slice(&evc);
+    Ok(())
+}
+
 struct Basis {
     kdim: i32,
     kdmx: i32,
@@ -193,6 +221,7 @@ impl Basis {
         hpsi: &[Z],
         hc: &mut [Z],
         sc: &mut [Z],
+        hermitize: bool,
     ) -> Result {
         let rows = dimension(total - old)?;
         let cols = dimension(total)?;
@@ -218,7 +247,9 @@ impl Basis {
                 &mut matrix[old..],
                 self.nvecx,
             )?;
-            complete(matrix, self.nvecx as usize, total, old);
+            if hermitize {
+                complete(matrix, self.nvecx as usize, total, old);
+            }
         }
         Ok(())
     }
@@ -307,7 +338,7 @@ pub fn cegterg(
     psi[..size].copy_from_slice(evc);
     h_psi_ptr(npwx, nvec, &psi[..size], &mut hpsi[..size])?;
     let mut nhpsi = nvec;
-    basis.overlap(0, nbase, &psi, &hpsi, &mut hc, &mut sc)?;
+    basis.overlap(0, nbase, &psi, &hpsi, &mut hc, &mut sc, true)?;
     if lrot {
         diagonal(&mut vc, nvecx, nbase, |_| ONE);
         for n in 0..nbase {
@@ -360,7 +391,7 @@ pub fn cegterg(
         }
         h_psi_ptr(npwx, notcnv, correction, &mut hpsi[start..end])?;
         nhpsi += notcnv;
-        basis.overlap(nbase, next, &psi, &hpsi, &mut hc, &mut sc)?;
+        basis.overlap(nbase, next, &psi, &hpsi, &mut hc, &mut sc, true)?;
         nbase = next;
         laxlib_cdiaghg(nbase, nvec, &mut hc, &mut sc, nvecx, &mut ew, &mut vc)?;
         for i in 0..nvec {

@@ -1,0 +1,127 @@
+//! Restricted serial SCF from PW input. Energies are in Ry and rho(G) is
+//! the Fourier amplitude in electrons per cubic bohr, indexed by Miller triplet.
+use qe_rs::pw::electrons::Result;
+use qe_rs::pw::read_cards_module::read_cards;
+use qe_rs::pw::read_namelists_module::split_input;
+use std::{
+    env, fs,
+    io::{self, Read},
+    path::Path,
+};
+
+fn main() -> Result<()> {
+    let mut args = env::args_os().skip(1);
+    let mut input = String::new();
+    match args.next() {
+        Some(opt) if opt == "-in" || opt == "-i" => {
+            input = fs::read_to_string(args.next().ok_or("missing input filename")?)?;
+        }
+        None => {
+            io::stdin().read_to_string(&mut input)?;
+        }
+        _ => return Err("expected qe-pw -in FILE or standard input".into()),
+    }
+    let extra = match args.next() {
+        None => None,
+        Some(arg) if arg == "--bands" => Some(fs::read_to_string(
+            args.next().ok_or("missing bands input")?,
+        )?),
+        _ => return Err("expected --bands FILE".into()),
+    };
+    if args.next().is_some() {
+        return Err("unexpected arguments".into());
+    }
+    let (params, cards) = split_input(&input)?;
+    if params.bands.is_some() {
+        return Err("supply the SCF input before the optional bands step".into());
+    }
+    let ions = read_cards(&cards, &params, Path::new("."))?;
+    let result = ions.crystal_scf(params.control, params.mixing_ndim)?;
+    let grid = ions.basis.dimensions();
+    println!("grid {} {} {}", grid.nr1, grid.nr2, grid.nr3);
+    println!("volume {:.17e}", ions.omega);
+    for (i, e) in result.iterations.iter().enumerate() {
+        println!(
+            "step {} {:.17e} {:.17e} {:.17e} {:.17e} {:.17e} {:.17e} {:.17e} {:.17e} {:.17e}",
+            i + 1,
+            e.etot,
+            e.dr2,
+            e.ethr,
+            e.eband,
+            e.ehart,
+            e.etxc,
+            e.ewld,
+            e.deband,
+            e.descf
+        );
+    }
+    if !result.converged {
+        return Err("SCF iteration limit reached".into());
+    }
+    if params.tprnfor {
+        let contributions = ions.forces(&result)?;
+        for (label, forces) in [
+            ("force", contributions.force),
+            ("local", contributions.forcelc),
+            ("nonlocal", contributions.forcenl),
+            ("ionic", contributions.forceion),
+            ("correction", contributions.forcescc),
+        ] {
+            for (i, [x, y, z]) in forces.into_iter().enumerate() {
+                println!("{label} {} {x:.17e} {y:.17e} {z:.17e}", i + 1);
+            }
+        }
+    }
+    let state = &result.state;
+    write_bands(&ions, &state.solver.e, Some(&state.wg))?;
+    if let Some(text) = extra {
+        let (options, cards) = split_input(&text)?;
+        let nbnd = options.bands.ok_or("expected calculation='bands'")?;
+        let target = read_cards(&cards, &options, Path::new("."))?;
+        let energies = target.non_scf(&ions, &result, nbnd, options.control.ethr)?;
+        write_bands(&target, &energies.e, None)?;
+    }
+    println!("electrons {:.17e}", state.charge);
+    for (m, z) in ions
+        .basis
+        .mill()
+        .as_defined_slice()?
+        .chunks_exact(3)
+        .zip(&state.rho.of_g)
+    {
+        println!("rho {} {} {} {:.17e} {:.17e}", m[0], m[1], m[2], z.re, z.im);
+    }
+    Ok(())
+}
+
+fn write_bands(
+    ions: &qe_rs::pw::electrons::StationaryIons,
+    et: &[f64],
+    wg: Option<&[f64]>,
+) -> Result<()> {
+    let prefix = if wg.is_some() { "" } else { "path_" };
+    let nbnd = et.len() / ions.points.len();
+    let list = ions.basis.klist();
+    let wk = list.wk.as_ref().ok_or("missing weights")?;
+    for (i, point) in ions.points.iter().enumerate() {
+        let ik = (i + 1) as i32;
+        println!(
+            "{prefix}k {} {} {:.17e} {:.17e} {:.17e} {:.17e}",
+            ik,
+            point.h_diag.len(),
+            wk.get([ik])?,
+            list.xk.get([1, ik])?,
+            list.xk.get([2, ik])?,
+            list.xk.get([3, ik])?
+        );
+        for j in 0..nbnd {
+            let k = i * nbnd + j;
+            if let Some(weights) = wg {
+                println!("band {} {} {:.17e} {:.17e}", ik, j + 1, et[k], weights[k]);
+            } else {
+                println!("path_band {} {} {:.17e}", ik, j + 1, et[k]);
+            }
+        }
+    }
+    Ok(())
+}

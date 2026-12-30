@@ -1,19 +1,18 @@
-//! Restricted serial SCF with Slater exchange and Perdew-Zunger correlation.
+//! Restricted serial SCF with PZ LDA or native PBE.
 //! PW/src/{electrons,v_of_rho}.f90, Copyright (C) 2001-2025 Quantum ESPRESSO
 //! group. PW/src/set_vrs.f90, Copyright (C) 2001-2024 Quantum ESPRESSO
 //! Foundation. PW/src/ewald.f90, Copyright (C) 2001 PWSCF group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-30.
 
-use super::electrons::{CUBIC, Density, ElectronicState, Result, StationaryIons};
+use super::electrons::{Density, ElectronicState, Result, StationaryIons};
 use super::fft_scalar_FFTW::storage;
 use super::mix::Mixer;
 use super::nonlocal::dimension;
 use crate::constants::{e2, fpi, tpi};
 use crate::fortran::Complex64 as Z;
-use crate::lattice::rgen;
 use crate::math::erfc;
-use crate::precision::{real_complex_product, scale_parts};
-use crate::xc::{dft_setting_params::DftSettingParams, qe_drivers_lda_lsda::xc_lda};
+use crate::precision::scale_parts;
+use crate::xc::qe_drivers_lda_lsda::xc_lda;
 
 pub struct Potential {
     pub v: Vec<f64>,
@@ -47,48 +46,30 @@ pub struct Energy {
 pub struct ScfResult {
     pub state: ElectronicState,
     pub potential: Potential,
+    pub(super) vnew: Vec<f64>,
     pub iterations: Vec<Energy>,
     pub converged: bool,
 }
 
 impl StationaryIons {
-    /// Three-dimensional Ewald sum of a single charged ion with a neutralizing
-    /// background. Keep the complex structure factor for a translated atom.
+    /// Three-dimensional Ewald sum with a neutralizing background.
+    /// Retain every ordered ion pair and the complex structure factor.
     pub fn ewald(&self) -> Result<f64> {
         let charge = self.nelec;
-        let alat = self.cell.alat;
         let tpiba2 = self.tpiba2;
-        let mut alpha = 2.9;
-        loop {
-            alpha -= 0.1;
-            if alpha <= 0. {
-                return Err("ewald: optimal alpha not found".into());
-            }
-            let upperbound = 2.
-                * charge.powi(2)
-                * (2. * alpha / tpi).sqrt()
-                * erfc((tpiba2 * self.cell.gcutm / 4. / alpha).sqrt());
-            if upperbound <= 1.0e-7 {
-                break;
-            }
-        }
+        let alpha = self.ewald_alpha(2.9, 1.0e-7)?;
         let mut ewaldg = -charge.powi(2) / alpha / 4.;
-        for (&gg, &strf) in self.basis.gg().iter().zip(&self.strf).skip(1) {
-            let rhon = real_complex_product(charge, strf.conj());
-            ewaldg +=
-                rhon.re.hypot(rhon.im).powi(2) * (-gg * tpiba2 / alpha / 4.).exp() / gg / tpiba2;
+        for (_, gg, rhon, decay) in self.ewald_terms(alpha) {
+            ewaldg += rhon.re.hypot(rhon.im).powi(2) * decay / gg / tpiba2;
         }
         ewaldg = 2. * tpi / self.omega * ewaldg;
-        ewaldg -= charge.powi(2) * (8. / tpi * alpha).sqrt();
-        let mut r = [[0.; 3]; 50];
-        let mut r2 = [0.; 50];
-        let rmax = 4. / alpha.sqrt() / alat;
-        let nrm = rgen([0.; 3], rmax, 50, CUBIC, CUBIC, &mut r, &mut r2)?;
-        let mut ewaldr = 0.;
-        for &v in &r2[..nrm] {
-            let rr = v.sqrt() * alat;
-            ewaldr += charge * charge * erfc(alpha.sqrt() * rr) / rr;
+        for _ in &self.cell.tau {
+            ewaldg -= self.zv.powi(2) * (8. / tpi * alpha).sqrt();
         }
+        let mut ewaldr = 0.;
+        self.ewald_pairs(alpha, true, |_, rr, _| {
+            ewaldr += self.zv * self.zv * erfc(alpha.sqrt() * rr) / rr;
+        })?;
         Ok(0.5 * e2 * (ewaldg + ewaldr))
     }
 
@@ -117,17 +98,17 @@ impl StationaryIons {
         ))
     }
 
-    /// Scalar LDA without a nonlinear core correction. This explicit choice
+    /// Scalar XC without a nonlinear core correction. This explicit choice
     /// overrides the generator functional recorded in a pseudopotential.
     pub fn v_xc(&self, rho: &[f64]) -> Result<(Vec<f64>, f64, f64)> {
+        self.xc_field(rho, None)
+    }
+
+    fn xc_field(&self, rho: &[f64], rhog: Option<&[Z]>) -> Result<(Vec<f64>, f64, f64)> {
         let n = self.basis.nnr();
         storage(rho.len(), n)?;
         let [mut ex, mut ec, mut vx, mut vc] = std::array::from_fn(|_| vec![0.; n]);
-        let mut params = DftSettingParams {
-            iexch: 1,
-            icorr: 1,
-            ..Default::default()
-        };
+        let mut params = self.dft.clone();
         xc_lda(
             &mut params,
             dimension(n)?,
@@ -144,15 +125,24 @@ impl StationaryIons {
             etxc += e2 * (ex[ir] + ec[ir]) * rho[ir];
             vtxc += vx[ir] * rho[ir];
         }
-        Ok((
-            vx,
-            self.omega * etxc / n as f64,
-            self.omega * vtxc / n as f64,
-        ))
+        etxc = self.omega * etxc / n as f64;
+        vtxc = self.omega * vtxc / n as f64;
+        if self.dft.isgradient {
+            let computed;
+            let coefficients = match rhog {
+                Some(g) => g,
+                None => {
+                    computed = self.basis.density_grid()?.rho_r2g_1spin(rho)?;
+                    &computed
+                }
+            };
+            self.gradcorr(rho, coefficients, &mut etxc, &mut vtxc, &mut vx)?;
+        }
+        Ok((vx, etxc, vtxc))
     }
 
     pub fn v_of_rho(&self, rho: &Density) -> Result<Potential> {
-        let (mut v, etxc, vtxc) = self.v_xc(&rho.of_r)?;
+        let (mut v, etxc, vtxc) = self.xc_field(&rho.of_r, Some(&rho.of_g))?;
         let (vh, ehart, charge) = self.v_h(&rho.of_g)?;
         for (a, b) in v.iter_mut().zip(vh) {
             *a += b;
@@ -184,21 +174,43 @@ impl StationaryIons {
         self.omega * (-sum) / v.len() as f64
     }
 
-    /// Uniform initial valence, one k point, occupied bands only. A reached
-    /// iteration limit returns the last unmixed state with converged=false.
-    pub fn electrons_scf(&self, mut evc: Vec<Z>, control: ScfControl) -> Result<ScfResult> {
+    /// Diagnostic input with supplied columns and a uniform density.
+    pub fn electrons_scf(&self, evc: Vec<Z>, control: ScfControl) -> Result<ScfResult> {
+        let of_r = vec![self.nelec / self.omega; self.basis.nnr()];
+        let rhoin = Density {
+            of_g: self.basis.density_grid()?.rho_r2g_1spin(&of_r)?,
+            of_r,
+        };
+        self.iterate(evc, control, rhoin, Mixer::default(), false)
+    }
+
+    /// Atomic starting density and random starting columns. With an exhausted
+    /// iteration limit the returned orbitals describe the last output density.
+    pub fn crystal_scf(&self, control: ScfControl, mixing_ndim: usize) -> Result<ScfResult> {
+        let nbnd = (self.nelec / 2.) as usize;
+        self.iterate(
+            self.init_wfc(nbnd)?,
+            control,
+            self.potinit()?,
+            Mixer::new(mixing_ndim)?,
+            true,
+        )
+    }
+
+    fn iterate(
+        &self,
+        mut evc: Vec<Z>,
+        control: ScfControl,
+        mut rhoin: Density,
+        mut mixer: Mixer,
+        rotate: bool,
+    ) -> Result<ScfResult> {
         if control.electron_maxstep == 0 {
             return Err("empty SCF iteration range".into());
         }
         let grid = self.basis.density_grid()?;
-        let of_r = vec![self.nelec / self.omega; self.basis.nnr()];
-        let mut rhoin = Density {
-            of_g: grid.rho_r2g_1spin(&of_r)?,
-            of_r,
-        };
         let mut potential = self.v_of_rho(&rhoin)?;
         let ewld = self.ewald()?;
-        let mut mixer = Mixer::default();
         let mut iterations: Vec<Energy> = Vec::new();
         let mut ethr = control.ethr;
         let scale = self.nelec.max(1.);
@@ -214,7 +226,7 @@ impl StationaryIons {
             let vrs = self.set_vrs(&potential.v)?;
             let (state, deband, mixed) = loop {
                 let tr2_min = if first { ethr * scale } else { 0. };
-                let state = self.fixed(evc, &vrs, ethr)?;
+                let state = self.bands(evc, &vrs, ethr, rotate && first, rotate)?;
                 let deband = self.delta_e(&state.rho.of_r, &potential.v);
                 let mixed = mixer.mix_rho(
                     self,
@@ -233,6 +245,7 @@ impl StationaryIons {
                 break (state, deband, mixed);
             };
             let converged = mixed.next.is_none();
+            let mut vnew = Vec::new();
             let descf = if let Some(next) = mixed.next {
                 rhoin = Density {
                     of_r: grid.rho_g2r_1spin(&next.of_g)?,
@@ -241,7 +254,14 @@ impl StationaryIons {
                 potential = self.v_of_rho(&rhoin)?;
                 self.delta_escf(&rhoin.of_r, &state.rho.of_r, &potential.v)
             } else {
-                potential = self.v_of_rho(&state.rho)?;
+                let output = self.v_of_rho(&state.rho)?;
+                vnew = output
+                    .v
+                    .iter()
+                    .zip(&potential.v)
+                    .map(|(a, b)| a - b)
+                    .collect();
+                potential = output;
                 0.
             };
             let eband = state.eband;
@@ -261,10 +281,14 @@ impl StationaryIons {
                 dr2: mixed.dr2,
                 ethr,
             });
+            if converged && state.solver.notcnv != 0 {
+                return Err("SCF stopped with unconverged occupied bands".into());
+            }
             if converged || iterations.len() == control.electron_maxstep {
                 return Ok(ScfResult {
                     state,
                     potential,
+                    vnew,
                     iterations,
                     converged,
                 });

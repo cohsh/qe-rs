@@ -11,7 +11,7 @@ use super::fft_scalar_FFTW::storage;
 use super::fft_types::{fft_type_descriptor, realspace_grid_init};
 use super::fft_wave::{WaveFft, WaveMap};
 use super::klist::KlistState;
-use super::recvec_subs::ggen;
+use super::recvec_subs::{ggen, visit_vectors};
 use super::{FftDimensions, G2KinContext, PwKernelError, g2_kin, n_plane_waves};
 use crate::fortran::{ArrayError, Complex64, FArray, extent, workspace};
 use crate::precision::{complex_sum, scale_parts};
@@ -31,6 +31,31 @@ pub struct PlaneWaveBasis {
 }
 
 impl PlaneWaveBasis {
+    /// Use QE's grid sizing and count the complete G sphere before allocating.
+    pub fn automatic(
+        at: &FArray<f64, 2>,
+        bg: &FArray<f64, 2>,
+        gcutm: f64,
+        gcutw: f64,
+        klist: KlistState,
+    ) -> Result<Self, PwKernelError> {
+        if !gcutm.is_finite() || gcutm <= 0. {
+            return Err(PwKernelError::UnsupportedWaveGrid);
+        }
+        let mut desc = fft_type_descriptor::new(FftDimensions::default(), 0);
+        realspace_grid_init(&mut desc, at, bg, gcutm, None)?;
+        let mut ngm = 0i32;
+        visit_vectors(&desc, false, true, bg, gcutm, |_, _, _, _, _| {
+            ngm = ngm.checked_add(1).ok_or(PwKernelError::IntegerOverflow)?;
+            Ok(())
+        })?;
+        Self::new(at, bg, gcutm, gcutw, desc.dimensions, ngm, klist)
+    }
+
+    pub fn dimensions(&self) -> FftDimensions {
+        self.dffts.dimensions
+    }
+
     pub fn new(
         at: &FArray<f64, 2>,
         bg: &FArray<f64, 2>,
@@ -333,8 +358,9 @@ mod tests {
                 .all(|z| z.im == 0. && (z.re == 0. || z.re == 0.5))
         );
         assert!(h.h_psi(6, 1, &psi, &v, &mut out).is_err());
+        assert!(super::tests::basis([6, 4, 4]).is_ok());
         assert!(matches!(
-            super::tests::basis([6, 4, 4]),
+            super::tests::basis([7, 4, 4]),
             Err(PwKernelError::UnsupportedWaveGrid)
         ));
     }
