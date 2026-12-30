@@ -8,8 +8,8 @@
 
 use super::PwKernelError;
 use super::fft_param::{eps8, nfftx};
+use super::nint;
 use crate::diagnostics::QeError;
-use crate::fortran::integer_conversion;
 
 /// Dimension and order rules for the reference default, __LINUX_ESSL and __SX6.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -18,10 +18,6 @@ pub enum FftBackend {
     Fftw,
     LinuxEssl,
     Sx6,
-}
-
-fn nint(value: f64) -> Result<i32, PwKernelError> {
-    integer_conversion(value, true).ok_or(PwKernelError::IntegerOverflow)
 }
 
 impl FftBackend {

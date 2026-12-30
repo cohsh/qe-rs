@@ -4,28 +4,14 @@
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Unregistered source candidate for the complete original ZGEMM body.
+//! ZGEMM for all nine combinations of N, T and C.
 //!
-//! All nine N/T/C branches retain their original nests and expression graph.
-//! Matrices are column-major, with mutable C disjoint from read-only A/B;
-//! coefficients are copied values. Read-only A/B views may share storage.
-//! Reached one-based reads/stores and original DO post-increments are checked,
-//! with prior stores retained on additional safe bounds/overflow errors. No
-//! eager full-matrix storage check, input snapshot or alias extension is used.
-//! Original argument errors invoke the existing structured XERBLA STOP event.
-//!
-//! Complex arithmetic uses four products plus real subtraction/imaginary
-//! addition, component addition and conjugation. This source candidate does
-//! not claim native Fortran ABI, GNU nonfinite complex recovery, compiler/
-//! backend equivalence, exception flags/traps or numerical acceptance. Those
-//! are tested by ordinary fixed-profile differential runs; no provider theorem
-//! or separate proof job is required before diagnostic comparisons.
-//!
-//! Original:13arguments,12locals(TEMP;I,INFO,J,L,NCOLA,NROWA,NROWB;
-//! CONJA,CONJB,NOTA,NOTB),local parameters ONE/ZERO. NCOLA is assigned but
-//! unused in the original. Index/storage/arithmetic helpers and source_do are
-//! additional Rust names; DCONJG maps the original intrinsic, not a new
-//! upstream procedure. No module/name inventory entry is added by this file.
+//! The two loop orders depend on whether A is transposed. The transposed
+//! paths accumulate each entry in TEMP, including the empty inner product
+//! when K is zero. The other paths apply BETA before updating a column.
+//! Only reached addresses and explicit default-integer operations are
+//! checked. An error retains the preceding stores. Read-only inputs may
+//! overlap each other. The mutable destination must be disjoint.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -34,103 +20,7 @@
     reason = "Retain original argument/declaration order and all nine source branches"
 )]
 
-use super::matrix::{LSAME, MatrixError};
-use crate::fortran::Complex64;
-use crate::lapack::{XERBLA, XerblaOutput};
-
-// Additional checked addressing: original array offset arithmetic is native
-// address-sized, not an explicit default-INTEGER source multiplication.
-fn matrix_index(row: i32, column: i32, leading: i32) -> Result<usize, MatrixError> {
-    let row = usize::try_from(row.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let column = usize::try_from(column.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let leading = usize::try_from(leading).map_err(|_| MatrixError::IntegerOverflow)?;
-    column
-        .checked_mul(leading)
-        .and_then(|offset| offset.checked_add(row))
-        .ok_or(MatrixError::IntegerOverflow)
-}
-
-fn matrix_get(
-    values: &[Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    array: &'static str,
-) -> Result<Complex64, MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    values
-        .get(index)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn matrix_set(
-    values: &mut [Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    array: &'static str,
-    value: Complex64,
-) -> Result<(), MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    let actual = values.len();
-    let target = values
-        .get_mut(index)
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual,
-        })?;
-    *target = value;
-    Ok(())
-}
-
-fn complex_product(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re * right.re - left.im * right.im,
-        im: left.re * right.im + left.im * right.re,
-    }
-}
-
-fn complex_sum(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re + right.re,
-        im: left.im + right.im,
-    }
-}
-
-fn DCONJG(value: Complex64) -> Complex64 {
-    Complex64 {
-        re: value.re,
-        im: -value.im,
-    }
-}
-
-fn illegal(INFO: i32) -> MatrixError {
-    let event: XerblaOutput = XERBLA(b"ZGEMM ", INFO);
-    MatrixError::Xerbla { event }
-}
-
-// Every original DO has start1 and increment1. This preserves its named i32
-// control variable, including the otherwise-unused post-final increment.
-macro_rules! source_do {
-    ($index:ident, $upper:expr, $body:block) => {{
-        let source_upper = $upper;
-        $index = 1_i32;
-        while $index <= source_upper {
-            $body
-            $index = $index
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?;
-        }
-    }};
-}
+use super::access::*;
 
 /// Original `C := ALPHA*op(A)*op(B) + BETA*C`, all N/T/C branches.
 /// Argument validation precedes quick return. K0 is not replaced by generic
@@ -206,7 +96,7 @@ pub fn ZGEMM(
         INFO = 13;
     }
     if INFO != 0 {
-        return Err(illegal(INFO));
+        return Err(illegal(b"ZGEMM ", INFO));
     }
     if M == 0 || N == 0 || ((ALPHA == ZERO || K == 0) && BETA == ONE) {
         return Ok(());
@@ -230,241 +120,56 @@ pub fn ZGEMM(
         return Ok(());
     }
 
-    if NOTB {
+    // The right operand is always read at logical (L,J). Only the
+    // transposed-A cases reduce into TEMP before updating C.
+    let op_b = |l, j| {
+        if NOTB {
+            matrix_get(B, l, j, LDB, "B")
+        } else {
+            let b = matrix_get(B, j, l, LDB, "B")?;
+            Ok(if CONJB { DCONJG(b) } else { b })
+        }
+    };
+    source_do!(J, N, {
         if NOTA {
-            source_do!(J, N, {
-                if BETA == ZERO {
-                    source_do!(I, M, {
-                        matrix_set(C, I, J, LDC, "C", ZERO)?;
-                    });
-                } else if BETA != ONE {
-                    source_do!(I, M, {
-                        let value = complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
-                }
+            if BETA == ZERO {
+                source_do!(I, M, {
+                    c_set(C, I, J, LDC, ZERO)?;
+                });
+            } else if BETA != ONE {
+                source_do!(I, M, {
+                    let value = complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
+                    c_set(C, I, J, LDC, value)?;
+                });
+            }
+            source_do!(L, K, {
+                TEMP = complex_product(ALPHA, op_b(L, J)?);
+                source_do!(I, M, {
+                    let value = complex_sum(
+                        matrix_get(C, I, J, LDC, "C")?,
+                        complex_product(TEMP, a_get(A, I, L, LDA)?),
+                    );
+                    c_set(C, I, J, LDC, value)?;
+                });
+            });
+        } else {
+            source_do!(I, M, {
+                TEMP = ZERO;
                 source_do!(L, K, {
-                    TEMP = complex_product(ALPHA, matrix_get(B, L, J, LDB, "B")?);
-                    source_do!(I, M, {
-                        let value = complex_sum(
-                            matrix_get(C, I, J, LDC, "C")?,
-                            complex_product(TEMP, matrix_get(A, I, L, LDA, "A")?),
-                        );
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
+                    let a = a_get(A, L, I, LDA)?;
+                    let left = if CONJA { DCONJG(a) } else { a };
+                    TEMP = complex_sum(TEMP, complex_product(left, op_b(L, J)?));
                 });
-            });
-        } else if CONJA {
-            source_do!(J, N, {
-                source_do!(I, M, {
-                    TEMP = ZERO;
-                    source_do!(L, K, {
-                        TEMP = complex_sum(
-                            TEMP,
-                            complex_product(
-                                DCONJG(matrix_get(A, L, I, LDA, "A")?),
-                                matrix_get(B, L, J, LDB, "B")?,
-                            ),
-                        );
-                    });
-                    if BETA == ZERO {
-                        matrix_set(C, I, J, LDC, "C", complex_product(ALPHA, TEMP))?;
-                    } else {
-                        let value = complex_sum(
-                            complex_product(ALPHA, TEMP),
-                            complex_product(BETA, matrix_get(C, I, J, LDC, "C")?),
-                        );
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    }
-                });
-            });
-        } else {
-            source_do!(J, N, {
-                source_do!(I, M, {
-                    TEMP = ZERO;
-                    source_do!(L, K, {
-                        TEMP = complex_sum(
-                            TEMP,
-                            complex_product(
-                                matrix_get(A, L, I, LDA, "A")?,
-                                matrix_get(B, L, J, LDB, "B")?,
-                            ),
-                        );
-                    });
-                    if BETA == ZERO {
-                        matrix_set(C, I, J, LDC, "C", complex_product(ALPHA, TEMP))?;
-                    } else {
-                        let value = complex_sum(
-                            complex_product(ALPHA, TEMP),
-                            complex_product(BETA, matrix_get(C, I, J, LDC, "C")?),
-                        );
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    }
-                });
+                update_c(C, I, J, LDC, complex_product(ALPHA, TEMP), BETA)?;
             });
         }
-    } else if NOTA {
-        if CONJB {
-            source_do!(J, N, {
-                if BETA == ZERO {
-                    source_do!(I, M, {
-                        matrix_set(C, I, J, LDC, "C", ZERO)?;
-                    });
-                } else if BETA != ONE {
-                    source_do!(I, M, {
-                        let value = complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
-                }
-                source_do!(L, K, {
-                    TEMP = complex_product(ALPHA, DCONJG(matrix_get(B, J, L, LDB, "B")?));
-                    source_do!(I, M, {
-                        let value = complex_sum(
-                            matrix_get(C, I, J, LDC, "C")?,
-                            complex_product(TEMP, matrix_get(A, I, L, LDA, "A")?),
-                        );
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
-                });
-            });
-        } else {
-            source_do!(J, N, {
-                if BETA == ZERO {
-                    source_do!(I, M, {
-                        matrix_set(C, I, J, LDC, "C", ZERO)?;
-                    });
-                } else if BETA != ONE {
-                    source_do!(I, M, {
-                        let value = complex_product(BETA, matrix_get(C, I, J, LDC, "C")?);
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
-                }
-                source_do!(L, K, {
-                    TEMP = complex_product(ALPHA, matrix_get(B, J, L, LDB, "B")?);
-                    source_do!(I, M, {
-                        let value = complex_sum(
-                            matrix_get(C, I, J, LDC, "C")?,
-                            complex_product(TEMP, matrix_get(A, I, L, LDA, "A")?),
-                        );
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
-                });
-            });
-        }
-    } else if CONJA {
-        if CONJB {
-            source_do!(J, N, {
-                source_do!(I, M, {
-                    TEMP = ZERO;
-                    source_do!(L, K, {
-                        TEMP = complex_sum(
-                            TEMP,
-                            complex_product(
-                                DCONJG(matrix_get(A, L, I, LDA, "A")?),
-                                DCONJG(matrix_get(B, J, L, LDB, "B")?),
-                            ),
-                        );
-                    });
-                    if BETA == ZERO {
-                        matrix_set(C, I, J, LDC, "C", complex_product(ALPHA, TEMP))?;
-                    } else {
-                        let value = complex_sum(
-                            complex_product(ALPHA, TEMP),
-                            complex_product(BETA, matrix_get(C, I, J, LDC, "C")?),
-                        );
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    }
-                });
-            });
-        } else {
-            source_do!(J, N, {
-                source_do!(I, M, {
-                    TEMP = ZERO;
-                    source_do!(L, K, {
-                        TEMP = complex_sum(
-                            TEMP,
-                            complex_product(
-                                DCONJG(matrix_get(A, L, I, LDA, "A")?),
-                                matrix_get(B, J, L, LDB, "B")?,
-                            ),
-                        );
-                    });
-                    if BETA == ZERO {
-                        matrix_set(C, I, J, LDC, "C", complex_product(ALPHA, TEMP))?;
-                    } else {
-                        let value = complex_sum(
-                            complex_product(ALPHA, TEMP),
-                            complex_product(BETA, matrix_get(C, I, J, LDC, "C")?),
-                        );
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    }
-                });
-            });
-        }
-    } else {
-        if CONJB {
-            source_do!(J, N, {
-                source_do!(I, M, {
-                    TEMP = ZERO;
-                    source_do!(L, K, {
-                        TEMP = complex_sum(
-                            TEMP,
-                            complex_product(
-                                matrix_get(A, L, I, LDA, "A")?,
-                                DCONJG(matrix_get(B, J, L, LDB, "B")?),
-                            ),
-                        );
-                    });
-                    if BETA == ZERO {
-                        matrix_set(C, I, J, LDC, "C", complex_product(ALPHA, TEMP))?;
-                    } else {
-                        let value = complex_sum(
-                            complex_product(ALPHA, TEMP),
-                            complex_product(BETA, matrix_get(C, I, J, LDC, "C")?),
-                        );
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    }
-                });
-            });
-        } else {
-            source_do!(J, N, {
-                source_do!(I, M, {
-                    TEMP = ZERO;
-                    source_do!(L, K, {
-                        TEMP = complex_sum(
-                            TEMP,
-                            complex_product(
-                                matrix_get(A, L, I, LDA, "A")?,
-                                matrix_get(B, J, L, LDB, "B")?,
-                            ),
-                        );
-                    });
-                    if BETA == ZERO {
-                        matrix_set(C, I, J, LDC, "C", complex_product(ALPHA, TEMP))?;
-                    } else {
-                        let value = complex_sum(
-                            complex_product(ALPHA, TEMP),
-                            complex_product(BETA, matrix_get(C, I, J, LDC, "C")?),
-                        );
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    }
-                });
-            });
-        }
-    }
+    });
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
-    const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
-
-    fn bits(value: Complex64) -> (u64, u64) {
-        (value.re.to_bits(), value.im.to_bits())
-    }
+    use super::{bit_pair as bits, *};
 
     #[test]
     fn argument_errors_precede_quickreturns_and_preserve_xerbla() {

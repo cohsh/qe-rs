@@ -336,3 +336,41 @@ PW electron counts, Fermi energy and band-weight wrappers (2026-12-30):
   PW/src/gweights.f90 -> src/pw/gweights.rs (gweights and gweights_mix)
   Copyright (C) 2001-2014 Quantum ESPRESSO group
   The fixed QE commit and GPL terms above apply.
+
+Serial PW geometry and integer occupations (2026-12-30):
+  Modules/cryst_to_car.f90 and PW/src/trnvecc.f90 -> src/pw/geometry.rs
+  Copyright (C) 2001-2003 PWSCF group
+  PW/src/{eqvect,lchk_tauxk,kpoint_grid}.f90 -> src/pw/geometry.rs
+  Copyright (C) 2001-2008 Quantum ESPRESSO group
+  PW/src/{iweights,weights}.f90 -> src/pw/iweights.rs
+  Copyright (C) 2001 PWSCF group and (C) 2001-2016 Quantum ESPRESSO Foundation
+  The fixed QE commit and GPL terms above apply.
+
+PHonon geometry and pattern transformations (2026-12-30):
+  PHonon/PH/{trntnsc,rotate_and_add_dyn,find_equiv_sites}.f90
+  Copyright (C) 2001, 2003 PWSCF group
+  PHonon/PH/{find_mode_sym,rotate_pattern_add}.f90
+  Copyright (C) 2006-2011, 2012 Quantum ESPRESSO group
+  The Rust translations in src/ph/geometry.rs use the fixed QE commit
+  and GPL terms above.
+
+Additional EPW and Wannier90 translations (2026-12-30):
+  EPW/src/utilities/utilities.f90 -> src/epw/utilities.rs
+  Linear mixing and Pade continuation use the EPW notices above.
+  external/wannier90/src/utility.F90 -> src/w90_matrix.rs
+  Adjugates, vector comparisons, dot products, diagonals and traces
+  use the Wannier90 notices and license above.
+
+Reference BLAS and LAPACK (2026-12-30):
+  external/lapack at 12d825396fcef1e0a1b27be9f119f9e554621e55
+  BLAS/SRC single and mixed precision vectors, rotations and shared
+  complex operations -> src/blas.rs, src/blas/, src/precision.rs
+  DSDOT and SDSDOT credit C. L. Lawson, R. J. Hanson, D. R. Kincaid
+  and F. T. Krogh.
+  INSTALL/slamch.f and SRC matrix auxiliaries, norms, scaled sums and
+  storage variants -> src/lapack/, src/precision.rs and src/dense.rs
+  Copyright (c) 1992-2017 University of Tennessee and Tennessee Research
+  Foundation, 2000-2017 University of California Berkeley, 2006-2017
+  University of Colorado Denver. All rights reserved.
+  See licenses/lapack-LICENSE for terms and disclaimers. Individual
+  source objects and procedure names appear in reference/port-map.json.

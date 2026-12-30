@@ -8,7 +8,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `COUPLE` | 0 / 10 | 0.00% | 0 | 0 | 0 |
 | `CPV` | 0 / 122 | 0.00% | 0 | 0 | 0 |
-| `EPW` | 1 / 142 | 0.70% | 1 | 0 | 0 |
+| `EPW` | 1 / 142 | 0.70% | 0 | 1 | 0 |
 | `FFTXlib` | 4 / 47 | 8.51% | 0 | 0 | 4 |
 | `GUI` | 0 / 144 | 0.00% | 0 | 0 | 0 |
 | `GWW` | 0 / 176 | 0.00% | 0 | 0 | 0 |
@@ -17,12 +17,12 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `KS_Solvers` | 0 / 28 | 0.00% | 0 | 0 | 0 |
 | `LAXlib` | 0 / 39 | 0.00% | 0 | 0 | 0 |
 | `LR_Modules` | 0 / 79 | 0.00% | 0 | 0 | 0 |
-| `Modules` | 12 / 205 | 5.85% | 8 | 1 | 3 |
+| `Modules` | 13 / 205 | 6.34% | 8 | 1 | 4 |
 | `NEB` | 0 / 38 | 0.00% | 0 | 0 | 0 |
-| `PHonon` | 2 / 260 | 0.77% | 2 | 0 | 0 |
+| `PHonon` | 7 / 260 | 2.69% | 2 | 0 | 5 |
 | `PIOUD` | 0 / 22 | 0.00% | 0 | 0 | 0 |
 | `PP` | 0 / 150 | 0.00% | 0 | 0 | 0 |
-| `PW` | 10 / 325 | 3.08% | 2 | 1 | 7 |
+| `PW` | 16 / 325 | 4.92% | 2 | 1 | 13 |
 | `PWCOND` | 0 / 44 | 0.00% | 0 | 0 | 0 |
 | `QEHeat` | 0 / 19 | 0.00% | 0 | 0 | 0 |
 | `TDDFPT` | 0 / 87 | 0.00% | 0 | 0 | 0 |
@@ -37,12 +37,12 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `external/devxlib` | 0 / 61 | 0.00% | 0 | 0 | 0 |
 | `external/fox` | 0 / 603 | 0.00% | 0 | 0 | 0 |
 | `external/initialize_external_repos.sh` | 0 / 1 | 0.00% | 0 | 0 | 0 |
-| `external/lapack` | 79 / 6,249 | 1.26% | 35 | 0 | 44 |
+| `external/lapack` | 175 / 6,249 | 2.80% | 35 | 0 | 140 |
 | `external/mbd` | 0 / 50 | 0.00% | 0 | 0 | 0 |
 | `external/pw2qmcpack` | 0 / 2 | 0.00% | 0 | 0 | 0 |
 | `external/qe-gipaw` | 0 / 56 | 0.00% | 0 | 0 | 0 |
 | `external/update_commit_has_records.sh` | 0 / 1 | 0.00% | 0 | 0 | 0 |
-| `external/wannier90` | 1 / 129 | 0.78% | 1 | 0 | 0 |
+| `external/wannier90` | 1 / 129 | 0.78% | 0 | 1 | 0 |
 | `include` | 0 / 2 | 0.00% | 0 | 0 | 0 |
 | `install` | 0 / 13 | 0.00% | 0 | 0 | 0 |
 | `pseudo` | 0 / 1 | 0.00% | 0 | 0 | 0 |

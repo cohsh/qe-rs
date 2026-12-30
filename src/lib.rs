@@ -19,10 +19,12 @@ pub mod math;
 pub mod md5;
 #[doc(alias = "PHonon")]
 pub mod ph;
+mod precision;
 pub mod pw;
 pub mod smearing;
 pub mod sort;
 pub mod upf;
 #[doc(alias = "Wannier90")]
+pub mod w90_matrix;
 pub mod w90_utility;
 pub mod xc;

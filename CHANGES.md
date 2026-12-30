@@ -2,6 +2,13 @@
 
 ## 2026-12-30
 
+- PW constructs a serial k-point mesh, reduces it with supplied symmetries, normalizes its weights and passes them to the existing k-point state. The coordinate routines use Fortran column order. Atom conflicts retain the original diagnostic. The integer occupation path shares the band grid, spin filter and checked rounding with the other PW kernels. The two-spin caller keeps each selected column before the next call.
+- PHonon classifies equivalent sites and linear structures, rotates modes and dynamical matrices and converts between pattern and Cartesian storage. Complex matrix products call the Rust BLAS.
+- EPW handles the negative-coefficient linear path of `mix_wrap` and the Padé coefficient and evaluation routines. The caller supplies the Coulomb selector. The Broyden branch returns an explicit error and has no history storage in this interface.
+- Wannier90 computes small adjugates and determinants, compares vectors, takes unconjugated dot products and evaluates matrix diagonals, commutators and traces. The six-product determinant in `utility_inv3` retains its own order. The routine returns the adjugate without dividing by the determinant.
+- Reference BLAS adds single and mixed precision vectors, plane rotations and modified Givens transformations. Real and complex precision variants share arithmetic, checked indexing and storage traversal. Hermitian and symmetric products differ in conjugation and diagonal treatment. The two Hermitian rank updates use the same column operations for packed and dense storage.
+- LAPACK adds single precision machine parameters, matrix setup, copying, conversion, scaling, pivoting, conjugation and norms. Norms use the original storage order, scaled sums of squares and workspace updates. Rust rejects invalid dimensions and short slices. The public entries keep the original procedure names and share typed bodies across precisions.
+
 - Port2Rust supplies binary64 conversion, finite comparisons, case coverage and progress counts. Drivers retain their domain restrictions, retained-value checks, numerical policies and reporting.
 
 - PHonon `dos_ef` reuses the EPW band sum in the serial configuration. The comparison checks each result against its own original procedure.

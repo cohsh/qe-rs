@@ -224,7 +224,7 @@ def main():
     args, source, compiler, env = harness.prepare(parser)
     cases=corpus(args.seed,args.random_cases)
     input_text=serialize(cases)
-    rust_files = ("Cargo.toml", "Cargo.lock", "src/blas.rs", "src/blas/vector.rs",
+    rust_files = ("Cargo.toml", "Cargo.lock", "src/blas.rs", "src/precision.rs", "src/dense.rs", "src/blas/vector.rs",
                   "tools/blas_vector_probe.rs", "tests/blas_vector.rs")
     report = dict(harness.metadata(compiler, env, __file__, rust_files),
                 lapack_commit=harness.LAPACK_COMMIT,

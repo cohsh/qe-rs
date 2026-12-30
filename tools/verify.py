@@ -2,6 +2,7 @@
 """Check a pinned QE checkout and run independent numerical comparisons."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from importlib import import_module
 import json
 import os
 from pathlib import Path
@@ -25,11 +26,23 @@ def build_pair(row, flag_key):
     return row["rust_profile"], row[flag_key][0]
 
 
+def check_counts(required, counts, total, label):
+    """Each selected routine or order must own at least one input."""
+    if (not core.case_coverage(required, counts.keys())["complete"]
+            or any(type(size) is not int or size < 1 for size in counts.values())
+            or sum(counts.values()) != total):
+        raise ValueError(f"incomplete {label}")
+
+
 def report_counts(name, report, *, details=None, require_pass=True):
     """Require one result per requested build pair, even for per-input runs."""
     if report["reference_commit"] != REFERENCE_COMMIT:
         raise ValueError("reference revision mismatch")
-    dependency = {"blas_vector": "lapack", "rgen": "lapack", "w90_utility": "wannier90"}.get(name)
+    dependency = {
+        **dict.fromkeys(("blas_vector", "rgen", "rotations", "aux_matrix", "norms", "storage_norms", "ph_geometry", "structured_blas", "complex_vector", "real_matrix"), "lapack"),
+        "w90_utility": "wannier90",
+        "w90_matrix": "wannier90",
+    }.get(name)
     if dependency and report[f"{dependency}_commit"] != pinned_commits()[f"external/{dependency}"]:
         raise ValueError("dependency revision mismatch")
     flag_key = language(name) + "_flags"
@@ -60,6 +73,29 @@ def report_counts(name, report, *, details=None, require_pass=True):
             raise ValueError("diagnostics cannot replace the default rgen comparison")
         if name == "smearing" and any(3 * row["retained_values"] != 4 * report["cases"] for row in rows):
             raise ValueError("incomplete inactive spin coverage")
+        if name == "epw":
+            from validate_epw import ORDERS, output_width
+            counts = report["cases_by_order"]
+            check_counts(map(str, ORDERS), counts, report["cases"], "Padé orders")
+            words = sum(output_width(int(n)) * count for n, count in counts.items())
+            if any(row["output_values"] != words for row in rows):
+                raise ValueError("incomplete EPW output")
+        if name == "ph_geometry":
+            from validate_ph_geometry import WIDTH
+            if any(row["output_values"] != WIDTH * report["cases"] for row in rows):
+                raise ValueError("incomplete phonon geometry comparison")
+        if name in ("norms", "storage_norms", "structured_blas", "complex_vector", "real_matrix"):
+            required = import_module("validate_" + name).ROUTINES
+            if not core.case_coverage(required, report["routines"])["complete"]:
+                raise ValueError("incomplete matrix or vector routine coverage")
+        if name in ("rotations", "blas_vector", "aux_matrix"):
+            required = import_module("validate_" + name).ROUTINES
+            check_counts(required, report["cases_by_routine"], report["cases"], name + " routine coverage")
+        if name == "rotations":
+            from validate_rotations import WIDTH
+            if any(row["output_values"] != WIDTH * report["cases"] or row["retained_values"] <= 0
+                   for row in rows):
+                raise ValueError("incomplete BLAS rotation coverage")
         if name == "fermi":
             from validate_fermi import coverage
             if not coverage(report):

@@ -3,522 +3,409 @@
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Complete unregistered ZTRMV source candidate.
+//! Checked one-based column traversals shared by the triangular products
+//! and real solves from BLAS/SRC/{ztrmv,dtbmv,ztbmv,dtpmv,ztpmv,dtrsv,
+//! dtbsv,dtpsv}.f. Rust consolidation, 2026-12-30.
 //!
-//! A is read-only and disjoint from mutable X, updated in original source
-//! order without a snapshot or a replacement matrix-vector implementation.
-//! All20 DO sites, UPLO/N/T/C/DIAG/stride branches, source zero skips and
-//! checked reached INTEGER/access/post-step statements are retained. Unit
-//! diagonals are not read. N0 validates original arguments before returning.
-//! KX has no invented numeric value in the original unit-stride paths.
-//!
-//! Additional Rust helpers provide one-based bounds, full complex arithmetic
-//! and structured XERBLA errors with earlier stores preserved. Source-explicit
-//! INTEGER expressions are checked i32; matrix addresses are native-sized.
-//! No eager full-array/stride-final check, unsafe, FFI, oracle, alias extension
-//! or computed golden is introduced. Actual GNU complex lowering, special
-//! values/FP flags, native ABI, mutable aliases and device/parallel behavior
-//! await ordinary fixed-profile validation, with no added theorem gate.
-#![allow(non_snake_case)]
+//! Non-transposed operations test the current X entry and can update X
+//! during a column. Transposed operations compute a complete scalar before
+//! storing it. Unit stride has no explicit vector cursors. Keep every
+//! reached index calculation, including post-loop increments.
 #![allow(
+    non_snake_case,
     clippy::too_many_arguments,
-    clippy::needless_late_init,
-    clippy::collapsible_else_if,
-    reason = "Preserve upstream declarations, branches and reached statement order"
+    reason = "Preserve BLAS names and call boundaries"
 )]
 
-use super::matrix::{LSAME, MatrixError};
-use crate::fortran::Complex64;
-use crate::lapack::XERBLA;
+use super::access::*;
 
-fn vector_index(index: i32) -> Result<usize, MatrixError> {
-    usize::try_from(index.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)
+#[derive(Clone, Copy)]
+pub(super) enum Triangle {
+    Full(i32),
+    Band(i32, i32),
+    Packed,
 }
 
-fn vector_get(values: &[Complex64], index: i32) -> Result<Complex64, MatrixError> {
-    let index = vector_index(index)?;
-    values
-        .get(index)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array: "X",
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
+// Each ordering uses the same cursor rules for real and complex operands.
+// Complex multiplication always evaluates all four products.
+pub(super) trait Action<T> {
+    const SOLVE: bool;
+    const EARLY_PACKED_INDEX: bool = false;
+
+    fn coefficient(value: T, _conjugate: bool) -> T {
+        value
+    }
+    fn diagonal(x: T, a: T) -> T;
+    fn update(acc: T, left: T, right: T) -> T;
 }
 
-fn vector_set(values: &mut [Complex64], index: i32, value: Complex64) -> Result<(), MatrixError> {
-    let index = vector_index(index)?;
-    let actual = values.len();
-    let target = values
-        .get_mut(index)
-        .ok_or(MatrixError::InsufficientStorage {
-            array: "X",
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual,
-        })?;
-    *target = value;
-    Ok(())
-}
+pub(super) struct Multiply;
+pub(super) struct Solve;
 
-fn matrix_get(
-    values: &[Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-) -> Result<Complex64, MatrixError> {
-    let row = vector_index(row)?;
-    let column = vector_index(column)?;
-    let leading = usize::try_from(leading).map_err(|_| MatrixError::IntegerOverflow)?;
-    let index = column
-        .checked_mul(leading)
-        .and_then(|offset| offset.checked_add(row))
-        .ok_or(MatrixError::IntegerOverflow)?;
-    values
-        .get(index)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array: "A",
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn negative_start(N: i32, INCX: i32) -> Result<i32, MatrixError> {
-    N.checked_sub(1)
-        .and_then(|value| value.checked_mul(INCX))
-        .and_then(|value| 1_i32.checked_sub(value))
-        .ok_or(MatrixError::IntegerOverflow)
-}
-
-fn complex_product(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re * right.re - left.im * right.im,
-        im: left.re * right.im + left.im * right.re,
+impl Action<f64> for Multiply {
+    const SOLVE: bool = false;
+    fn diagonal(x: f64, a: f64) -> f64 {
+        x * a
+    }
+    fn update(acc: f64, left: f64, right: f64) -> f64 {
+        acc + left * right
     }
 }
 
-fn complex_sum(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re + right.re,
-        im: left.im + right.im,
+impl Action<Complex64> for Multiply {
+    const SOLVE: bool = false;
+    // ZTPMV assigns K before the NOCONJ branch and its diagonal access.
+    const EARLY_PACKED_INDEX: bool = true;
+    fn coefficient(value: Complex64, conjugate: bool) -> Complex64 {
+        if conjugate { DCONJG(value) } else { value }
+    }
+    fn diagonal(x: Complex64, a: Complex64) -> Complex64 {
+        complex_product(x, a)
+    }
+    fn update(acc: Complex64, left: Complex64, right: Complex64) -> Complex64 {
+        complex_sum(acc, complex_product(left, right))
     }
 }
 
-fn DCONJG(value: Complex64) -> Complex64 {
-    Complex64 {
-        re: value.re,
-        im: -value.im,
+impl Action<f64> for Solve {
+    const SOLVE: bool = true;
+    fn diagonal(x: f64, a: f64) -> f64 {
+        x / a
+    }
+    fn update(acc: f64, left: f64, right: f64) -> f64 {
+        acc - left * right
     }
 }
 
-fn illegal(INFO: i32) -> MatrixError {
-    MatrixError::Xerbla {
-        event: XERBLA(b"ZTRMV ", INFO),
-    }
-}
-
-fn source_assigned(value: Option<i32>) -> i32 {
-    value.expect("original KX assigned before the reached nonunit branch")
-}
-
-macro_rules! source_do {
-    ($index:ident, $first:expr, $last:expr, $step:expr, $body:block) => {{
-        let source_first = $first;
-        let source_last = $last;
-        let source_step = $step;
-        $index = source_first;
-        while if source_step > 0 {
-            $index <= source_last
+impl Triangle {
+    fn check(self, UPLO: u8, TRANS: u8, DIAG: u8, N: i32, INCX: i32) -> Result<i32, MatrixError> {
+        Ok(if !LSAME(UPLO, b'U') && !LSAME(UPLO, b'L') {
+            1
+        } else if !LSAME(TRANS, b'N') && !LSAME(TRANS, b'T') && !LSAME(TRANS, b'C') {
+            2
+        } else if !LSAME(DIAG, b'U') && !LSAME(DIAG, b'N') {
+            3
+        } else if N < 0 {
+            4
         } else {
-            $index >= source_last
-        } {
-            $body
-            $index = $index
-                .checked_add(source_step)
-                .ok_or(MatrixError::IntegerOverflow)?;
+            match self {
+                Self::Band(k, _) if k < 0 => 5,
+                Self::Full(ld) if ld < 1.max(N) => 6,
+                Self::Band(k, ld) if ld < source_add(k, 1)? => 7,
+                Self::Full(_) if INCX == 0 => 8,
+                Self::Packed if INCX == 0 => 7,
+                Self::Band(..) if INCX == 0 => 9,
+                _ => 0,
+            }
+        })
+    }
+
+    pub(super) fn apply<T: Copy + Default + PartialEq, O: Action<T>>(
+        self,
+        name: &[u8],
+        _action: O,
+        UPLO: u8,
+        TRANS: u8,
+        DIAG: u8,
+        N: i32,
+        A: &[T],
+        X: &mut [T],
+        INCX: i32,
+    ) -> MatrixResult {
+        let INFO = self.check(UPLO, TRANS, DIAG, N, INCX)?;
+        if INFO != 0 {
+            return Err(illegal(name, INFO));
         }
-    }};
+        if N == 0 {
+            return Ok(());
+        }
+
+        let upper = LSAME(UPLO, b'U');
+        let transpose = !LSAME(TRANS, b'N');
+        // Multiplication without transposition and transposed solves walk
+        // from the outside edge towards the diagonal. The other two start
+        // on the diagonal and walk outwards.
+        let inward = transpose == O::SOLVE;
+        let forward = upper == inward;
+        let (first, last, step) = if forward { (1, N, 1) } else { (N, 1, -1) };
+        let mut KX = super::nonunit_start(N, INCX)?;
+        let packed = matches!(self, Self::Packed);
+        let mut KK = if packed && !forward {
+            source_packed_last(N)?
+        } else {
+            1
+        };
+        if let Some(start) = KX {
+            if !forward {
+                // Check each intermediate in the default INTEGER kind.
+                KX = Some(source_add(start, source_mul(source_sub(N, 1)?, INCX)?)?);
+            }
+        }
+        let mut JX = KX;
+        let walk = Walk {
+            layout: self,
+            N,
+            INCX,
+            upper,
+            transpose,
+            inward,
+            step,
+            nounit: LSAME(DIAG, b'N'),
+            conjugate: LSAME(TRANS, b'C'),
+        };
+        let band = matches!(self, Self::Band(..));
+        let mut J;
+        source_do!(J, first, last, step, {
+            // In TBSV(N), the KX update precedes even a skipped column.
+            // TBMV(T/C) first fetches TEMP and then moves KX.
+            let shift = band && !inward;
+            if shift && !transpose {
+                walk.shift(&mut KX)?;
+            }
+            let column = JX.unwrap_or(J);
+            let TEMP = x_get(X, column)?;
+            if shift && transpose {
+                walk.shift(&mut KX)?;
+            }
+            if transpose || TEMP != T::default() {
+                let IX = if band || inward { KX } else { JX };
+                walk.column::<T, O>(A, X, J, column, IX, KK, TEMP)?;
+            }
+            walk.shift(&mut JX)?;
+            if let Self::Band(K, _) = self {
+                if inward && INCX != 1 && (if upper { J > K } else { source_sub(N, J)? >= K }) {
+                    walk.shift(&mut KX)?;
+                }
+            }
+            if packed {
+                // Here the reference groups N-J+1 before changing KK.
+                let length = if upper {
+                    J
+                } else {
+                    source_add(source_sub(N, J)?, 1)?
+                };
+                KK = if forward {
+                    source_add(KK, length)?
+                } else {
+                    source_sub(KK, length)?
+                };
+            }
+        });
+        Ok(())
+    }
 }
 
-/// Original triangular in-place multiply, all N/T/C and unit/stride paths.
-pub fn ZTRMV(
-    UPLO: u8,
-    TRANS: u8,
-    DIAG: u8,
+struct Walk {
+    layout: Triangle,
     N: i32,
-    A: &[Complex64],
-    LDA: i32,
-    X: &mut [Complex64],
     INCX: i32,
-) -> Result<(), MatrixError> {
-    const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
-    let mut TEMP;
-    let mut I;
-    let mut INFO;
-    let mut IX;
-    let mut J;
-    let mut JX;
-    let mut KX;
-    let NOCONJ;
-    let NOUNIT;
+    step: i32,
+    upper: bool,
+    transpose: bool,
+    conjugate: bool,
+    nounit: bool,
+    inward: bool,
+}
 
-    INFO = 0;
-    if !LSAME(UPLO, b'U') && !LSAME(UPLO, b'L') {
-        INFO = 1;
-    } else if !LSAME(TRANS, b'N') && !LSAME(TRANS, b'T') && !LSAME(TRANS, b'C') {
-        INFO = 2;
-    } else if !LSAME(DIAG, b'U') && !LSAME(DIAG, b'N') {
-        INFO = 3;
-    } else if N < 0 {
-        INFO = 4;
-    } else if LDA < 1.max(N) {
-        INFO = 6;
-    } else if INCX == 0 {
-        INFO = 8;
-    }
-    if INFO != 0 {
-        return Err(illegal(INFO));
-    }
-    if N == 0 {
-        return Ok(());
-    }
-    NOCONJ = LSAME(TRANS, b'T');
-    NOUNIT = LSAME(DIAG, b'N');
-    if INCX <= 0 {
-        KX = Some(negative_start(N, INCX)?);
-    } else if INCX != 1 {
-        KX = Some(1_i32);
-    } else {
-        KX = None;
-    }
-
-    if LSAME(TRANS, b'N') {
-        if LSAME(UPLO, b'U') {
-            if INCX == 1 {
-                source_do!(J, 1_i32, N, 1_i32, {
-                    if vector_get(X, J)? != ZERO {
-                        TEMP = vector_get(X, J)?;
-                        source_do!(
-                            I,
-                            1_i32,
-                            J.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?,
-                            1_i32,
-                            {
-                                let value = complex_sum(
-                                    vector_get(X, I)?,
-                                    complex_product(TEMP, matrix_get(A, I, J, LDA)?),
-                                );
-                                vector_set(X, I, value)?;
-                            }
-                        );
-                        if NOUNIT {
-                            let value =
-                                complex_product(vector_get(X, J)?, matrix_get(A, J, J, LDA)?);
-                            vector_set(X, J, value)?;
-                        }
-                    }
-                });
+impl Walk {
+    fn shift(&self, cursor: &mut Option<i32>) -> MatrixResult {
+        if let Some(index) = *cursor {
+            *cursor = if self.step > 0 {
+                advance(*cursor, self.INCX)?
             } else {
-                JX = source_assigned(KX);
-                source_do!(J, 1_i32, N, 1_i32, {
-                    if vector_get(X, JX)? != ZERO {
-                        TEMP = vector_get(X, JX)?;
-                        IX = source_assigned(KX);
-                        source_do!(
-                            I,
-                            1_i32,
-                            J.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?,
-                            1_i32,
-                            {
-                                let value = complex_sum(
-                                    vector_get(X, IX)?,
-                                    complex_product(TEMP, matrix_get(A, I, J, LDA)?),
-                                );
-                                vector_set(X, IX, value)?;
-                                IX = IX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                            }
-                        );
-                        if NOUNIT {
-                            let value =
-                                complex_product(vector_get(X, JX)?, matrix_get(A, J, J, LDA)?);
-                            vector_set(X, JX, value)?;
-                        }
-                    }
-                    JX = JX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                });
-            }
+                Some(source_sub(index, self.INCX)?)
+            };
+        }
+        Ok(())
+    }
+
+    // A nonunit packed loop uses K as its DO variable. Keep the original
+    // grouped expressions, including the empty-loop bounds.
+    fn bounds(&self, J: i32, KK: i32) -> Result<(i32, i32), MatrixError> {
+        let N = self.N;
+        if matches!(self.layout, Triangle::Packed) && self.INCX != 1 {
+            return Ok(match (self.upper, self.inward) {
+                (true, true) => (KK, source_sub(source_add(KK, J)?, 2)?),
+                (false, true) => (KK, source_sub(KK, source_sub(N, source_add(J, 1)?)?)?),
+                (true, false) => (source_sub(KK, 1)?, source_add(source_sub(KK, J)?, 1)?),
+                (false, false) => (source_add(KK, 1)?, source_sub(source_add(KK, N)?, J)?),
+            });
+        }
+        let edge = match self.layout {
+            Triangle::Band(K, _) if self.upper => 1.max(source_sub(J, K)?),
+            Triangle::Band(K, _) => N.min(source_add(J, K)?),
+            _ if self.upper => 1,
+            _ => N,
+        };
+        let next = if self.upper {
+            source_sub(J, 1)?
         } else {
-            if INCX == 1 {
-                source_do!(J, N, 1_i32, -1_i32, {
-                    if vector_get(X, J)? != ZERO {
-                        TEMP = vector_get(X, J)?;
-                        source_do!(
-                            I,
-                            N,
-                            J.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-                            -1_i32,
-                            {
-                                let value = complex_sum(
-                                    vector_get(X, I)?,
-                                    complex_product(TEMP, matrix_get(A, I, J, LDA)?),
-                                );
-                                vector_set(X, I, value)?;
-                            }
-                        );
-                        if NOUNIT {
-                            let value =
-                                complex_product(vector_get(X, J)?, matrix_get(A, J, J, LDA)?);
-                            vector_set(X, J, value)?;
-                        }
-                    }
-                });
-            } else {
-                KX = Some(
-                    source_assigned(KX)
-                        .checked_add(
-                            N.checked_sub(1)
-                                .and_then(|value| value.checked_mul(INCX))
-                                .ok_or(MatrixError::IntegerOverflow)?,
-                        )
-                        .ok_or(MatrixError::IntegerOverflow)?,
-                );
-                JX = source_assigned(KX);
-                source_do!(J, N, 1_i32, -1_i32, {
-                    if vector_get(X, JX)? != ZERO {
-                        TEMP = vector_get(X, JX)?;
-                        IX = source_assigned(KX);
-                        source_do!(
-                            I,
-                            N,
-                            J.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-                            -1_i32,
-                            {
-                                let value = complex_sum(
-                                    vector_get(X, IX)?,
-                                    complex_product(TEMP, matrix_get(A, I, J, LDA)?),
-                                );
-                                vector_set(X, IX, value)?;
-                                IX = IX.checked_sub(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                            }
-                        );
-                        if NOUNIT {
-                            let value =
-                                complex_product(vector_get(X, JX)?, matrix_get(A, J, J, LDA)?);
-                            vector_set(X, JX, value)?;
-                        }
-                    }
-                    JX = JX.checked_sub(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                });
+            source_add(J, 1)?
+        };
+        Ok(if self.inward {
+            (edge, next)
+        } else {
+            (next, edge)
+        })
+    }
+
+    fn column<T: Copy, O: Action<T>>(
+        &self,
+        A: &[T],
+        X: &mut [T],
+        J: i32,
+        JX: i32,
+        mut IX: Option<i32>,
+        KK: i32,
+        mut TEMP: T,
+    ) -> MatrixResult {
+        let band = matches!(self.layout, Triangle::Band(..));
+        let packed_unit = matches!(self.layout, Triangle::Packed) && self.INCX == 1;
+        let diag = match self.layout {
+            Triangle::Band(K, _) if self.upper => source_add(K, 1)?,
+            Triangle::Band(..) => 1,
+            _ => J,
+        };
+        let L = if band { source_sub(diag, J)? } else { 0 };
+        let diagonal = || -> Result<T, MatrixError> {
+            let value = match self.layout {
+                Triangle::Full(LDA) | Triangle::Band(_, LDA) => a_get(A, diag, J, LDA)?,
+                Triangle::Packed => {
+                    let index = if !self.inward {
+                        KK
+                    } else if self.upper {
+                        source_sub(source_add(KK, J)?, 1)?
+                    } else {
+                        source_add(source_sub(KK, self.N)?, J)?
+                    };
+                    packed_get(A, index)?
+                }
+            };
+            Ok(O::coefficient(value, self.conjugate))
+        };
+        let mut K = KK;
+        let start_after_diag = packed_unit && !self.inward;
+        if start_after_diag && O::EARLY_PACKED_INDEX {
+            K = source_add(KK, self.step)?;
+        }
+        if !self.inward && self.nounit {
+            if !self.transpose {
+                TEMP = x_get(X, JX)?;
+            }
+            TEMP = O::diagonal(TEMP, diagonal()?);
+            if !self.transpose {
+                x_set(X, JX, TEMP)?;
             }
         }
-    } else {
-        if LSAME(UPLO, b'U') {
-            if INCX == 1 {
-                source_do!(J, N, 1_i32, -1_i32, {
-                    TEMP = vector_get(X, J)?;
-                    if NOCONJ {
-                        if NOUNIT {
-                            TEMP = complex_product(TEMP, matrix_get(A, J, J, LDA)?);
-                        }
-                        source_do!(
-                            I,
-                            J.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?,
-                            1_i32,
-                            -1_i32,
-                            {
-                                TEMP = complex_sum(
-                                    TEMP,
-                                    complex_product(matrix_get(A, I, J, LDA)?, vector_get(X, I)?),
-                                );
-                            }
-                        );
-                    } else {
-                        if NOUNIT {
-                            TEMP = complex_product(TEMP, DCONJG(matrix_get(A, J, J, LDA)?));
-                        }
-                        source_do!(
-                            I,
-                            J.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?,
-                            1_i32,
-                            -1_i32,
-                            {
-                                TEMP = complex_sum(
-                                    TEMP,
-                                    complex_product(
-                                        DCONJG(matrix_get(A, I, J, LDA)?),
-                                        vector_get(X, I)?,
-                                    ),
-                                );
-                            }
-                        );
-                    }
-                    vector_set(X, J, TEMP)?;
-                });
-            } else {
-                JX = source_assigned(KX)
-                    .checked_add(
-                        N.checked_sub(1)
-                            .and_then(|value| value.checked_mul(INCX))
-                            .ok_or(MatrixError::IntegerOverflow)?,
-                    )
-                    .ok_or(MatrixError::IntegerOverflow)?;
-                source_do!(J, N, 1_i32, -1_i32, {
-                    TEMP = vector_get(X, JX)?;
-                    IX = JX;
-                    if NOCONJ {
-                        if NOUNIT {
-                            TEMP = complex_product(TEMP, matrix_get(A, J, J, LDA)?);
-                        }
-                        source_do!(
-                            I,
-                            J.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?,
-                            1_i32,
-                            -1_i32,
-                            {
-                                IX = IX.checked_sub(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                                TEMP = complex_sum(
-                                    TEMP,
-                                    complex_product(matrix_get(A, I, J, LDA)?, vector_get(X, IX)?),
-                                );
-                            }
-                        );
-                    } else {
-                        if NOUNIT {
-                            TEMP = complex_product(TEMP, DCONJG(matrix_get(A, J, J, LDA)?));
-                        }
-                        source_do!(
-                            I,
-                            J.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?,
-                            1_i32,
-                            -1_i32,
-                            {
-                                IX = IX.checked_sub(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                                TEMP = complex_sum(
-                                    TEMP,
-                                    complex_product(
-                                        DCONJG(matrix_get(A, I, J, LDA)?),
-                                        vector_get(X, IX)?,
-                                    ),
-                                );
-                            }
-                        );
-                    }
-                    vector_set(X, JX, TEMP)?;
-                    JX = JX.checked_sub(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                });
+        if !self.transpose {
+            TEMP = x_get(X, JX)?;
+        }
+        if start_after_diag && !O::EARLY_PACKED_INDEX {
+            K = source_add(KK, self.step)?;
+        }
+
+        let (first, last) = self.bounds(J, KK)?;
+        let step_before = !self.inward && !band;
+        let mut I;
+        source_do!(I, first, last, self.step, {
+            if step_before {
+                self.shift(&mut IX)?;
             }
-        } else {
-            if INCX == 1 {
-                source_do!(J, 1_i32, N, 1_i32, {
-                    TEMP = vector_get(X, J)?;
-                    if NOCONJ {
-                        if NOUNIT {
-                            TEMP = complex_product(TEMP, matrix_get(A, J, J, LDA)?);
-                        }
-                        source_do!(
-                            I,
-                            J.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-                            N,
-                            1_i32,
-                            {
-                                TEMP = complex_sum(
-                                    TEMP,
-                                    complex_product(matrix_get(A, I, J, LDA)?, vector_get(X, I)?),
-                                );
-                            }
-                        );
-                    } else {
-                        if NOUNIT {
-                            TEMP = complex_product(TEMP, DCONJG(matrix_get(A, J, J, LDA)?));
-                        }
-                        source_do!(
-                            I,
-                            J.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-                            N,
-                            1_i32,
-                            {
-                                TEMP = complex_sum(
-                                    TEMP,
-                                    complex_product(
-                                        DCONJG(matrix_get(A, I, J, LDA)?),
-                                        vector_get(X, I)?,
-                                    ),
-                                );
-                            }
-                        );
-                    }
-                    vector_set(X, J, TEMP)?;
-                });
+            let index = IX.unwrap_or(I);
+            let coefficient = || -> Result<T, MatrixError> {
+                let value = match self.layout {
+                    Triangle::Full(LDA) => a_get(A, I, J, LDA)?,
+                    Triangle::Band(_, LDA) => a_get(A, source_add(L, I)?, J, LDA)?,
+                    Triangle::Packed => packed_get(A, if packed_unit { K } else { I })?,
+                };
+                Ok(O::coefficient(value, self.conjugate))
+            };
+            if self.transpose {
+                TEMP = O::update(TEMP, coefficient()?, x_get(X, index)?);
             } else {
-                JX = source_assigned(KX);
-                source_do!(J, 1_i32, N, 1_i32, {
-                    TEMP = vector_get(X, JX)?;
-                    IX = JX;
-                    if NOCONJ {
-                        if NOUNIT {
-                            TEMP = complex_product(TEMP, matrix_get(A, J, J, LDA)?);
-                        }
-                        source_do!(
-                            I,
-                            J.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-                            N,
-                            1_i32,
-                            {
-                                IX = IX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                                TEMP = complex_sum(
-                                    TEMP,
-                                    complex_product(matrix_get(A, I, J, LDA)?, vector_get(X, IX)?),
-                                );
-                            }
-                        );
-                    } else {
-                        if NOUNIT {
-                            TEMP = complex_product(TEMP, DCONJG(matrix_get(A, J, J, LDA)?));
-                        }
-                        source_do!(
-                            I,
-                            J.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-                            N,
-                            1_i32,
-                            {
-                                IX = IX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                                TEMP = complex_sum(
-                                    TEMP,
-                                    complex_product(
-                                        DCONJG(matrix_get(A, I, J, LDA)?),
-                                        vector_get(X, IX)?,
-                                    ),
-                                );
-                            }
-                        );
-                    }
-                    vector_set(X, JX, TEMP)?;
-                    JX = JX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                });
+                let value = O::update(x_get(X, index)?, TEMP, coefficient()?);
+                x_set(X, index, value)?;
+            }
+            if packed_unit {
+                K = source_add(K, self.step)?;
+            }
+            if !step_before {
+                self.shift(&mut IX)?;
+            }
+        });
+        if self.inward && self.nounit {
+            if !self.transpose {
+                TEMP = x_get(X, JX)?;
+            }
+            TEMP = O::diagonal(TEMP, diagonal()?);
+        }
+        if self.transpose || (self.inward && self.nounit) {
+            x_set(X, JX, TEMP)?;
+        }
+        Ok(())
+    }
+}
+
+// The optional scalar dimensions in parentheses surround the matrix argument.
+// Each entry supplies its original six-byte XERBLA label, including the blank.
+macro_rules! triangular_entry {
+    (@layout) => { Triangle::Packed };
+    (@layout $ld:ident) => { Triangle::Full($ld) };
+    (@layout $k:ident $ld:ident) => { Triangle::Band($k,$ld) };
+    ($(#[$attr:meta])* pub fn $name:ident($u:ident,$t:ident,$d:ident,$n:ident,
+          $(($k:ident),)? $a:ident:&[$element:ty], $(($ld:ident),)? $x:ident,$inc:ident)
+          { $action:ident, $label:literal }) => {
+        $(#[$attr])*
+        #[allow(clippy::too_many_arguments, reason = "Preserve the BLAS arguments")]
+        pub fn $name($u:u8, $t:u8, $d:u8, $n:i32, $($k:i32,)? $a:&[$element],
+                     $($ld:i32,)? $x:&mut [$element], $inc:i32) -> MatrixResult {
+            use $crate::blas::complex_triangular_mv::{Triangle, $action};
+            let layout = triangular_entry!(@layout $($k)? $($ld)?);
+            layout.apply($label,
+                            $action, $u, $t, $d, $n, $a, $x, $inc)
+        }
+    };
+}
+pub(super) use triangular_entry;
+
+triangular_entry! {
+    /// Original triangular in-place multiply, all N/T/C and unit/stride paths.
+    pub fn ZTRMV(UPLO, TRANS, DIAG, N, A: &[Complex64], (LDA), X, INCX) { Multiply, b"ZTRMV " }
+}
+
+#[cfg(test)]
+pub(super) fn check_unit_solve(poison: f64, run: impl Fn(u8, u8, i32, &mut [f64]) -> MatrixResult) {
+    for UPLO in *b"UL" {
+        for TRANS in *b"NTC" {
+            for INCX in [1, 2, -2] {
+                for value in [poison, -0.0, f64::INFINITY] {
+                    let mut X = [poison, value, poison];
+                    let before = X.map(f64::to_bits);
+                    run(UPLO, TRANS, INCX, &mut X[1..]).unwrap();
+                    assert_eq!(X.map(f64::to_bits), before);
+                }
             }
         }
     }
-    Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn check_empty_solve(poison: f64, run: impl Fn(u8, u8, u8, &mut [f64]) -> MatrixResult) {
+    let mut X = [poison, -0.0];
+    let before = X.map(f64::to_bits);
+    for UPLO in *b"Ul" {
+        for TRANS in *b"NtC" {
+            for DIAG in *b"Un" {
+                run(UPLO, TRANS, DIAG, &mut X).unwrap();
+                assert_eq!(X.map(f64::to_bits), before);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
-
-    fn bits(value: Complex64) -> [u64; 2] {
-        [value.re.to_bits(), value.im.to_bits()]
-    }
-
-    fn poison() -> Complex64 {
-        Complex64 {
-            re: f64::from_bits(0x7ff0_0000_0000_0042),
-            im: f64::from_bits(0xfff8_0000_0000_0024),
-        }
-    }
+    use super::{component_bits as bits, poison_rank as poison, *};
 
     #[test]
     fn argument_priority_and_empty_return_precede_storage_or_starts() {

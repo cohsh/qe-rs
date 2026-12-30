@@ -30,82 +30,9 @@
     reason = "Retain original arguments, declarations, branches and operand order"
 )]
 
-use super::matrix::{LSAME, MatrixError};
-use crate::lapack::{XERBLA, XerblaOutput};
-
-// Array offset arithmetic is native-sized, distinct from explicit source i32
-// loop bounds and postincrements. Reads/stores are checked only when reached.
-fn matrix_index(row: i32, column: i32, leading: i32) -> Result<usize, MatrixError> {
-    let row = usize::try_from(row.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let column = usize::try_from(column.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let leading = usize::try_from(leading).map_err(|_| MatrixError::IntegerOverflow)?;
-    column
-        .checked_mul(leading)
-        .and_then(|offset| offset.checked_add(row))
-        .ok_or(MatrixError::IntegerOverflow)
-}
-
-fn matrix_get(
-    values: &[f64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    array: &'static str,
-) -> Result<f64, MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    values
-        .get(index)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn matrix_set(
-    values: &mut [f64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    array: &'static str,
-    value: f64,
-) -> Result<(), MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    let actual = values.len();
-    let target = values
-        .get_mut(index)
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual,
-        })?;
-    *target = value;
-    Ok(())
-}
-
-fn illegal(INFO: i32) -> MatrixError {
-    let event: XerblaOutput = XERBLA(b"DSYRK ", INFO);
-    MatrixError::Xerbla { event }
-}
-
-// Additional ascending source DO adaptation. Evaluate first/bound once and
-// retain each named source i32 counter's empty and post-final values.
-macro_rules! source_do {
-    ($index:ident, $first:expr, $upper:expr, $body:block) => {{
-        let source_first = $first;
-        let source_upper = $upper;
-        $index = source_first;
-        while $index <= source_upper {
-            $body
-            $index = $index
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?;
-        }
-    }};
-}
+#[cfg(test)]
+use super::access::XERBLA;
+use super::access::{LSAME, MatrixError, a_get, c_set, illegal, matrix_get, source_do};
 
 /// Original C := ALPHA*A*A**T+BETA*C or ALPHA*A**T*A+BETA*C.
 /// TRANS=T and TRANS=C use the same real transpose branch.
@@ -122,163 +49,125 @@ pub fn DSYRK(
     C: &mut [f64],
     LDC: i32,
 ) -> Result<(), MatrixError> {
-    let mut TEMP;
-    let mut I;
-    let mut INFO;
-    let mut J;
-    let mut L;
-    let NROWA;
-    let UPPER;
-    const ONE: f64 = 1.0;
-    const ZERO: f64 = 0.0;
+    symmetric_rank_k(UPLO, TRANS, N, K, ALPHA, A, LDA, None, BETA, C, LDC)
+}
 
-    if LSAME(TRANS, b'N') {
-        NROWA = N;
-    } else {
-        NROWA = K;
-    }
-    UPPER = LSAME(UPLO, b'U');
-    INFO = 0;
-    if !UPPER && !LSAME(UPLO, b'L') {
-        INFO = 1;
-    } else if !LSAME(TRANS, b'N') && !LSAME(TRANS, b'T') && !LSAME(TRANS, b'C') {
-        INFO = 2;
+// DSYR2K supplies a second matrix. Both kernels visit the same triangle
+// with the same bounds, skipping zero columns only in the nontransposed case.
+pub(super) fn symmetric_rank_k(
+    UPLO: u8,
+    TRANS: u8,
+    N: i32,
+    K: i32,
+    ALPHA: f64,
+    A: &[f64],
+    LDA: i32,
+    second: Option<(&[f64], i32)>,
+    BETA: f64,
+    C: &mut [f64],
+    LDC: i32,
+) -> Result<(), MatrixError> {
+    let nota = LSAME(TRANS, b'N');
+    let NROWA = if nota { N } else { K };
+    let UPPER = LSAME(UPLO, b'U');
+    let INFO = if !UPPER && !LSAME(UPLO, b'L') {
+        1
+    } else if !nota && !LSAME(TRANS, b'T') && !LSAME(TRANS, b'C') {
+        2
     } else if N < 0 {
-        INFO = 3;
+        3
     } else if K < 0 {
-        INFO = 4;
+        4
     } else if LDA < 1.max(NROWA) {
-        INFO = 7;
+        7
+    } else if second.is_some_and(|(_, ld)| ld < 1.max(NROWA)) {
+        9
     } else if LDC < 1.max(N) {
-        INFO = 10;
-    }
-    if INFO != 0 {
-        return Err(illegal(INFO));
-    }
-    if N == 0 || ((ALPHA == ZERO || K == 0) && BETA == ONE) {
-        return Ok(());
-    }
-
-    if ALPHA == ZERO {
-        if UPPER {
-            if BETA == ZERO {
-                source_do!(J, 1_i32, N, {
-                    source_do!(I, 1_i32, J, {
-                        matrix_set(C, I, J, LDC, "C", ZERO)?;
-                    });
-                });
-            } else {
-                source_do!(J, 1_i32, N, {
-                    source_do!(I, 1_i32, J, {
-                        let value = BETA * matrix_get(C, I, J, LDC, "C")?;
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
-                });
-            }
-        } else {
-            if BETA == ZERO {
-                source_do!(J, 1_i32, N, {
-                    source_do!(I, J, N, {
-                        matrix_set(C, I, J, LDC, "C", ZERO)?;
-                    });
-                });
-            } else {
-                source_do!(J, 1_i32, N, {
-                    source_do!(I, J, N, {
-                        let value = BETA * matrix_get(C, I, J, LDC, "C")?;
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
-                });
-            }
-        }
-        return Ok(());
-    }
-
-    if LSAME(TRANS, b'N') {
-        if UPPER {
-            source_do!(J, 1_i32, N, {
-                if BETA == ZERO {
-                    source_do!(I, 1_i32, J, {
-                        matrix_set(C, I, J, LDC, "C", ZERO)?;
-                    });
-                } else if BETA != ONE {
-                    source_do!(I, 1_i32, J, {
-                        let value = BETA * matrix_get(C, I, J, LDC, "C")?;
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
-                }
-                source_do!(L, 1_i32, K, {
-                    if matrix_get(A, J, L, LDA, "A")? != ZERO {
-                        TEMP = ALPHA * matrix_get(A, J, L, LDA, "A")?;
-                        source_do!(I, 1_i32, J, {
-                            let value = matrix_get(C, I, J, LDC, "C")?
-                                + TEMP * matrix_get(A, I, L, LDA, "A")?;
-                            matrix_set(C, I, J, LDC, "C", value)?;
-                        });
-                    }
-                });
-            });
-        } else {
-            source_do!(J, 1_i32, N, {
-                if BETA == ZERO {
-                    source_do!(I, J, N, {
-                        matrix_set(C, I, J, LDC, "C", ZERO)?;
-                    });
-                } else if BETA != ONE {
-                    source_do!(I, J, N, {
-                        let value = BETA * matrix_get(C, I, J, LDC, "C")?;
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
-                }
-                source_do!(L, 1_i32, K, {
-                    if matrix_get(A, J, L, LDA, "A")? != ZERO {
-                        TEMP = ALPHA * matrix_get(A, J, L, LDA, "A")?;
-                        source_do!(I, J, N, {
-                            let value = matrix_get(C, I, J, LDC, "C")?
-                                + TEMP * matrix_get(A, I, L, LDA, "A")?;
-                            matrix_set(C, I, J, LDC, "C", value)?;
-                        });
-                    }
-                });
-            });
-        }
+        if second.is_some() { 12 } else { 10 }
     } else {
-        if UPPER {
-            source_do!(J, 1_i32, N, {
-                source_do!(I, 1_i32, J, {
-                    TEMP = ZERO;
-                    source_do!(L, 1_i32, K, {
-                        TEMP =
-                            TEMP + matrix_get(A, L, I, LDA, "A")? * matrix_get(A, L, J, LDA, "A")?;
-                    });
-                    if BETA == ZERO {
-                        let value = ALPHA * TEMP;
-                        matrix_set(C, I, J, LDC, "C", value)?;
+        0
+    };
+    if INFO != 0 {
+        return Err(illegal(
+            if second.is_some() {
+                b"DSYR2K"
+            } else {
+                b"DSYRK "
+            },
+            INFO,
+        ));
+    }
+    if N == 0 || ((ALPHA == 0.0 || K == 0) && BETA == 1.0) {
+        return Ok(());
+    }
+    let (mut I, mut J, mut L);
+    source_do!(J, N, {
+        let (first, last) = if UPPER { (1, J) } else { (J, N) };
+        if ALPHA == 0.0 || nota {
+            if BETA != 1.0 {
+                source_do!(I, first, last, {
+                    let value = if BETA == 0.0 {
+                        0.0
                     } else {
-                        let value = ALPHA * TEMP + BETA * matrix_get(C, I, J, LDC, "C")?;
-                        matrix_set(C, I, J, LDC, "C", value)?;
+                        BETA * matrix_get(C, I, J, LDC, "C")?
+                    };
+                    c_set(C, I, J, LDC, value)?;
+                });
+            }
+            if ALPHA != 0.0 {
+                source_do!(L, K, {
+                    let aj = a_get(A, J, L, LDA)?;
+                    if let Some((B, LDB)) = second {
+                        let bj = matrix_get(B, J, L, LDB, "B")?;
+                        if aj != 0.0 || bj != 0.0 {
+                            let TEMP1 = ALPHA * bj;
+                            let TEMP2 = ALPHA * aj;
+                            source_do!(I, first, last, {
+                                let value = matrix_get(C, I, J, LDC, "C")?
+                                    + a_get(A, I, L, LDA)? * TEMP1
+                                    + matrix_get(B, I, L, LDB, "B")? * TEMP2;
+                                c_set(C, I, J, LDC, value)?;
+                            });
+                        }
+                    } else if aj != 0.0 {
+                        let TEMP = ALPHA * aj;
+                        source_do!(I, first, last, {
+                            let value =
+                                matrix_get(C, I, J, LDC, "C")? + TEMP * a_get(A, I, L, LDA)?;
+                            c_set(C, I, J, LDC, value)?;
+                        });
                     }
                 });
-            });
+            }
         } else {
-            source_do!(J, 1_i32, N, {
-                source_do!(I, J, N, {
-                    TEMP = ZERO;
-                    source_do!(L, 1_i32, K, {
-                        TEMP =
-                            TEMP + matrix_get(A, L, I, LDA, "A")? * matrix_get(A, L, J, LDA, "A")?;
+            source_do!(I, first, last, {
+                // The two-input form adds BETA*C first, while DSYRK adds it last.
+                let value = if let Some((B, LDB)) = second {
+                    let (mut TEMP1, mut TEMP2) = (0.0, 0.0);
+                    source_do!(L, K, {
+                        TEMP1 += a_get(A, L, I, LDA)? * matrix_get(B, L, J, LDB, "B")?;
+                        TEMP2 += matrix_get(B, L, I, LDB, "B")? * a_get(A, L, J, LDA)?;
                     });
-                    if BETA == ZERO {
-                        let value = ALPHA * TEMP;
-                        matrix_set(C, I, J, LDC, "C", value)?;
+                    if BETA == 0.0 {
+                        ALPHA * TEMP1 + ALPHA * TEMP2
                     } else {
-                        let value = ALPHA * TEMP + BETA * matrix_get(C, I, J, LDC, "C")?;
-                        matrix_set(C, I, J, LDC, "C", value)?;
+                        BETA * matrix_get(C, I, J, LDC, "C")? + ALPHA * TEMP1 + ALPHA * TEMP2
                     }
-                });
+                } else {
+                    let mut TEMP = 0.0;
+                    source_do!(L, K, {
+                        TEMP += a_get(A, L, I, LDA)? * a_get(A, L, J, LDA)?;
+                    });
+                    if BETA == 0.0 {
+                        ALPHA * TEMP
+                    } else {
+                        ALPHA * TEMP + BETA * matrix_get(C, I, J, LDC, "C")?
+                    }
+                };
+                c_set(C, I, J, LDC, value)?;
             });
         }
-    }
+    });
     Ok(())
 }
 

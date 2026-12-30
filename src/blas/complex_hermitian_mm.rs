@@ -4,23 +4,12 @@
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Unregistered complete source candidate for the original ZHEMM body.
+//! ZHEMM and the shared traversal for ZSYMM.
 //!
-//! Preserve SIDE/UPLO branches, left-lower descending I, both right K ranges,
-//! INFO priority, quick returns, source expression grouping and reached stores.
-//! A/B are read-only and mutable C is disjoint; ALPHA/BETA are copied values.
-//! Read-only A/B views may overlap. Mutable dummy/scalar overlap is not part of
-//! the original Fortran numerical domain or this ordinary safe API.
-//! Diagonal DBLE supplies only its real component; mixed products promote the
-//! right real operand to complex(real,+0) and retain all four real products.
-//! Actual GNU lowering of this function, IEEE special-value recovery/flags,
-//! ABI, other execution character sets and numerical compatibility are pending.
-//! Ordinary fixed-profile differential testing requires no extra theorem job.
-//!
-//! Original12args,8locals(TEMP1,TEMP2;I,INFO,J,K,NROWA;UPPER),ONE/ZERO retain
-//! spelling. Additional private matrix/arithmetic/error helpers and source_do
-//! adapt checked safe storage/default-INTEGER loops, retaining completed C
-//! stores on reached errors. No eager whole-matrix check or snapshot is used.
+//! Both variants retain the left-lower descending row loop, the two right
+//! column ranges and the original order of stores to C. ZHEMM conjugates
+//! the mirrored triangle and promotes the real diagonal to complex before
+//! multiplication. The symmetric variant uses both components unchanged.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -29,123 +18,21 @@
     reason = "Retain original arguments, declarations, branches and expression grouping"
 )]
 
-use super::matrix::{LSAME, MatrixError};
-use crate::fortran::Complex64;
-use crate::lapack::{XERBLA, XerblaOutput};
+use super::access::*;
 
-// Array offset arithmetic is native-sized, distinct from explicit source i32
-// loop bounds and postincrements. Reads/stores are checked only when reached.
-fn matrix_index(row: i32, column: i32, leading: i32) -> Result<usize, MatrixError> {
-    let row = usize::try_from(row.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let column = usize::try_from(column.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let leading = usize::try_from(leading).map_err(|_| MatrixError::IntegerOverflow)?;
-    column
-        .checked_mul(leading)
-        .and_then(|offset| offset.checked_add(row))
-        .ok_or(MatrixError::IntegerOverflow)
-}
-
-fn matrix_get(
-    values: &[Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    array: &'static str,
-) -> Result<Complex64, MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    values
-        .get(index)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn matrix_set(
-    values: &mut [Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    array: &'static str,
-    value: Complex64,
-) -> Result<(), MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    let actual = values.len();
-    let target = values
-        .get_mut(index)
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual,
-        })?;
-    *target = value;
-    Ok(())
-}
-
-fn complex_product(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re * right.re - left.im * right.im,
-        im: left.re * right.im + left.im * right.re,
-    }
-}
-
-fn complex_sum(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re + right.re,
-        im: left.im + right.im,
-    }
-}
-
-fn DCONJG(value: Complex64) -> Complex64 {
-    Complex64 {
-        re: value.re,
-        im: -value.im,
-    }
-}
-
-fn DBLE(value: Complex64) -> f64 {
-    value.re
-}
-
-fn complex_real_product(left: Complex64, right: f64) -> Complex64 {
-    // Preserve the source operand positions, including both zero cross terms.
-    // Related Hermitian IR motivates promotion; ZHEMM lowering is unobserved.
-    complex_product(left, Complex64 { re: right, im: 0.0 })
-}
-
-fn illegal(INFO: i32) -> MatrixError {
-    let event: XerblaOutput = XERBLA(b"ZHEMM ", INFO);
-    MatrixError::Xerbla { event }
-}
-
-// Additional Rust loop adaptation. Evaluate first/bound/increment once and
-// retain the named source i32 variable and post-final step, even on descending
-// loops. Empty loops evaluate their initial and bound expressions first.
-macro_rules! source_do {
-    ($index:ident, $first:expr, $upper:expr, $increment:expr, $body:block) => {{
-        let source_first = $first;
-        let source_upper = $upper;
-        let source_increment = $increment;
-        $index = source_first;
-        while (source_increment > 0 && $index <= source_upper)
-            || (source_increment < 0 && $index >= source_upper)
-        {
-            $body
-            $index = $index
-                .checked_add(source_increment)
-                .ok_or(MatrixError::IntegerOverflow)?;
-        }
-    }};
-}
-
+matrix_update! {
 /// Original C := ALPHA*A*B+BETA*C or ALPHA*B*A+BETA*C.
 /// Only UPLO and real diagonal A components participate in arithmetic.
 /// Original invalid arguments produce the existing structured XERBLA event.
-pub fn ZHEMM(
+pub fn ZHEMM(SIDE, UPLO, M, N, ALPHA, A, LDA, B, LDB, BETA: Complex64, C, LDC) {
+    structured_mm(true, SIDE, UPLO, M, N, ALPHA, A, LDA, B, LDB, BETA, C, LDC)
+}
+}
+
+// The Hermitian and symmetric variants share every loop and store. Only
+// mirrored entries and the imaginary part of the diagonal differ.
+pub(super) fn structured_mm(
+    hermitian: bool,
     SIDE: u8,
     UPLO: u8,
     M: i32,
@@ -159,16 +46,15 @@ pub fn ZHEMM(
     C: &mut [Complex64],
     LDC: i32,
 ) -> Result<(), MatrixError> {
-    let mut TEMP1;
-    let mut TEMP2;
-    let mut I;
-    let mut INFO;
-    let mut J;
-    let mut K;
-    let NROWA;
-    let UPPER;
-    const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
-    const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
+    let mirrored = |value: Complex64| if hermitian { DCONJG(value) } else { value };
+    let diagonal = |value: Complex64| {
+        if hermitian {
+            complex_from_real(DBLE(value))
+        } else {
+            value
+        }
+    };
+    let (mut TEMP1, mut TEMP2, mut I, mut INFO, mut J, mut K, NROWA, UPPER);
 
     if LSAME(SIDE, b'L') {
         NROWA = M;
@@ -194,7 +80,7 @@ pub fn ZHEMM(
         INFO = 12;
     }
     if INFO != 0 {
-        return Err(illegal(INFO));
+        return Err(illegal(if hermitian { b"ZHEMM " } else { b"ZSYMM " }, INFO));
     }
     if M == 0 || N == 0 || (ALPHA == ZERO && BETA == ONE) {
         return Ok(());
@@ -239,14 +125,14 @@ pub fn ZHEMM(
                                 TEMP2,
                                 complex_product(
                                     matrix_get(B, K, J, LDB, "B")?,
-                                    DCONJG(matrix_get(A, K, I, LDA, "A")?),
+                                    mirrored(matrix_get(A, K, I, LDA, "A")?),
                                 ),
                             );
                         }
                     );
                     if BETA == ZERO {
                         let value = complex_sum(
-                            complex_real_product(TEMP1, DBLE(matrix_get(A, I, I, LDA, "A")?)),
+                            complex_product(TEMP1, diagonal(matrix_get(A, I, I, LDA, "A")?)),
                             complex_product(ALPHA, TEMP2),
                         );
                         matrix_set(C, I, J, LDC, "C", value)?;
@@ -254,7 +140,7 @@ pub fn ZHEMM(
                         let value = complex_sum(
                             complex_sum(
                                 complex_product(BETA, matrix_get(C, I, J, LDC, "C")?),
-                                complex_real_product(TEMP1, DBLE(matrix_get(A, I, I, LDA, "A")?)),
+                                complex_product(TEMP1, diagonal(matrix_get(A, I, I, LDA, "A")?)),
                             ),
                             complex_product(ALPHA, TEMP2),
                         );
@@ -282,14 +168,14 @@ pub fn ZHEMM(
                                 TEMP2,
                                 complex_product(
                                     matrix_get(B, K, J, LDB, "B")?,
-                                    DCONJG(matrix_get(A, K, I, LDA, "A")?),
+                                    mirrored(matrix_get(A, K, I, LDA, "A")?),
                                 ),
                             );
                         }
                     );
                     if BETA == ZERO {
                         let value = complex_sum(
-                            complex_real_product(TEMP1, DBLE(matrix_get(A, I, I, LDA, "A")?)),
+                            complex_product(TEMP1, diagonal(matrix_get(A, I, I, LDA, "A")?)),
                             complex_product(ALPHA, TEMP2),
                         );
                         matrix_set(C, I, J, LDC, "C", value)?;
@@ -297,7 +183,7 @@ pub fn ZHEMM(
                         let value = complex_sum(
                             complex_sum(
                                 complex_product(BETA, matrix_get(C, I, J, LDC, "C")?),
-                                complex_real_product(TEMP1, DBLE(matrix_get(A, I, I, LDA, "A")?)),
+                                complex_product(TEMP1, diagonal(matrix_get(A, I, I, LDA, "A")?)),
                             ),
                             complex_product(ALPHA, TEMP2),
                         );
@@ -308,7 +194,7 @@ pub fn ZHEMM(
         }
     } else {
         source_do!(J, 1_i32, N, 1_i32, {
-            TEMP1 = complex_real_product(ALPHA, DBLE(matrix_get(A, J, J, LDA, "A")?));
+            TEMP1 = complex_product(ALPHA, diagonal(matrix_get(A, J, J, LDA, "A")?));
             if BETA == ZERO {
                 source_do!(I, 1_i32, M, 1_i32, {
                     let value = complex_product(TEMP1, matrix_get(B, I, J, LDB, "B")?);
@@ -332,7 +218,7 @@ pub fn ZHEMM(
                     if UPPER {
                         TEMP1 = complex_product(ALPHA, matrix_get(A, K, J, LDA, "A")?);
                     } else {
-                        TEMP1 = complex_product(ALPHA, DCONJG(matrix_get(A, J, K, LDA, "A")?));
+                        TEMP1 = complex_product(ALPHA, mirrored(matrix_get(A, J, K, LDA, "A")?));
                     }
                     source_do!(I, 1_i32, M, 1_i32, {
                         let value = complex_sum(
@@ -350,7 +236,7 @@ pub fn ZHEMM(
                 1_i32,
                 {
                     if UPPER {
-                        TEMP1 = complex_product(ALPHA, DCONJG(matrix_get(A, J, K, LDA, "A")?));
+                        TEMP1 = complex_product(ALPHA, mirrored(matrix_get(A, J, K, LDA, "A")?));
                     } else {
                         TEMP1 = complex_product(ALPHA, matrix_get(A, K, J, LDA, "A")?);
                     }
@@ -370,150 +256,13 @@ pub fn ZHEMM(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
-    const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
-
-    fn value(re: f64, im: f64) -> Complex64 {
-        Complex64 { re, im }
-    }
-
-    fn raw(value: Complex64) -> (u64, u64) {
-        (value.re.to_bits(), value.im.to_bits())
-    }
-
-    fn poison() -> Complex64 {
-        value(
-            f64::from_bits(0x7ff0_0000_0000_0051),
-            f64::from_bits(0xfff8_0000_0000_0037),
-        )
-    }
-
-    #[test]
-    fn argument_priority_precedes_empty_and_zero_alpha_returns() {
-        for (SIDE, UPLO, M, N, LDA, LDB, LDC, INFO) in [
-            (b'?', b'?', -1, -1, 0, 0, 0, 1),
-            (b'L', b'?', -1, -1, 0, 0, 0, 2),
-            (b'L', b'U', -1, -1, 0, 0, 0, 3),
-            (b'R', b'L', 0, -1, 0, 0, 0, 4),
-            (b'L', b'U', 2, 0, 1, 0, 0, 7),
-            (b'R', b'L', 0, 2, 1, 0, 0, 7),
-            (b'L', b'U', 2, 0, 2, 1, 0, 9),
-            (b'L', b'U', 2, 0, 2, 2, 1, 12),
-        ] {
-            assert_eq!(
-                ZHEMM(
-                    SIDE,
-                    UPLO,
-                    M,
-                    N,
-                    ZERO,
-                    &[],
-                    LDA,
-                    &[],
-                    LDB,
-                    ONE,
-                    &mut [],
-                    LDC
-                ),
-                Err(MatrixError::Xerbla {
-                    event: XERBLA(b"ZHEMM ", INFO),
-                })
-            );
-        }
-    }
-
-    #[test]
-    fn global_quicks_preserve_storage_and_skip_unused_integer_bounds() {
-        for SIDE in *b"Lr" {
-            for UPLO in *b"Ul" {
-                let mut C = [poison()];
-                let before = raw(C[0]);
-                ZHEMM(
-                    SIDE,
-                    UPLO,
-                    0,
-                    i32::MAX,
-                    poison(),
-                    &[],
-                    if SIDE == b'L' { 1 } else { i32::MAX },
-                    &[],
-                    1,
-                    poison(),
-                    &mut C,
-                    1,
-                )
-                .unwrap();
-                assert_eq!(raw(C[0]), before);
-                ZHEMM(
-                    SIDE,
-                    UPLO,
-                    i32::MAX,
-                    0,
-                    poison(),
-                    &[],
-                    if SIDE == b'L' { i32::MAX } else { 1 },
-                    &[],
-                    i32::MAX,
-                    poison(),
-                    &mut C,
-                    i32::MAX,
-                )
-                .unwrap();
-                assert_eq!(raw(C[0]), before);
-                ZHEMM(
-                    SIDE,
-                    UPLO,
-                    i32::MAX,
-                    i32::MAX,
-                    value(-0.0, 0.0),
-                    &[],
-                    i32::MAX,
-                    &[],
-                    i32::MAX,
-                    value(1.0, -0.0),
-                    &mut C,
-                    i32::MAX,
-                )
-                .unwrap();
-                assert_eq!(raw(C[0]), before);
-            }
-        }
-    }
-
-    #[test]
-    fn zero_alpha_scales_only_c_and_preserves_leading_padding() {
-        for SIDE in *b"LR" {
-            for UPLO in *b"UL" {
-                for (BETA, expected) in [(ZERO, ZERO), (value(2.0, -1.0), value(2.0, -1.0))] {
-                    let mut C = [poison(); 7];
-                    if BETA != ZERO {
-                        for index in [0, 1, 3, 4] {
-                            C[index] = ONE;
-                        }
-                    }
-                    ZHEMM(SIDE, UPLO, 2, 2, ZERO, &[], 2, &[], 2, BETA, &mut C, 3).unwrap();
-                    for (index, actual) in C.into_iter().enumerate() {
-                        assert_eq!(
-                            raw(actual),
-                            raw(if matches!(index, 0 | 1 | 3 | 4) {
-                                expected
-                            } else {
-                                poison()
-                            })
-                        );
-                    }
-                }
-            }
-        }
-    }
+    use super::{bit_pair as raw, test_value as value, *};
 
     #[test]
     fn all_side_uplo_paths_conjugate_and_ignore_diagonal_imaginary_padding() {
         for SIDE in *b"Lr" {
             for UPLO in *b"Ul" {
-                let mut A = [poison(); 7];
+                let mut A = [poison_matrix(); 7];
                 A[0].re = 2.0;
                 A[4].re = 3.0;
                 if UPLO == b'U' {
@@ -522,11 +271,7 @@ mod tests {
                     A[1] = value(1.0, -2.0);
                 }
                 let before_A = A.map(raw);
-                let mut B = [poison(); 9];
-                B[0] = ONE;
-                B[1] = ZERO;
-                B[4] = ZERO;
-                B[5] = ONE;
+                let B = padded_identity();
                 let before_B = B.map(raw);
                 for (BETA, expected) in [
                     (
@@ -548,7 +293,7 @@ mod tests {
                         ],
                     ),
                 ] {
-                    let mut C = [poison(); 7];
+                    let mut C = [poison_matrix(); 7];
                     if BETA != ZERO {
                         for index in [0, 1, 3, 4] {
                             C[index] = ONE;
@@ -559,7 +304,7 @@ mod tests {
                         assert_eq!(C[position], wanted);
                     }
                     for position in [2, 5, 6] {
-                        assert_eq!(raw(C[position]), raw(poison()));
+                        assert_eq!(raw(C[position]), raw(poison_matrix()));
                     }
                     assert_eq!(A.map(raw), before_A);
                     assert_eq!(B.map(raw), before_B);
@@ -570,8 +315,8 @@ mod tests {
 
     #[test]
     fn reached_short_a_preserves_triangle_and_side_specific_store_prefixes() {
-        let A = [ONE, poison(), value(2.0, 0.0)];
-        let mut C = [poison(); 2];
+        let A = [ONE, poison_matrix(), value(2.0, 0.0)];
+        let mut C = [poison_matrix(); 2];
         assert_eq!(
             ZHEMM(
                 b'L',
@@ -594,8 +339,8 @@ mod tests {
             })
         );
         assert_eq!(C[0], value(3.0, 0.0));
-        assert_eq!(raw(C[1]), raw(poison()));
-        let mut C = [poison(); 2];
+        assert_eq!(raw(C[1]), raw(poison_matrix()));
+        let mut C = [poison_matrix(); 2];
         assert_eq!(
             ZHEMM(
                 b'L',
@@ -617,8 +362,8 @@ mod tests {
                 actual: 3
             })
         );
-        assert_eq!(C.map(raw), [raw(poison()); 2]);
-        let mut C = [poison(); 4];
+        assert_eq!(C.map(raw), [raw(poison_matrix()); 2]);
+        let mut C = [poison_matrix(); 4];
         assert_eq!(
             ZHEMM(
                 b'R',
@@ -642,8 +387,8 @@ mod tests {
         );
         assert_eq!(C[0], ONE);
         assert_eq!(C[1], value(2.0, 0.0));
-        assert_eq!(raw(C[2]), raw(poison()));
-        assert_eq!(raw(C[3]), raw(poison()));
+        assert_eq!(raw(C[2]), raw(poison_matrix()));
+        assert_eq!(raw(C[3]), raw(poison_matrix()));
     }
 
     #[test]

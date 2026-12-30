@@ -3,24 +3,8 @@
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Complete unregistered ZSYR2K source candidate, with complex ALPHA/BETA.
-//!
-//! C is column major, updated in place and disjoint from read-only A/B.
-//! Read-only A/B may overlap; coefficients are copied. Original names, all24
-//! DO sites, INFO checks, N/T domain, empty loops and reached accesses remain.
-//! Every selected C element, including the diagonal, stays fully complex.
-//! No conjugation, real projection, Hermitian diagonal reset or factored
-//! accumulation is introduced. The N branch alone skips zero A/B columns.
-//! K0 remains branch-specific: T evaluates its ALPHA*ZERO terms unless the
-//! original global quick or ALPHA0 path returned first.
-//!
-//! Additional Rust helpers perform checked reached INTEGER32 statements and
-//! native-sized addresses, returning structured errors with prior C stores
-//! preserved. No eager whole-array check, snapshot, unsafe, FFI or oracle.
-//! Four-product complex arithmetic follows written operands/grouping; actual
-//! GNU nonfinite lowering, FP flags/modes, native ABI, mutable-dummy aliases
-//! and device/parallel behavior remain unvalidated. Future normal profile
-//! comparisons must keep mismatches, with no added all-domain proof gate.
+//! ZSYR2K with complex coefficients. The selected triangle includes the
+//! full complex diagonal. The T path retains the two separate dot products.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -29,109 +13,12 @@
     reason = "Retain original declarations, branches and reached statement order"
 )]
 
-use super::matrix::{LSAME, MatrixError};
-use crate::fortran::Complex64;
-use crate::lapack::XERBLA;
+use super::access::c_set as matrix_set;
+use super::access::*;
 
-fn matrix_index(row: i32, column: i32, leading: i32) -> Result<usize, MatrixError> {
-    let row = usize::try_from(row.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let column = usize::try_from(column.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let leading = usize::try_from(leading).map_err(|_| MatrixError::IntegerOverflow)?;
-    column
-        .checked_mul(leading)
-        .and_then(|offset| offset.checked_add(row))
-        .ok_or(MatrixError::IntegerOverflow)
-}
-
-fn matrix_get(
-    values: &[Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    array: &'static str,
-) -> Result<Complex64, MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    values
-        .get(index)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn matrix_set(
-    values: &mut [Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    value: Complex64,
-) -> Result<(), MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    let actual = values.len();
-    let target = values
-        .get_mut(index)
-        .ok_or(MatrixError::InsufficientStorage {
-            array: "C",
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual,
-        })?;
-    *target = value;
-    Ok(())
-}
-
-fn complex_product(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re * right.re - left.im * right.im,
-        im: left.re * right.im + left.im * right.re,
-    }
-}
-
-fn complex_sum(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re + right.re,
-        im: left.im + right.im,
-    }
-}
-
-fn illegal(INFO: i32) -> MatrixError {
-    MatrixError::Xerbla {
-        event: XERBLA(b"ZSYR2K", INFO),
-    }
-}
-
-macro_rules! source_do {
-    ($index:ident, $first:expr, $last:expr, $body:block) => {{
-        let source_first = $first;
-        let source_last = $last;
-        $index = source_first;
-        while $index <= source_last {
-            $body
-            $index = $index
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?;
-        }
-    }};
-}
-
+matrix_update! {
 /// Original symmetric rank2k update, accepting only TRANS=N/T.
-pub fn ZSYR2K(
-    UPLO: u8,
-    TRANS: u8,
-    N: i32,
-    K: i32,
-    ALPHA: Complex64,
-    A: &[Complex64],
-    LDA: i32,
-    B: &[Complex64],
-    LDB: i32,
-    BETA: Complex64,
-    C: &mut [Complex64],
-    LDC: i32,
-) -> Result<(), MatrixError> {
+pub fn ZSYR2K(UPLO, TRANS, N, K, ALPHA, A, LDA, B, LDB, BETA: Complex64, C, LDC) {
     let mut TEMP1;
     let mut TEMP2;
     let mut I;
@@ -166,7 +53,7 @@ pub fn ZSYR2K(
         INFO = 12;
     }
     if INFO != 0 {
-        return Err(illegal(INFO));
+        return Err(illegal(b"ZSYR2K", INFO));
     }
     if N == 0 || ((ALPHA == ZERO || K == 0) && BETA == ONE) {
         return Ok(());
@@ -354,25 +241,17 @@ pub fn ZSYR2K(
     }
     Ok(())
 }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
-    const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
     const IMAG: Complex64 = Complex64 { re: 0.0, im: 1.0 };
 
-    fn bits(value: Complex64) -> [u64; 2] {
-        [value.re.to_bits(), value.im.to_bits()]
-    }
+    use super::component_bits as bits;
 
-    fn poison() -> Complex64 {
-        Complex64 {
-            re: f64::from_bits(0x7ff0_0000_0000_0042),
-            im: f64::from_bits(0xfff8_0000_0000_0024),
-        }
-    }
+    use super::poison_rank as poison;
 
     #[test]
     fn argument_priority_and_nt_domain_precede_source_quick_returns() {

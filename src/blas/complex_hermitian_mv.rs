@@ -4,27 +4,8 @@
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Unregistered complete source candidate for the original ZHEMV body.
-//!
-//! A/X are read-only; mutable Y is disjoint from both, with copied ALPHA/BETA.
-//! Preserve INFO priority, global quicks, starts before scaling/ALPHA0 return,
-//! upper/lower accumulation and unit/general-stride source statement order.
-//! Diagonal DBLE(A) uses only its real component. TEMP1*DBLE(A) promotes the
-//! right real operand to complex (real,+0), retaining the source operand order
-//! and zero cross terms observed in fixed GNU13.3 original-source O0/O3 IR.
-//!
-//! Original ten arguments, eleven locals TEMP1/TEMP2/I/INFO/IX/IY/J/JX/JY/KX/KY
-//! and local parameters ONE/ZERO retain their spelling. Private storage/start/
-//! arithmetic/source_do helpers are Rust adaptations; DBLE/DCONJG map original
-//! intrinsics without adding upstream procedures or exported Fortran ABI.
-//! Reached storage/INTEGER errors retain earlier Y stores; no eager full-span
-//! check, whole-input snapshot or numerical reference/model is used.
-//!
-//! Complex products remain the concrete four-product candidate. Compiler
-//! special-value/overflow lowering, IEEE flags/traps, all-domain equivalence,
-//! alternate character sets and parallel/device configurations are unvalidated.
-//! Ordinary fixed-profile differential testing may diagnose them without a
-//! separate provider or mathematical-proof admission job.
+//! ZHEMV for a column-major Hermitian matrix and strided vectors.
+//! Only the selected triangle and the real part of its diagonal are read.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -32,143 +13,8 @@
     reason = "Retain original arguments, locals, branches and statement/index order"
 )]
 
-use super::matrix::{LSAME, MatrixError};
-use crate::fortran::Complex64;
-use crate::lapack::{XERBLA, XerblaOutput};
-
-fn vector_index(index: i32) -> Result<usize, MatrixError> {
-    usize::try_from(index.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)
-}
-
-fn vector_get(
-    values: &[Complex64],
-    index: i32,
-    array: &'static str,
-) -> Result<Complex64, MatrixError> {
-    let position = vector_index(index)?;
-    values
-        .get(position)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: position
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn vector_set(
-    values: &mut [Complex64],
-    index: i32,
-    array: &'static str,
-    value: Complex64,
-) -> Result<(), MatrixError> {
-    let position = vector_index(index)?;
-    let actual = values.len();
-    let target = values
-        .get_mut(position)
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: position
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?,
-            actual,
-        })?;
-    *target = value;
-    Ok(())
-}
-
-fn matrix_get(
-    values: &[Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-) -> Result<Complex64, MatrixError> {
-    let row = vector_index(row)?;
-    let column = vector_index(column)?;
-    let leading = usize::try_from(leading).map_err(|_| MatrixError::IntegerOverflow)?;
-    // Original array addressing is native-sized, not explicit i32 source math.
-    let position = column
-        .checked_mul(leading)
-        .and_then(|value| value.checked_add(row))
-        .ok_or(MatrixError::IntegerOverflow)?;
-    values
-        .get(position)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array: "A",
-            required: position
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn vector_start(length: i32, increment: i32) -> Result<i32, MatrixError> {
-    if increment > 0 {
-        Ok(1)
-    } else {
-        length
-            .checked_sub(1)
-            .and_then(|value| value.checked_mul(increment))
-            .and_then(|value| 1_i32.checked_sub(value))
-            .ok_or(MatrixError::IntegerOverflow)
-    }
-}
-
-fn complex_product(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re * right.re - left.im * right.im,
-        im: left.re * right.im + left.im * right.re,
-    }
-}
-
-fn complex_sum(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re + right.re,
-        im: left.im + right.im,
-    }
-}
-
-fn DCONJG(value: Complex64) -> Complex64 {
-    Complex64 {
-        re: value.re,
-        im: -value.im,
-    }
-}
-
-fn illegal(INFO: i32) -> MatrixError {
-    let event: XerblaOutput = XERBLA(b"ZHEMV ", INFO);
-    MatrixError::Xerbla { event }
-}
-
-fn DBLE(value: Complex64) -> f64 {
-    value.re
-}
-
-fn complex_real_product(left: Complex64, right: f64) -> Complex64 {
-    // The fixed original compiler IR promotes DBLE(Ajj) to complex(real,+0).
-    // Preserve the source TEMP1*DBLE(Ajj) order rather than canonicalizing it.
-    complex_product(left, Complex64 { re: right, im: 0.0 })
-}
-
-// Original unit-step DO: retain named control variables, the evaluated start
-// even for an empty loop, and the final checked default-INTEGER increment.
-macro_rules! source_do {
-    ($index:ident, $first:expr, $upper:expr, $body:block) => {{
-        let source_first = $first;
-        let source_upper = $upper;
-        $index = source_first;
-        while $index <= source_upper {
-            $body
-            $index = $index
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?;
-        }
-    }};
-}
+use super::access::a_get as matrix_get;
+use super::access::*;
 
 /// Y := ALPHA*A*X+BETA*Y, reading only UPLO and real diagonal A components.
 pub fn ZHEMV(
@@ -210,7 +56,7 @@ pub fn ZHEMV(
         INFO = 10;
     }
     if INFO != 0 {
-        return Err(illegal(INFO));
+        return Err(illegal(b"ZHEMV ", INFO));
     }
     if N == 0 || (ALPHA == ZERO && BETA == ONE) {
         return Ok(());
@@ -402,21 +248,7 @@ pub fn ZHEMV(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
-    const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
-
-    fn raw(value: Complex64) -> [u64; 2] {
-        [value.re.to_bits(), value.im.to_bits()]
-    }
-
-    fn poison() -> Complex64 {
-        Complex64 {
-            re: f64::from_bits(0x7ff0_0000_0000_0051),
-            im: f64::from_bits(0xfff8_0000_0000_00a3),
-        }
-    }
+    use super::{component_bits as raw, poison_mv as poison, *};
 
     #[test]
     fn argument_priority_precedes_quick_returns() {

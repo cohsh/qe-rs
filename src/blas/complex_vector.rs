@@ -5,13 +5,11 @@
 // Foundation; 2000-2017 University of California Berkeley; 2006-2017
 // University of Colorado Denver. All rights reserved.
 
-//! Source candidate for the four complex binary64 reference BLAS reductions.
+//! Reference BLAS complex vector reductions in binary64.
 //!
-//! The Fortran default INTEGER profile is signed integer32. Invalid storage or
-//! overflowing reached index arithmetic produces an additional safe Rust error;
-//! quick returns do not inspect the array. These read-only slice APIs preserve
-//! array contents and permit overlapping immutable argument views. They do not
-//! expose Fortran ABI, exception flags/traps, or asynchronous array mutation.
+//! A quick return skips all input reads. Checked default-integer indexing
+//! and bounds errors apply only at reached operations. The input views may
+//! overlap because none of these four procedures modifies its arguments.
 #![allow(non_snake_case)]
 #![allow(
     clippy::assign_op_pattern,
@@ -20,32 +18,9 @@
     reason = "Preserve original result/local names, assignments and branch order"
 )]
 
+use super::access::complex_at;
 use crate::blas::VectorError;
 use crate::fortran::Complex64;
-
-// Additional Rust safety helper: translate one reached one-based subscript.
-// There is deliberately no eager whole-array bounds or stride validation.
-fn complex_at<'a>(
-    values: &'a [Complex64],
-    index: i32,
-    array: &'static str,
-) -> Result<&'a Complex64, VectorError> {
-    let position = usize::try_from(index.checked_sub(1).ok_or(VectorError::IndexOverflow)?)
-        .map_err(|_| VectorError::IndexOverflow)?;
-    values
-        .get(position)
-        .ok_or(VectorError::InsufficientStorage {
-            array,
-            required: position + 1,
-            actual: values.len(),
-        })
-}
-
-// Additional Rust arithmetic helper for the original integer exponent **2.
-// Evaluate the incoming quotient once, then multiply it by itself.
-fn square(value: f64) -> f64 {
-    value * value
-}
 
 /// `ABS(DBLE(Z)) + ABS(DIMAG(Z))`, with the original component/addition order.
 pub fn DCABS1(Z: &Complex64) -> f64 {
@@ -129,7 +104,6 @@ pub fn DZNRM2(N: i32, X: &[Complex64], INCX: i32) -> Result<f64, VectorError> {
     let NORM;
     let mut SCALE;
     let mut SSQ;
-    let mut TEMP;
     let mut IX;
     if N < 1 || INCX < 1 {
         NORM = ZERO;
@@ -144,22 +118,11 @@ pub fn DZNRM2(N: i32, X: &[Complex64], INCX: i32) -> Result<f64, VectorError> {
             .ok_or(VectorError::IndexOverflow)?;
         IX = 1_i32;
         while IX <= loop_upper {
-            if complex_at(X, IX, "X")?.re != ZERO {
-                TEMP = complex_at(X, IX, "X")?.re.abs();
-                if SCALE < TEMP {
-                    SSQ = ONE + SSQ * square(SCALE / TEMP);
-                    SCALE = TEMP;
-                } else {
-                    SSQ = SSQ + square(TEMP / SCALE);
-                }
-            }
-            if complex_at(X, IX, "X")?.im != ZERO {
-                TEMP = complex_at(X, IX, "X")?.im.abs();
-                if SCALE < TEMP {
-                    SSQ = ONE + SSQ * square(SCALE / TEMP);
-                    SCALE = TEMP;
-                } else {
-                    SSQ = SSQ + square(TEMP / SCALE);
+            let value = complex_at(X, IX, "X")?;
+            for part in [value.re, value.im] {
+                if part != ZERO {
+                    let TEMP = part.abs();
+                    crate::precision::lassq_step(TEMP, &mut SCALE, &mut SSQ);
                 }
             }
             IX = IX.checked_add(INCX).ok_or(VectorError::IndexOverflow)?;

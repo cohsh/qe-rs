@@ -4,24 +4,8 @@
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Unregistered source candidate for the full original ZGEMV body.
-//!
-//! Column-major A and X are read-only; mutable Y must be disjoint from both.
-//! ALPHA/BETA are copied Complex64 values. Original one-based accesses and
-//! explicit/default-INTEGER arithmetic are checked when reached. A storage or
-//! overflow error is an additional safe calling-domain outcome and retains
-//! earlier Y stores; no eager full-vector/matrix check or snapshot is used.
-//! Argument diagnostics use the existing structured XERBLA STOP adaptation.
-//!
-//! The original11arguments,13locals(TEMP;I,INFO,IX,IY,J,JX,JY,KX,KY,LENX,LENY;
-//! NOCONJ) and ONE/ZERO parameters keep their spelling. Private storage/start/
-//! arithmetic helpers and source_do are additional Rust names. DCONJG maps an
-//! intrinsic, not a new upstream procedure. No registration is made here.
-//!
-//! Four-product complex arithmetic/conjugation is a concrete source-level
-//! candidate. Native ABI, compiler/nonfinite recovery equivalence and floating
-//! exception flags/traps are not claimed. Ordinary fixed-profile differential
-//! runs can diagnose mismatches without separate provider/theorem prerequisites.
+//! ZGEMV with N, T and C operation selectors and signed strides.
+//! Both vector starts are computed before the BETA update.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -29,130 +13,8 @@
     reason = "Preserve original argument/declaration and branch/index update order"
 )]
 
-use super::matrix::{LSAME, MatrixError};
-use crate::fortran::Complex64;
-use crate::lapack::{XERBLA, XerblaOutput};
-
-fn vector_index(index: i32) -> Result<usize, MatrixError> {
-    usize::try_from(index.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)
-}
-
-fn vector_get(
-    values: &[Complex64],
-    index: i32,
-    array: &'static str,
-) -> Result<Complex64, MatrixError> {
-    let position = vector_index(index)?;
-    values
-        .get(position)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: position
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn vector_set(
-    values: &mut [Complex64],
-    index: i32,
-    array: &'static str,
-    value: Complex64,
-) -> Result<(), MatrixError> {
-    let position = vector_index(index)?;
-    let actual = values.len();
-    let target = values
-        .get_mut(position)
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: position
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?,
-            actual,
-        })?;
-    *target = value;
-    Ok(())
-}
-
-fn matrix_get(
-    values: &[Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-) -> Result<Complex64, MatrixError> {
-    let row = vector_index(row)?;
-    let column = vector_index(column)?;
-    let leading = usize::try_from(leading).map_err(|_| MatrixError::IntegerOverflow)?;
-    // Original array addressing is native-sized, not explicit i32 source math.
-    let position = column
-        .checked_mul(leading)
-        .and_then(|value| value.checked_add(row))
-        .ok_or(MatrixError::IntegerOverflow)?;
-    values
-        .get(position)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array: "A",
-            required: position
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn vector_start(length: i32, increment: i32) -> Result<i32, MatrixError> {
-    if increment > 0 {
-        Ok(1)
-    } else {
-        length
-            .checked_sub(1)
-            .and_then(|value| value.checked_mul(increment))
-            .and_then(|value| 1_i32.checked_sub(value))
-            .ok_or(MatrixError::IntegerOverflow)
-    }
-}
-
-fn complex_product(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re * right.re - left.im * right.im,
-        im: left.re * right.im + left.im * right.re,
-    }
-}
-
-fn complex_sum(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re + right.re,
-        im: left.im + right.im,
-    }
-}
-
-fn DCONJG(value: Complex64) -> Complex64 {
-    Complex64 {
-        re: value.re,
-        im: -value.im,
-    }
-}
-
-fn illegal(INFO: i32) -> MatrixError {
-    let event: XerblaOutput = XERBLA(b"ZGEMV ", INFO);
-    MatrixError::Xerbla { event }
-}
-
-macro_rules! source_do {
-    ($index:ident, $upper:expr, $body:block) => {{
-        let source_upper = $upper;
-        $index = 1_i32;
-        while $index <= source_upper {
-            $body
-            $index = $index
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?;
-        }
-    }};
-}
+use super::access::a_get as matrix_get;
+use super::access::*;
 
 /// Original Y := ALPHA*op(A)*X + BETA*Y, all N/T/C and stride branches.
 /// Zero strides are original XERBLA errors. M0/N0 return before starts/scaling;
@@ -201,7 +63,7 @@ pub fn ZGEMV(
         INFO = 11;
     }
     if INFO != 0 {
-        return Err(illegal(INFO));
+        return Err(illegal(b"ZGEMV ", INFO));
     }
     if M == 0 || N == 0 || (ALPHA == ZERO && BETA == ONE) {
         return Ok(());
@@ -339,14 +201,7 @@ pub fn ZGEMV(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
-    const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
-
-    fn bits(value: Complex64) -> (u64, u64) {
-        (value.re.to_bits(), value.im.to_bits())
-    }
+    use super::{bit_pair as bits, *};
 
     #[test]
     fn original_argument_errors_precede_empty_matrix_return() {

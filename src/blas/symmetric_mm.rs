@@ -29,123 +29,24 @@
     reason = "Retain original arguments, declarations, branches and operand order"
 )]
 
-use super::matrix::{LSAME, MatrixError};
-use crate::lapack::{XERBLA, XerblaOutput};
+#[cfg(test)]
+use super::access::XERBLA;
+use super::access::{
+    LSAME, MatrixError, illegal, matrix_get, matrix_set, matrix_update, source_add, source_do,
+    source_sub,
+};
 
-// Array offset arithmetic is native-sized, distinct from explicit source i32
-// loop bounds and postincrements. Reads/stores are checked only when reached.
-fn matrix_index(row: i32, column: i32, leading: i32) -> Result<usize, MatrixError> {
-    let row = usize::try_from(row.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let column = usize::try_from(column.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let leading = usize::try_from(leading).map_err(|_| MatrixError::IntegerOverflow)?;
-    column
-        .checked_mul(leading)
-        .and_then(|offset| offset.checked_add(row))
-        .ok_or(MatrixError::IntegerOverflow)
-}
-
-fn matrix_get(
-    values: &[f64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    array: &'static str,
-) -> Result<f64, MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    values
-        .get(index)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn matrix_set(
-    values: &mut [f64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    array: &'static str,
-    value: f64,
-) -> Result<(), MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    let actual = values.len();
-    let target = values
-        .get_mut(index)
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual,
-        })?;
-    *target = value;
-    Ok(())
-}
-
-fn illegal(INFO: i32) -> MatrixError {
-    let event: XerblaOutput = XERBLA(b"DSYMM ", INFO);
-    MatrixError::Xerbla { event }
-}
-
-// Additional Rust loop adaptation. Evaluate first/bound/increment once and
-// retain the named source i32 variable and post-final step, even on descending
-// loops. Empty loops evaluate their initial and bound expressions first.
-macro_rules! source_do {
-    ($index:ident, $first:expr, $upper:expr, $increment:expr, $body:block) => {{
-        let source_first = $first;
-        let source_upper = $upper;
-        let source_increment = $increment;
-        $index = source_first;
-        while (source_increment > 0 && $index <= source_upper)
-            || (source_increment < 0 && $index >= source_upper)
-        {
-            $body
-            $index = $index
-                .checked_add(source_increment)
-                .ok_or(MatrixError::IntegerOverflow)?;
-        }
-    }};
-}
-
+matrix_update! {
 /// Original C := ALPHA*A*B+BETA*C or ALPHA*B*A+BETA*C.
 /// UPLO selects the stored triangle of real symmetric A.
 /// Invalid original arguments return the existing structured XERBLA event.
-pub fn DSYMM(
-    SIDE: u8,
-    UPLO: u8,
-    M: i32,
-    N: i32,
-    ALPHA: f64,
-    A: &[f64],
-    LDA: i32,
-    B: &[f64],
-    LDB: i32,
-    BETA: f64,
-    C: &mut [f64],
-    LDC: i32,
-) -> Result<(), MatrixError> {
-    let mut TEMP1;
-    let mut TEMP2;
-    let mut I;
-    let mut INFO;
-    let mut J;
-    let mut K;
-    let NROWA;
-    let UPPER;
-    const ONE: f64 = 1.0;
-    const ZERO: f64 = 0.0;
-
-    if LSAME(SIDE, b'L') {
-        NROWA = M;
-    } else {
-        NROWA = N;
-    }
-    UPPER = LSAME(UPLO, b'U');
-
-    INFO = 0;
+pub fn DSYMM(SIDE, UPLO, M, N, ALPHA: f64, A, LDA, B, LDB, BETA: f64, C, LDC) {
+    const ONE:f64=1.0;
+    const ZERO:f64=0.0;
+    let (mut TEMP1,mut TEMP2,mut I,mut J,mut K);
+    let NROWA=if LSAME(SIDE,b'L'){M}else{N};
+    let UPPER=LSAME(UPLO,b'U');
+    let mut INFO=0;
     if !LSAME(SIDE, b'L') && !LSAME(SIDE, b'R') {
         INFO = 1;
     } else if !UPPER && !LSAME(UPLO, b'L') {
@@ -162,7 +63,7 @@ pub fn DSYMM(
         INFO = 12;
     }
     if INFO != 0 {
-        return Err(illegal(INFO));
+        return Err(illegal(b"DSYMM ", INFO));
     }
     if M == 0 || N == 0 || (ALPHA == ZERO && BETA == ONE) {
         return Ok(());
@@ -192,19 +93,13 @@ pub fn DSYMM(
                 source_do!(I, 1_i32, M, 1_i32, {
                     TEMP1 = ALPHA * matrix_get(B, I, J, LDB, "B")?;
                     TEMP2 = ZERO;
-                    source_do!(
-                        K,
-                        1_i32,
-                        I.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?,
-                        1_i32,
-                        {
-                            let value = matrix_get(C, K, J, LDC, "C")?
-                                + TEMP1 * matrix_get(A, K, I, LDA, "A")?;
-                            matrix_set(C, K, J, LDC, "C", value)?;
-                            TEMP2 = TEMP2
-                                + matrix_get(B, K, J, LDB, "B")? * matrix_get(A, K, I, LDA, "A")?;
-                        }
-                    );
+                    source_do!(K, 1_i32, source_sub(I, 1)?, 1_i32, {
+                        let value =
+                            matrix_get(C, K, J, LDC, "C")? + TEMP1 * matrix_get(A, K, I, LDA, "A")?;
+                        matrix_set(C, K, J, LDC, "C", value)?;
+                        TEMP2 =
+                            TEMP2 + matrix_get(B, K, J, LDB, "B")? * matrix_get(A, K, I, LDA, "A")?;
+                    });
                     if BETA == ZERO {
                         let value = TEMP1 * matrix_get(A, I, I, LDA, "A")? + ALPHA * TEMP2;
                         matrix_set(C, I, J, LDC, "C", value)?;
@@ -221,19 +116,13 @@ pub fn DSYMM(
                 source_do!(I, M, 1_i32, -1_i32, {
                     TEMP1 = ALPHA * matrix_get(B, I, J, LDB, "B")?;
                     TEMP2 = ZERO;
-                    source_do!(
-                        K,
-                        I.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-                        M,
-                        1_i32,
-                        {
-                            let value = matrix_get(C, K, J, LDC, "C")?
-                                + TEMP1 * matrix_get(A, K, I, LDA, "A")?;
-                            matrix_set(C, K, J, LDC, "C", value)?;
-                            TEMP2 = TEMP2
-                                + matrix_get(B, K, J, LDB, "B")? * matrix_get(A, K, I, LDA, "A")?;
-                        }
-                    );
+                    source_do!(K, source_add(I, 1)?, M, 1_i32, {
+                        let value =
+                            matrix_get(C, K, J, LDC, "C")? + TEMP1 * matrix_get(A, K, I, LDA, "A")?;
+                        matrix_set(C, K, J, LDC, "C", value)?;
+                        TEMP2 =
+                            TEMP2 + matrix_get(B, K, J, LDB, "B")? * matrix_get(A, K, I, LDA, "A")?;
+                    });
                     if BETA == ZERO {
                         let value = TEMP1 * matrix_get(A, I, I, LDA, "A")? + ALPHA * TEMP2;
                         matrix_set(C, I, J, LDC, "C", value)?;
@@ -261,45 +150,34 @@ pub fn DSYMM(
                     matrix_set(C, I, J, LDC, "C", value)?;
                 });
             }
-            source_do!(
-                K,
-                1_i32,
-                J.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?,
-                1_i32,
-                {
-                    if UPPER {
-                        TEMP1 = ALPHA * matrix_get(A, K, J, LDA, "A")?;
-                    } else {
-                        TEMP1 = ALPHA * matrix_get(A, J, K, LDA, "A")?;
-                    }
-                    source_do!(I, 1_i32, M, 1_i32, {
-                        let value =
-                            matrix_get(C, I, J, LDC, "C")? + TEMP1 * matrix_get(B, I, K, LDB, "B")?;
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
+            source_do!(K, 1_i32, source_sub(J, 1)?, 1_i32, {
+                if UPPER {
+                    TEMP1 = ALPHA * matrix_get(A, K, J, LDA, "A")?;
+                } else {
+                    TEMP1 = ALPHA * matrix_get(A, J, K, LDA, "A")?;
                 }
-            );
-            source_do!(
-                K,
-                J.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-                N,
-                1_i32,
-                {
-                    if UPPER {
-                        TEMP1 = ALPHA * matrix_get(A, J, K, LDA, "A")?;
-                    } else {
-                        TEMP1 = ALPHA * matrix_get(A, K, J, LDA, "A")?;
-                    }
-                    source_do!(I, 1_i32, M, 1_i32, {
-                        let value =
-                            matrix_get(C, I, J, LDC, "C")? + TEMP1 * matrix_get(B, I, K, LDB, "B")?;
-                        matrix_set(C, I, J, LDC, "C", value)?;
-                    });
+                source_do!(I, 1_i32, M, 1_i32, {
+                    let value =
+                        matrix_get(C, I, J, LDC, "C")? + TEMP1 * matrix_get(B, I, K, LDB, "B")?;
+                    matrix_set(C, I, J, LDC, "C", value)?;
+                });
+            });
+            source_do!(K, source_add(J, 1)?, N, 1_i32, {
+                if UPPER {
+                    TEMP1 = ALPHA * matrix_get(A, J, K, LDA, "A")?;
+                } else {
+                    TEMP1 = ALPHA * matrix_get(A, K, J, LDA, "A")?;
                 }
-            );
+                source_do!(I, 1_i32, M, 1_i32, {
+                    let value =
+                        matrix_get(C, I, J, LDC, "C")? + TEMP1 * matrix_get(B, I, K, LDB, "B")?;
+                    matrix_set(C, I, J, LDC, "C", value)?;
+                });
+            });
         });
     }
     Ok(())
+}
 }
 
 #[cfg(test)]

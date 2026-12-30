@@ -100,6 +100,33 @@ Each result has 19 binary64 values. Compare the electron count and its first two
 
 Widths below the spacing of representable energies exercise warning and fallback behavior. Compare the warning kind, spin and order separately for each call. The numerical check excludes formatted warning text and MPI termination. Rust tests separately exercise a bracket failure, iteration boundaries and invalid array accesses. The original solver declares `sq_num_electrons_minus_nelec` but uses its derivative functions directly. Its Rust unit test does not establish an independent comparison of that internal function. The solver file retains partial numerical status.
 
+## Serial geometry, bands and matrix kernels
+
+The following selection exercises the related kernels in a single Cargo build per profile. Use the full suite for changes in shared arithmetic or storage.
+
+```sh
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
+  --case rotations --case real_matrix --case aux_matrix --case complex_vector --case structured_blas --case norms --case storage_norms \
+  --case pw_geometry --case iweights --case ph_geometry --case epw --case w90_matrix \
+  --batch-build --jobs 8 --workers-per-case 4 --rust-tests
+```
+
+Each driver compares the two Rust profiles with both Fortran optimization levels. Binary32 observations are widened only for transport. A scaled tolerance of `t` means an absolute error at most `t * (1 + abs(reference))`. Epsilon refers to the spacing above one in the indicated precision.
+
+| Driver | Observations and acceptance |
+| --- | --- |
+| [rotations](tools/validate_rotations.py) | The two vectors, scalars, modified rotation parameters and result occupy 42 words. Check untouched positions bitwise. Complex rotation generators allow 64 epsilons of their own precision. Other arithmetic requires exact words or matching NaN classification. |
+| [complex_vector](tools/validate_complex_vector.py) | Run eleven complex Level 1 operations on the same pair of finite, padded vectors and require all 203 output words to agree, including signed zeros. |
+| [real_matrix](tools/validate_real_matrix.py) | Compare 21 real BLAS routines with unit and nonunit diagonals, full, band and packed matrices, products and solves. All 182 words must match bitwise. |
+| [structured_blas](tools/validate_structured_blas.py) | Check the complete destination of eleven complex BLAS operations, including inactive triangles, leading padding and packed tails. Exercise both sides and triangles, conjugation and signed strides with finite inputs. |
+| [aux_matrix](tools/validate_aux_matrix.py) | Compare the status, all destination storage including padding and single precision machine results bitwise. |
+| [norms](tools/validate_norms.py) and [storage_norms](tools/validate_storage_norms.py) | Check the reduction results, scaled sums and initialized workspaces. All non-NaN words must match exactly. NaN classification must agree. Include dense, band, packed, triangular, symmetric, Hermitian and tridiagonal inputs. |
+| [pw_geometry](tools/validate_pw_geometry.py) | Compare k-point order, normalized weights, coordinate changes, atom conflicts and diagnostic order. Match non-NaN words exactly and require matching NaN classes. Fatal cases run in separate processes. The electric-field path is outside the comparison. |
+| [iweights](tools/validate_iweights.py) | Compare both integer branches of the original weight drivers with the complete serial occupation routines. Check all 32 words bitwise. For two spin channels, save each selected column immediately after its call. Unselected columns of an original `INTENT(OUT)` array are undefined. |
+| [ph_geometry](tools/validate_ph_geometry.py) | Check linearity, site classes and storage permutations exactly. The other fields use 128 binary64 epsilons for phase factors and complex products. A declaration supplies the unused `cell_base.bg` import of the isolated mode routine. |
+| [epw](tools/validate_epw.py) | Require exact linear mixing and warning counts. Padé coefficients and values allow 4096 binary64 epsilons for successive divisions, matching NaN classes and exact signed infinities. The input module supplies the Coulomb selector. The Broyden branch is excluded. |
+| [w90_matrix](tools/validate_w90_matrix.py) | Compare 35 words bitwise, including singular adjugates, signed vector flags, complex products and real and imaginary traces. |
+
 ## PHonon and XClib
 
 Use the same [suite](#run-a-comparison-suite) to check the density response, the shared correlation parameters and the C pointer paths.

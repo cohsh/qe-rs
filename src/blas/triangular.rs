@@ -11,15 +11,10 @@
 // Indexed accumulation and multiplication operand order follow the Fortran.
 #![allow(clippy::too_many_arguments, clippy::assign_op_pattern)]
 
-use super::matrix::{LSAME, MatrixError};
+use super::access::{
+    LSAME, MatrixError, illegal, offset, source_add, source_sub, vector_last, vector_start,
+};
 use crate::dense::{Buffer, Mat, Storage, VecView};
-use crate::lapack::XERBLA;
-
-fn illegal(routine: &[u8], argument: i32) -> MatrixError {
-    MatrixError::Xerbla {
-        event: XERBLA(routine, argument),
-    }
-}
 
 /// x := op(A)*x. Transpose and conjugate transpose are identical for real A.
 pub fn DTRMV(
@@ -144,26 +139,18 @@ pub(crate) fn dtrmv_in(
     if N == 0 {
         return Ok(());
     }
-    let KX = if INCX <= 0 {
-        (N - 1)
-            .checked_mul(INCX)
-            .and_then(|v| 1_i32.checked_sub(v))
-            .ok_or(MatrixError::IntegerOverflow)?
-    } else {
-        1
-    };
-    let end = i64::from(KX) + i64::from(N - 1) * i64::from(INCX);
-    let end = i32::try_from(end).map_err(|_| MatrixError::IntegerOverflow)?;
+    let KX = vector_start(N, INCX)?;
+    let end = vector_last(N, INCX, KX)?;
     if INCX != 1 {
         // Every non-unit-stride nest explicitly updates JX after the last use.
         if (nota && upper) || (!nota && !upper) {
-            end.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
+            source_add(end, INCX)?;
         } else {
-            KX.checked_sub(INCX).ok_or(MatrixError::IntegerOverflow)?;
+            source_sub(KX, INCX)?;
         }
     }
     let (N, LDA) = (N as usize, LDA as usize);
-    let xi = |J: usize| -> usize { (i64::from(KX) - 1 + J as i64 * i64::from(INCX)) as usize };
+    let xi = |J| offset(KX, J, INCX);
     macro_rules! ar {
         ($I:expr,$J:expr) => {
             storage.get(A, $I, $J, LDA)?

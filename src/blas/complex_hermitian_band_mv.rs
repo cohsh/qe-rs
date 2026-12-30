@@ -3,22 +3,8 @@
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Complete unregistered ZHBMV source candidate, not native qualification.
-//!
-//! Ordinary safe disjoint API: A/X read-only, Y mutable, ALPHA/BETA copied.
-//! Original names, INFO priority, band coordinates, starts, beta/alpha order,
-//! all twelve DO sites, upper/lower grouping and reached updates are retained.
-//! Diagonal DBLE ignores its imaginary input; the real result is promoted to
-//! the right complex operand with positive-zero imaginary before full product.
-//! Helpers/storage checks/source_do are additional Rust names, not new BLAS.
-//! Checked INTEGER/storage errors retain completed source stores. No eager
-//! full-band/full-vector bound, algebraic zero shortcut, unsafe, FFI, native
-//! reference delegation, model or source-provider replacement is introduced.
-//! This routine's actual compiled lowering and numerical/IEEE flag behavior
-//! have not been measured. Future ordinary strict-profile differential runs
-//! may diagnose mismatches; no all-domain/provider theorem gate is added.
-//! Fortran ABI, aliases outside disjoint native dummies, other character sets,
-//! parallel/device configurations and complete BLAS/QE support are not claimed.
+//! ZHBMV uses the original band windows and moving vector starts.
+//! Only the real part of each stored diagonal enters the product.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -26,143 +12,13 @@
     reason = "Retain original names, branches and reached statement/index order"
 )]
 
-use super::matrix::{LSAME, MatrixError};
-use crate::fortran::Complex64;
-use crate::lapack::{XERBLA, XerblaOutput};
-
-fn vector_index(index: i32) -> Result<usize, MatrixError> {
-    usize::try_from(index.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)
-}
-
-fn vector_get(
-    values: &[Complex64],
-    index: i32,
-    array: &'static str,
-) -> Result<Complex64, MatrixError> {
-    let position = vector_index(index)?;
-    values
-        .get(position)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: position
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn vector_set(
-    values: &mut [Complex64],
-    index: i32,
-    array: &'static str,
-    value: Complex64,
-) -> Result<(), MatrixError> {
-    let position = vector_index(index)?;
-    let actual = values.len();
-    let target = values
-        .get_mut(position)
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: position
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?,
-            actual,
-        })?;
-    *target = value;
-    Ok(())
-}
-
-fn matrix_get(
-    values: &[Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-) -> Result<Complex64, MatrixError> {
-    let row = vector_index(row)?;
-    let column = vector_index(column)?;
-    let leading = usize::try_from(leading).map_err(|_| MatrixError::IntegerOverflow)?;
-    // Original array addressing is native-sized, not explicit i32 source math.
-    let position = column
-        .checked_mul(leading)
-        .and_then(|value| value.checked_add(row))
-        .ok_or(MatrixError::IntegerOverflow)?;
-    values
-        .get(position)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array: "A",
-            required: position
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn vector_start(length: i32, increment: i32) -> Result<i32, MatrixError> {
-    if increment > 0 {
-        Ok(1)
-    } else {
-        length
-            .checked_sub(1)
-            .and_then(|value| value.checked_mul(increment))
-            .and_then(|value| 1_i32.checked_sub(value))
-            .ok_or(MatrixError::IntegerOverflow)
-    }
-}
-
-fn complex_product(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re * right.re - left.im * right.im,
-        im: left.re * right.im + left.im * right.re,
-    }
-}
-
-fn complex_sum(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re + right.re,
-        im: left.im + right.im,
-    }
-}
-
-fn DCONJG(value: Complex64) -> Complex64 {
-    Complex64 {
-        re: value.re,
-        im: -value.im,
-    }
-}
-
-fn illegal(INFO: i32) -> MatrixError {
-    let event: XerblaOutput = XERBLA(b"ZHBMV ", INFO);
-    MatrixError::Xerbla { event }
-}
-
-fn DBLE(value: Complex64) -> f64 {
-    value.re
-}
-
-fn complex_real_product(left: Complex64, right: f64) -> Complex64 {
-    // Promote the right real operand to complex(real,+0), keeping all terms.
-    // This band routine has no measured compiler/numerical qualification yet.
-    complex_product(left, Complex64 { re: right, im: 0.0 })
-}
-
-// Original unit-step DO: retain named control variables, the evaluated start
-// even for an empty loop, and the final checked default-INTEGER increment.
-macro_rules! source_do {
-    ($index:ident, $first:expr, $upper:expr, $body:block) => {{
-        let source_first = $first;
-        let source_upper = $upper;
-        $index = source_first;
-        while $index <= source_upper {
-            $body
-            $index = $index
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?;
-        }
-    }};
-}
+use super::access::{
+    Complex64, LSAME, MatrixError, MatrixResult, a_get, illegal, source_add, source_do, vector_get,
+    vector_set, vector_start,
+};
+#[cfg(test)]
+use super::access::{ONE, XERBLA, ZERO, component_bits, poison_rank};
+use crate::precision::{DBLE, DCONJG, complex_product, complex_real_product, complex_sum};
 
 /// Y := ALPHA*A*X+BETA*Y for the original Hermitian band storage.
 pub fn ZHBMV(
@@ -177,7 +33,7 @@ pub fn ZHBMV(
     BETA: Complex64,
     Y: &mut [Complex64],
     INCY: i32,
-) -> Result<(), MatrixError> {
+) -> MatrixResult {
     const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
     const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
     let mut TEMP1;
@@ -209,7 +65,7 @@ pub fn ZHBMV(
         INFO = 11;
     }
     if INFO != 0 {
-        return Err(illegal(INFO));
+        return Err(illegal(b"ZHBMV ", INFO));
     }
     if N == 0 || (ALPHA == ZERO && BETA == ONE) {
         return Ok(());
@@ -273,7 +129,7 @@ pub fn ZHBMV(
                             vector_get(Y, I, "Y")?,
                             complex_product(
                                 TEMP1,
-                                matrix_get(
+                                a_get(
                                     A,
                                     L.checked_add(I).ok_or(MatrixError::IntegerOverflow)?,
                                     J,
@@ -285,7 +141,7 @@ pub fn ZHBMV(
                         TEMP2 = complex_sum(
                             TEMP2,
                             complex_product(
-                                DCONJG(matrix_get(
+                                DCONJG(a_get(
                                     A,
                                     L.checked_add(I).ok_or(MatrixError::IntegerOverflow)?,
                                     J,
@@ -299,7 +155,7 @@ pub fn ZHBMV(
                 let value = complex_sum(
                     complex_sum(
                         vector_get(Y, J, "Y")?,
-                        complex_real_product(TEMP1, DBLE(matrix_get(A, KPLUS1, J, LDA)?)),
+                        complex_real_product(TEMP1, DBLE(a_get(A, KPLUS1, J, LDA)?)),
                     ),
                     complex_product(ALPHA, TEMP2),
                 );
@@ -323,7 +179,7 @@ pub fn ZHBMV(
                             vector_get(Y, IY, "Y")?,
                             complex_product(
                                 TEMP1,
-                                matrix_get(
+                                a_get(
                                     A,
                                     L.checked_add(I).ok_or(MatrixError::IntegerOverflow)?,
                                     J,
@@ -335,7 +191,7 @@ pub fn ZHBMV(
                         TEMP2 = complex_sum(
                             TEMP2,
                             complex_product(
-                                DCONJG(matrix_get(
+                                DCONJG(a_get(
                                     A,
                                     L.checked_add(I).ok_or(MatrixError::IntegerOverflow)?,
                                     J,
@@ -351,13 +207,13 @@ pub fn ZHBMV(
                 let value = complex_sum(
                     complex_sum(
                         vector_get(Y, JY, "Y")?,
-                        complex_real_product(TEMP1, DBLE(matrix_get(A, KPLUS1, J, LDA)?)),
+                        complex_real_product(TEMP1, DBLE(a_get(A, KPLUS1, J, LDA)?)),
                     ),
                     complex_product(ALPHA, TEMP2),
                 );
                 vector_set(Y, JY, "Y", value)?;
-                JX = JX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                JY = JY.checked_add(INCY).ok_or(MatrixError::IntegerOverflow)?;
+                JX = source_add(JX, INCX)?;
+                JY = source_add(JY, INCY)?;
                 if J > K {
                     KX = KX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
                     KY = KY.checked_add(INCY).ok_or(MatrixError::IntegerOverflow)?;
@@ -370,7 +226,7 @@ pub fn ZHBMV(
             TEMP2 = ZERO;
             let value = complex_sum(
                 vector_get(Y, J, "Y")?,
-                complex_real_product(TEMP1, DBLE(matrix_get(A, 1, J, LDA)?)),
+                complex_real_product(TEMP1, DBLE(a_get(A, 1, J, LDA)?)),
             );
             vector_set(Y, J, "Y", value)?;
             L = 1_i32.checked_sub(J).ok_or(MatrixError::IntegerOverflow)?;
@@ -383,7 +239,7 @@ pub fn ZHBMV(
                         vector_get(Y, I, "Y")?,
                         complex_product(
                             TEMP1,
-                            matrix_get(
+                            a_get(
                                 A,
                                 L.checked_add(I).ok_or(MatrixError::IntegerOverflow)?,
                                 J,
@@ -395,7 +251,7 @@ pub fn ZHBMV(
                     TEMP2 = complex_sum(
                         TEMP2,
                         complex_product(
-                            DCONJG(matrix_get(
+                            DCONJG(a_get(
                                 A,
                                 L.checked_add(I).ok_or(MatrixError::IntegerOverflow)?,
                                 J,
@@ -417,7 +273,7 @@ pub fn ZHBMV(
             TEMP2 = ZERO;
             let value = complex_sum(
                 vector_get(Y, JY, "Y")?,
-                complex_real_product(TEMP1, DBLE(matrix_get(A, 1, J, LDA)?)),
+                complex_real_product(TEMP1, DBLE(a_get(A, 1, J, LDA)?)),
             );
             vector_set(Y, JY, "Y", value)?;
             L = 1_i32.checked_sub(J).ok_or(MatrixError::IntegerOverflow)?;
@@ -434,7 +290,7 @@ pub fn ZHBMV(
                         vector_get(Y, IY, "Y")?,
                         complex_product(
                             TEMP1,
-                            matrix_get(
+                            a_get(
                                 A,
                                 L.checked_add(I).ok_or(MatrixError::IntegerOverflow)?,
                                 J,
@@ -446,7 +302,7 @@ pub fn ZHBMV(
                     TEMP2 = complex_sum(
                         TEMP2,
                         complex_product(
-                            DCONJG(matrix_get(
+                            DCONJG(a_get(
                                 A,
                                 L.checked_add(I).ok_or(MatrixError::IntegerOverflow)?,
                                 J,
@@ -459,8 +315,8 @@ pub fn ZHBMV(
             );
             let value = complex_sum(vector_get(Y, JY, "Y")?, complex_product(ALPHA, TEMP2));
             vector_set(Y, JY, "Y", value)?;
-            JX = JX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-            JY = JY.checked_add(INCY).ok_or(MatrixError::IntegerOverflow)?;
+            JX = source_add(JX, INCX)?;
+            JY = source_add(JY, INCY)?;
         });
     }
     Ok(())
@@ -468,21 +324,7 @@ pub fn ZHBMV(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
-    const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
-
-    fn bits(value: Complex64) -> [u64; 2] {
-        [value.re.to_bits(), value.im.to_bits()]
-    }
-
-    fn poison() -> Complex64 {
-        Complex64 {
-            re: f64::from_bits(0x7ff0_0000_0000_0042),
-            im: f64::from_bits(0xfff8_0000_0000_0024),
-        }
-    }
+    use super::{component_bits as bits, poison_rank as poison, *};
 
     fn band_index(UPLO: u8, K: usize, LDA: usize, I: usize, J: usize) -> usize {
         J * LDA + if UPLO == b'U' { K + I - J } else { I - J }

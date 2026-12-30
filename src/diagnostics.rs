@@ -2,6 +2,11 @@
 
 // Preserve the underlying error in each public API's named variant.
 macro_rules! wrap_errors {
+    ($(#[$attr:meta])* pub enum $target:ident { $($variant:ident($cause:ty)),+ $(,)? }) => {
+        $(#[$attr])*
+        pub enum $target { $($variant($cause)),+ }
+        $crate::diagnostics::wrap_errors!($target, $($variant($cause)),+);
+    };
     ($target:ty, $($variant:ident($cause:ty)),+ $(,)?) => {$(
         impl From<$cause> for $target {
             fn from(error: $cause) -> Self {

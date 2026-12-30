@@ -41,6 +41,18 @@ PROBES = {
     "ylmr2": ("ylmr2-probe",),
     "rgen": ("rgen-probe",),
     "blas_vector": ("blas-vector-probe",),
+    "rotations": ("rotations-probe",),
+    "aux_matrix": ("aux-matrix-probe",),
+    "norms": ("norms-probe",),
+    "storage_norms": ("storage-norms-probe",),
+    "iweights": ("iweights-probe",),
+    "epw": ("epw-probe",),
+    "w90_matrix": ("w90-matrix-probe",),
+    "ph_geometry": ("ph-geometry-probe",),
+    "pw_geometry": ("pw-geometry-probe",),
+    "structured_blas": ("structured-blas-probe",),
+    "complex_vector": ("complex-level1-probe",),
+    "real_matrix": ("real-matrix-probe",),
     "upf": ("upf-probe", "upf-v1-probe"),
     "smearing": ("smearing-probe",),
     "fermi": ("fermi-probe",),
@@ -51,8 +63,12 @@ PROBES = {
 }
 
 
+def driver_id(validator):
+    return Path(validator).stem.removeprefix("validate_")
+
+
 def probe_name(validator, *, legacy=False):
-    return PROBES[Path(validator).stem.removeprefix("validate_")][int(legacy)]
+    return PROBES[driver_id(validator)][int(legacy)]
 
 
 def job_count(value):
@@ -300,7 +316,18 @@ def parse_hex_records(output, cases, *, width):
 
 
 # Each probe and the evidence checker must agree on complete output records.
-VECTOR_WIDTHS = {"recips": 9, "w90_utility": 9 + 2 + 3 * 9}
+VECTOR_WIDTHS = {
+    "aux_matrix": 210,
+    "complex_vector": 203,
+    "iweights": 32,
+    "norms": 78,
+    "real_matrix": 182,
+    "recips": 9,
+    "storage_norms": 80,
+    "structured_blas": 244,
+    "w90_matrix": 35,
+    "w90_utility": 9 + 2 + 3 * 9,
+}
 
 
 def compare_words(cases, expected, actual, nan_policy):
@@ -391,9 +418,11 @@ def compare_batches(args, source, compiler, env, report, *, name, sources, drive
             compare_profile(report, profile, compiled, cases, expected, actual, compare, language=language)
 
 
-def vector_batch(args, source, compiler, env, report, *, name, sources, driver,
-                 cases, nan_policy, width, flags=FORTRAN_FLAGS):
+def vector_batch(args, source, compiler, env, report, *, validator, sources, driver,
+                 cases, nan_policy="bitwise", flags=FORTRAN_FLAGS):
     """Compare all binary64 output words for every input record."""
+    name = probe_name(validator)
+    width = VECTOR_WIDTHS[driver_id(validator)]
     inputs = "".join(" ".join(f"{word:016x}" for word in bits) + "\n" for _, _, bits in cases)
     report.update(seed=args.seed, cases=len(cases), comparisons=[], nan_policy=nan_policy,
                   case_categories=dict(Counter(category for _, category, _ in cases)),

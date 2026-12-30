@@ -380,3 +380,63 @@ required-features = ["oracle-probe"]
 name = "d2mxc-probe"
 path = "tools/d2mxc_probe.rs"
 required-features = ["oracle-probe"]
+
+[[bin]]
+name = "rotations-probe"
+path = "tools/rotations_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "norms-probe"
+path = "tools/norms_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "aux-matrix-probe"
+path = "tools/aux_matrix_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "storage-norms-probe"
+path = "tools/storage_norms_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "iweights-probe"
+path = "tools/iweights_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "epw-probe"
+path = "tools/epw_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "w90-matrix-probe"
+path = "tools/w90_matrix_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "ph-geometry-probe"
+path = "tools/ph_geometry_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "pw-geometry-probe"
+path = "tools/pw_geometry_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "structured-blas-probe"
+path = "tools/structured_blas_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "complex-level1-probe"
+path = "tools/complex_level1_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "real-matrix-probe"
+path = "tools/real_matrix_probe.rs"
+required-features = ["oracle-probe"]

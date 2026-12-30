@@ -6,6 +6,8 @@
 //! Rust implementations of the pinned numerical dependencies, without FFI.
 #![allow(non_snake_case)]
 
+mod access;
+
 pub mod complex_dot;
 pub mod complex_hermitian_band_mv;
 pub mod complex_hermitian_mm;
@@ -29,6 +31,7 @@ pub mod complex_update;
 pub mod complex_vector;
 pub mod matrix;
 pub(crate) mod matrix_in;
+pub mod rotations;
 pub mod symmetric_mm;
 pub mod symmetric_mv;
 pub mod symmetric_packed_rank;
@@ -64,6 +67,9 @@ pub use complex_triangular_mv::ZTRMV;
 pub use complex_triangular_packed_mv::ZTPMV;
 pub use complex_update::{ZAXPY, ZCOPY, ZDSCAL, ZSCAL};
 pub use complex_vector::{DCABS1, DZASUM, DZNRM2, IZAMAX};
+pub use rotations::{
+    CROTG, CSROT, DROT, DROTG, DROTM, DROTMG, RotmgError, SROT, SROTG, SROTM, SROTMG, ZDROT, ZROTG,
+};
 pub use symmetric_mm::DSYMM;
 pub use symmetric_mv::DSYMV;
 pub use symmetric_packed_rank::{DSPR, DSPR2};
@@ -76,10 +82,20 @@ pub use triangular_band_solve_mv::DTBSV;
 pub use triangular_packed_mv::DTPMV;
 pub use triangular_packed_solve_mv::DTPSV;
 pub use triangular_solve_mv::DTRSV;
-pub use vector::{DASUM, DAXPY, DCOPY, DDOT, DSCAL, DSWAP, IDAMAX, VectorError};
+pub use vector::{
+    DASUM, DAXPY, DCOPY, DDOT, DSCAL, DSDOT, DSWAP, IDAMAX, ISAMAX, SASUM, SAXPY, SCOPY, SDOT,
+    SDSDOT, SSCAL, SSWAP, VectorError,
+};
 
 use std::error::Error;
 use std::fmt;
+
+/// Unit increments use the loop variable and leave the original KX unassigned.
+fn nonunit_start(length: i32, increment: i32) -> Result<Option<i32>, matrix::MatrixError> {
+    (increment != 1)
+        .then(|| access::vector_start(length, increment))
+        .transpose()
+}
 
 /// A caller exceeded the reference routine's valid integer/array bounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,18 +121,21 @@ impl Error for Dnrm2Error {}
 /// and NaN propagation follows the original algorithm, including NaN for two
 /// infinite entries. Floating-point exception flags/traps are not reproduced.
 pub fn DNRM2(N: i32, X: &[f64], INCX: i32) -> Result<f64, Dnrm2Error> {
+    nrm2(N, X, INCX)
+}
+
+/// Single precision counterpart from BLAS/SRC/snrm2.f, translated 2026-12-30.
+/// Both precisions share the checked indexing and scaled recurrence.
+pub fn SNRM2(N: i32, X: &[f32], INCX: i32) -> Result<f32, Dnrm2Error> {
+    nrm2(N, X, INCX)
+}
+
+fn nrm2<R: crate::precision::Real>(N: i32, X: &[R], INCX: i32) -> Result<R, Dnrm2Error> {
     if N < 1 || INCX < 1 {
-        return Ok(0.0);
+        return Ok(R::ZERO);
     }
-    let end = if N == 1 {
-        1
-    } else {
-        (N - 1)
-            .checked_mul(INCX)
-            .and_then(|IX| IX.checked_add(1))
-            .ok_or(Dnrm2Error::IndexOverflow { n: N, incx: INCX })?
-    };
-    let required = usize::try_from(end).expect("positive reference index");
+    let required = crate::precision::positive_extent(N, INCX)
+        .ok_or(Dnrm2Error::IndexOverflow { n: N, incx: INCX })?;
     if X.len() < required {
         return Err(Dnrm2Error::Bounds {
             required,
@@ -126,19 +145,12 @@ pub fn DNRM2(N: i32, X: &[f64], INCX: i32) -> Result<f64, Dnrm2Error> {
     if N == 1 {
         return Ok(X[0].abs());
     }
-    let mut SCALE = 0.0;
-    let mut SSQ = 1.0;
+    let mut SCALE = R::ZERO;
+    let mut SSQ = R::ONE;
     for IX in (0..required).step_by(usize::try_from(INCX).expect("positive stride")) {
-        if X[IX] != 0.0 {
+        if X[IX] != R::ZERO {
             let ABSXI = X[IX].abs();
-            if SCALE < ABSXI {
-                let ratio = SCALE / ABSXI;
-                SSQ = 1.0 + SSQ * (ratio * ratio);
-                SCALE = ABSXI;
-            } else {
-                let ratio = ABSXI / SCALE;
-                SSQ += ratio * ratio;
-            }
+            crate::precision::lassq_step(ABSXI, &mut SCALE, &mut SSQ);
         }
     }
     Ok(SCALE * SSQ.sqrt())

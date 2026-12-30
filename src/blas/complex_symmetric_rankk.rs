@@ -4,23 +4,8 @@
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Complete unregistered source candidate for original ZSYRK.
-//!
-//! Preserve complex ALPHA/BETA, all upper/lower and TRANS=N/T source paths,
-//! full complex diagonals, source scalar/zero-column skips and grouping.
-//! A is readonly and disjoint from mutable C and copied ALPHA/BETA. In-place
-//! C updates retain completed stores on reached storage/INTEGER errors, with
-//! no eager whole-matrix check, input snapshot or normalization.
-//! This symmetric operation has no conjugation or real diagonal projection.
-//! N/T K0 and source product grouping remain distinct, including nonfinite
-//! and gradual-underflow behavior that requires ordinary native validation.
-//!
-//! Original10 arguments,7 locals(TEMP;I,INFO,J,L,NROWA;UPPER) and complex
-//! ONE/ZERO retain declaration spelling. Checked matrix/arithmetic/error/DO
-//! helpers are additional Rust safety names, not original BLAS procedures.
-//! No native typecheck/Clippy/test/FP/ABI/numerical compatibility is claimed;
-//! other aliases/platforms/compilers/kinds/character sets/parallel/GPU and
-//! full BLAS/LAPACK/QE remain pending. No extra theorem gate is imposed.
+//! ZSYRK uses a complex symmetric destination. Transposition does not
+//! conjugate the input and all selected diagonal components participate.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -29,97 +14,7 @@
     reason = "Retain original arguments, declarations, branches and expression grouping"
 )]
 
-use super::matrix::{LSAME, MatrixError};
-use crate::fortran::Complex64;
-use crate::lapack::{XERBLA, XerblaOutput};
-
-// Array offset arithmetic is native-sized, distinct from explicit source i32
-// loop bounds and postincrements. Reads/stores are checked only when reached.
-fn matrix_index(row: i32, column: i32, leading: i32) -> Result<usize, MatrixError> {
-    let row = usize::try_from(row.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let column = usize::try_from(column.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let leading = usize::try_from(leading).map_err(|_| MatrixError::IntegerOverflow)?;
-    column
-        .checked_mul(leading)
-        .and_then(|offset| offset.checked_add(row))
-        .ok_or(MatrixError::IntegerOverflow)
-}
-
-fn matrix_get(
-    values: &[Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    array: &'static str,
-) -> Result<Complex64, MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    values
-        .get(index)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn matrix_set(
-    values: &mut [Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    array: &'static str,
-    value: Complex64,
-) -> Result<(), MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    let actual = values.len();
-    let target = values
-        .get_mut(index)
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual,
-        })?;
-    *target = value;
-    Ok(())
-}
-
-fn complex_product(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re * right.re - left.im * right.im,
-        im: left.re * right.im + left.im * right.re,
-    }
-}
-
-fn complex_sum(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re + right.re,
-        im: left.im + right.im,
-    }
-}
-
-fn illegal(INFO: i32) -> MatrixError {
-    let event: XerblaOutput = XERBLA(b"ZSYRK ", INFO);
-    MatrixError::Xerbla { event }
-}
-
-// Additional ascending source DO adaptation. Evaluate first/bound once and
-// retain each named source i32 counter's empty and post-final values.
-macro_rules! source_do {
-    ($index:ident, $first:expr, $upper:expr, $body:block) => {{
-        let source_first = $first;
-        let source_upper = $upper;
-        $index = source_first;
-        while $index <= source_upper {
-            $body
-            $index = $index
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?;
-        }
-    }};
-}
+use super::access::*;
 
 /// Original C := ALPHA*A*A**T + BETA*C or ALPHA*A**T*A + BETA*C.
 /// Only UPLO's triangle is stored; every diagonal remains fully complex.
@@ -167,7 +62,7 @@ pub fn ZSYRK(
         INFO = 10;
     }
     if INFO != 0 {
-        return Err(illegal(INFO));
+        return Err(illegal(b"ZSYRK ", INFO));
     }
     if N == 0 || ((ALPHA == ZERO || K == 0) && BETA == ONE) {
         return Ok(());
@@ -318,23 +213,7 @@ pub fn ZSYRK(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
-    const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
-
-    fn value(re: f64, im: f64) -> Complex64 {
-        Complex64 { re, im }
-    }
-    fn raw(value: Complex64) -> [u64; 2] {
-        [value.re.to_bits(), value.im.to_bits()]
-    }
-    fn poison() -> Complex64 {
-        value(
-            f64::from_bits(0x7ff0_0000_0000_0042),
-            f64::from_bits(0xfff8_0000_0000_0081),
-        )
-    }
+    use super::{component_bits as raw, poison_padding as poison, test_value as value, *};
 
     #[test]
     fn original_info_priority_and_n_t_domain_precede_quicks() {

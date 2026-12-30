@@ -56,26 +56,31 @@ end subroutine errore
 """
 
 
-def reference_driver(source, report):
+def selected(source, report, path, label, *names):
     """Keep the pinned function bodies verbatim, omitting unrelated module procedures."""
-    report["comparison_tools_sha256"].update(harness.source_hashes(translation.HELPERS))
+    helpers = report["comparison_tools_sha256"]
+    helpers.update(harness.source_hashes(path for path in translation.HELPERS if path not in helpers))
+    raw = harness.pinned_blob(source, path)
+    report["source_sha256"][path] = harness.sha(raw)
+    definitions = translation.describe(raw, path, "Fortran")["routines"]
+    spans = report[label] = {}
+    bodies = []
+    for name in names:
+        row = translation.select(definitions, name, fortran=True)
+        spans[name] = [row["line"], row["end_line"]]
+        bodies.extend(translation.procedure_lines(raw, row))
+    return "".join(bodies)
 
-    def selected(path, label, *names):
-        raw = harness.pinned_blob(source, path)
-        report["source_sha256"][path] = harness.sha(raw)
-        definitions = translation.describe(raw, path, "Fortran")["routines"]
-        spans = report[label] = {}
-        bodies = []
-        for name in names:
-            row = translation.select(definitions, name, fortran=True)
-            spans[name] = [row["line"], row["end_line"]]
-            bodies.extend(translation.procedure_lines(raw, row))
-        return "".join(bodies)
 
+def utility_module(source, report, *names):
     return ("module utilities\n  implicit none\ncontains\n"
-            + selected(UTILITIES, "epw_lines", "dos_ef_seq", "fermi_dirac")
-            + "end module utilities\n"
-            + selected(ELPHON, "phonon_lines", "dos_ef") + DRIVER + ERROR_DRIVER)
+            + selected(source, report, UTILITIES, "epw_lines", *names)
+            + "end module utilities\n")
+
+
+def reference_driver(source, report):
+    return (utility_module(source, report, "dos_ef_seq", "fermi_dirac")
+            + selected(source, report, ELPHON, "phonon_lines", "dos_ef") + DRIVER + ERROR_DRIVER)
 
 
 def corpus(seed, random_cases):

@@ -117,9 +117,9 @@ def main():
         nan_policy_description="All 64 bits, including NaN sign and payload, must agree." if args.nan_policy == "bitwise" else "NaN pairs may differ in sign/payload; every other bit must agree.",
         limits="Local recips evidence only; no guarantee for other platforms, compiler flags, QE routines, exception flags, or trapping modes.",
     )
-    return harness.vector_batch(args, source, compiler, env, report, name=harness.probe_name(__file__),
+    return harness.vector_batch(args, source, compiler, env, report, validator=__file__,
                                 sources=SOURCE_FILES, driver=FORTRAN_DRIVER,
-                                cases=cases, width=harness.VECTOR_WIDTHS["recips"], nan_policy=args.nan_policy)
+                                cases=cases, nan_policy=args.nan_policy)
 
 
 if __name__ == "__main__":

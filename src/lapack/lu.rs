@@ -1,5 +1,5 @@
 // Direct port of LAPACK 3.7.0 at 12d825396fcef1e0a1b27be9f119f9e554621e55:
-// INSTALL/dlamch.f and SRC/{dlaswp,dgetrf2,dgetrf}.f.
+// INSTALL/{s,d}lamch.f and SRC/{dlaswp,dgetrf2,dgetrf}.f.
 // Copyright (c) 1992-2017 University of Tennessee and Tennessee Research
 // Foundation; 2000-2017 University of California Berkeley; 2006-2017
 // University of Colorado Denver. See licenses/lapack-LICENSE.
@@ -11,44 +11,59 @@
 use super::LapackError;
 use crate::dense::{Buffer, Mat, Storage, VecView};
 
-/// Machine parameters for the binary64 arithmetic used by this crate.
+use crate::precision::Real;
+
+/// Machine parameters for LAPACK INSTALL/{s,d}lamch.f.
 pub fn DLAMCH(CMACH: u8) -> f64 {
+    machine(CMACH)
+}
+pub fn SLAMCH(CMACH: u8) -> f32 {
+    machine(CMACH)
+}
+
+fn machine<R: Real>(CMACH: u8) -> R {
     use crate::blas::matrix::LSAME;
-    let EPS = f64::EPSILON * 0.5;
+    let EPS = R::EPSILON * R::from_f64(0.5);
     if LSAME(CMACH, b'E') {
         EPS
     } else if LSAME(CMACH, b'S') {
-        let mut SFMIN = f64::MIN_POSITIVE;
-        let SMALL = 1.0 / f64::MAX;
+        let mut SFMIN = R::MIN_POSITIVE;
+        let SMALL = R::ONE / R::MAX;
         if SMALL >= SFMIN {
-            SFMIN = SMALL * (1.0 + EPS);
+            SFMIN = SMALL * (R::ONE + EPS);
         }
         SFMIN
     } else if LSAME(CMACH, b'B') {
-        f64::RADIX as f64
+        R::RADIX
     } else if LSAME(CMACH, b'P') {
-        EPS * f64::RADIX as f64
+        EPS * R::RADIX
     } else if LSAME(CMACH, b'N') {
-        f64::MANTISSA_DIGITS as f64
+        R::DIGITS
     } else if LSAME(CMACH, b'R') {
-        1.0
+        R::ONE
     } else if LSAME(CMACH, b'M') {
-        f64::MIN_EXP as f64
+        R::MIN_EXP
     } else if LSAME(CMACH, b'U') {
-        f64::MIN_POSITIVE
+        R::MIN_POSITIVE
     } else if LSAME(CMACH, b'L') {
-        f64::MAX_EXP as f64
+        R::MAX_EXP
     } else if LSAME(CMACH, b'O') {
-        f64::MAX
+        R::MAX
     } else {
-        0.0
+        R::ZERO
     }
 }
 
-/// The source's separate stored-operand addition; no extended arithmetic.
+// Keep the source's separate stored-operand addition in the selected precision.
 #[inline(never)]
-pub fn DLAMC3(A: f64, B: f64) -> f64 {
+fn stored_sum<R: Real>(A: R, B: R) -> R {
     A + B
+}
+pub fn DLAMC3(A: f64, B: f64) -> f64 {
+    stored_sum(A, B)
+}
+pub fn SLAMC3(A: f32, B: f32) -> f32 {
+    stored_sum(A, B)
 }
 
 fn integer(value: i32) -> Result<usize, LapackError> {
@@ -89,6 +104,18 @@ pub fn DLASWP(
     IPIV: &[i32],
     INCX: i32,
 ) -> Result<(), LapackError> {
+    laswp(N, A, LDA, K1, K2, IPIV, INCX)
+}
+
+pub(super) fn laswp<T: Copy>(
+    N: i32,
+    A: &mut [T],
+    LDA: i32,
+    K1: i32,
+    K2: i32,
+    IPIV: &[i32],
+    INCX: i32,
+) -> Result<(), LapackError> {
     let mut storage = Storage::new(vec![Buffer::Write(A)]);
     dlaswp_in(
         &mut storage,
@@ -104,8 +131,8 @@ pub fn DLASWP(
 
 /// Row interchange, including the source's 32-column blocks and reverse stride.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn dlaswp_in(
-    storage: &mut Storage<'_>,
+pub(crate) fn dlaswp_in<T: Copy>(
+    storage: &mut Storage<'_, T>,
     N: i32,
     A: Mat,
     LDA: i32,
@@ -153,8 +180,8 @@ pub(crate) fn dlaswp_in(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn interchange(
-    storage: &mut Storage<'_>,
+fn interchange<T: Copy>(
+    storage: &mut Storage<'_, T>,
     A: Mat,
     LDA: i32,
     mut I: i32,

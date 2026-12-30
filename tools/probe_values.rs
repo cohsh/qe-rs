@@ -157,3 +157,43 @@ pub fn fatal(output: &mut impl Write, error: QeError) -> ProbeResult {
     )?;
     Ok(())
 }
+
+/// Staged real components use binary64 words in both precision modes.
+pub trait ProbeReal: Copy + Into<f64> {
+    fn from_input(value: f64) -> Self;
+}
+impl ProbeReal for f32 {
+    fn from_input(value: f64) -> Self {
+        value as f32
+    }
+}
+impl ProbeReal for f64 {
+    fn from_input(value: f64) -> Self {
+        value
+    }
+}
+
+pub fn complex_pairs<T: ProbeReal>(values: &[f64]) -> Vec<qe_rs::fortran::Complex<T>> {
+    let pairs = values.chunks_exact(2);
+    assert!(pairs.remainder().is_empty(), "unpaired complex input");
+    pairs
+        .map(|v| qe_rs::fortran::Complex {
+            re: T::from_input(v[0]),
+            im: T::from_input(v[1]),
+        })
+        .collect()
+}
+
+pub fn complex_words<T: ProbeReal>(
+    values: &[qe_rs::fortran::Complex<T>],
+) -> impl Iterator<Item = f64> + '_ {
+    values.iter().flat_map(|v| [v.re.into(), v.im.into()])
+}
+
+/// Decode the fixed integer fields transported in a binary64 record.
+pub fn integer_fields<const N: usize>(
+    v: &[f64],
+) -> Result<[i32; N], std::array::TryFromSliceError> {
+    let fields: [f64; N] = v.try_into()?;
+    Ok(fields.map(|x| x as i32))
+}

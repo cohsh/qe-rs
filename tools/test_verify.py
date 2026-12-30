@@ -57,6 +57,56 @@ class ComparisonEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify.report_counts("rgen", report)
 
+    def test_reject_missing_order_or_truncated_pade_output(self):
+        from validate_epw import ORDERS
+
+        counts = {str(n): 1 for n in ORDERS}
+        total = sum(4 * n + 2 for n in ORDERS)
+        report = dict(self.report, cases_by_order=counts, cases=len(ORDERS))
+        for row in self.rows:
+            row.update(cases=len(ORDERS), output_values=total)
+        self.assertEqual(verify.report_counts("epw", report)["inputs"], len(ORDERS))
+        counts["5"] = counts.pop("4")
+        with self.assertRaisesRegex(ValueError, "orders"):
+            verify.report_counts("epw", report)
+        counts["4"] = counts.pop("5")
+        self.rows[0]["output_values"] = total - 1
+        with self.assertRaisesRegex(ValueError, "EPW output"):
+            verify.report_counts("epw", report)
+
+    def test_complete_norm_families_and_workspace(self):
+        from validate_norms import ROUTINES, WIDTH
+
+        report = dict(self.report, routines=ROUTINES, lapack_commit=verify.pinned_commits()["external/lapack"])
+        for row in self.rows:
+            row.update(output_values=WIDTH * 3, failures=0)
+        self.assertEqual(verify.report_counts("norms", report)["inputs"], 3)
+        for names in (ROUTINES[:-1], ROUTINES + ["extra"], [ROUTINES[0]] + ROUTINES[0:-1]):
+            with self.assertRaisesRegex(ValueError, "routine coverage"):
+                verify.report_counts("norms", report | dict(routines=names))
+        self.rows[0]["output_values"] -= 1
+        with self.assertRaisesRegex(ValueError, "incomplete numerical"):
+            verify.report_counts("norms", report)
+
+    def test_complete_rotation_outputs_and_inactive_storage(self):
+        from validate_rotations import ROUTINES, WIDTH
+
+        size = len(ROUTINES)
+        for row in self.rows:
+            row.update(cases=size, output_values=WIDTH * size, retained_values=1)
+        report = dict(self.report, cases=size, cases_by_routine=dict.fromkeys(ROUTINES, 1),
+                      lapack_commit=verify.pinned_commits()["external/lapack"])
+        self.assertEqual(verify.report_counts("rotations", report)["inputs"], size)
+        for changed in (dict(retained_values=0), dict(output_values=WIDTH * size - 1)):
+            original = self.rows[0]
+            self.rows[0] = original | changed
+            with self.assertRaisesRegex(ValueError, "rotation"):
+                verify.report_counts("rotations", report)
+            self.rows[0] = original
+        report["cases_by_routine"]["extra"] = report["cases_by_routine"].pop(ROUTINES[0])
+        with self.assertRaisesRegex(ValueError, "rotation"):
+            verify.report_counts("rotations", report)
+
     def test_reader_domain_and_legacy_coverage(self):
         runs = [dict(row, reader=reader, case="first", passed=True, lines=2, real_values=1,
                      reference_domain="defined" if reader == "new" else "undefined-runtime")

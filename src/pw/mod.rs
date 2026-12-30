@@ -9,12 +9,14 @@ pub mod fft_ggen;
 pub mod fft_param;
 pub mod fft_support;
 pub mod fft_types;
+pub mod geometry;
 mod gk_sort;
 pub mod gvecs;
 pub mod gvect;
 mod gweights;
 mod init_run;
 mod input;
+mod iweights;
 mod kinetic;
 pub mod klist;
 pub mod recvec_subs;
@@ -28,6 +30,11 @@ pub use self::{
     gweights::{gweights, gweights_mix, gweights_only},
     init_run::{PreInitContext, pre_init},
     input::{FftDimensions, SetCutoffContext, set_cutoff},
+    iweights::{IntegerWeights, iweights, iweights_only},
     kinetic::{G2KinContext, PwKernelError, g2_kin},
     sumkg::{BandGrid, sumkg, sumkg1, sumkg2},
 };
+
+fn nint(value: f64) -> Result<i32, PwKernelError> {
+    crate::fortran::integer_conversion(value, true).ok_or(PwKernelError::IntegerOverflow)
+}

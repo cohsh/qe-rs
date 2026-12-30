@@ -20,7 +20,7 @@ from oracle import PROJECT as repo, bits_float, float_bits, is_nan_bits, run
 
 
 I = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
-RUST_FILES = ("src/blas.rs", "src/lattice/rgen.rs", "src/lattice.rs", "src/sort.rs",
+RUST_FILES = ("src/blas.rs", "src/precision.rs", "src/dense.rs", "src/lattice/rgen.rs", "src/lattice.rs", "src/sort.rs",
               "src/diagnostics.rs", "src/bin/rgen_probe.rs", "tools/validate_rgen.py",
               "Cargo.toml", "Cargo.lock")
 DRIVER = r"""program rgen_oracle

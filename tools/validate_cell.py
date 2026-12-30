@@ -397,6 +397,21 @@ def record_cases(report, cases):
     report["case_operations"] = dict(Counter(case["op"] for case in cases))
 
 
+def run_profiles(args, report, oracles, cases, temp, env, name):
+    report["fatal_cases"] = sum(case["fatal"] for case in cases)
+    expected = {}
+    for optimization, (executable, flags) in oracles.items():
+        values, fatal_exits = execute_cases(executable, cases, temp, env, oracle=True)
+        expected[optimization] = (values, fatal_exits, flags)
+    for profile in args.profiles:
+        executable = harness.build_rust(repo, profile, name, env)
+        actual, fatal_exits = execute_cases(executable, cases, repo, env, oracle=False)
+        for optimization, (wanted, oracle_fatal_exits, flags) in expected.items():
+            entry = comparison(cases, wanted, actual)
+            entry.update({"rust_profile": profile, "fortran_flags": flags, "oracle_fatal_exit_codes": oracle_fatal_exits, "rust_fatal_exit_codes": fatal_exits})
+            report["comparisons"].append(entry)
+
+
 def main():
     parser = harness.comparison_parser(__doc__, seed=0x43454C4C, random_cases=512, required_report=True)
     args, source, compiler, env = harness.prepare(parser, serial=True)
@@ -428,18 +443,7 @@ def main():
         preliminary, _ = execute_cases(oracles["-O0"][0], cases, temp, env, oracle=True)
         augment_generated(cases, preliminary)
         record_cases(report, cases)
-        report["fatal_cases"] = sum(case["fatal"] for case in cases)
-        expected = {}
-        for optimization, (executable, flags) in oracles.items():
-            values, fatal_exits = execute_cases(executable, cases, temp, env, oracle=True)
-            expected[optimization] = (values, fatal_exits, flags)
-        for profile in args.profiles:
-            executable = harness.build_rust(repo, profile, harness.probe_name(__file__), env)
-            actual, fatal_exits = execute_cases(executable, cases, repo, env, oracle=False)
-            for optimization, (wanted, oracle_fatal_exits, flags) in expected.items():
-                entry = comparison(cases, wanted, actual)
-                entry.update({"rust_profile": profile, "fortran_flags": flags, "oracle_fatal_exit_codes": oracle_fatal_exits, "rust_fatal_exit_codes": fatal_exits})
-                report["comparisons"].append(entry)
+        run_profiles(args, report, oracles, cases, temp, env, harness.probe_name(__file__))
     return harness.finish(args, report, values="float_values")
 
 

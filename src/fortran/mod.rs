@@ -86,9 +86,32 @@ pub(crate) fn allocate_with<T, E>(
     Ok(())
 }
 
-/// Complex binary64 storage. XML stores each value as a real/imaginary pair.
+/// Fortran complex storage with equal-precision real and imaginary parts.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Complex64 {
-    pub re: f64,
-    pub im: f64,
+pub struct Complex<T> {
+    pub re: T,
+    pub im: T,
+}
+
+pub type Complex64 = Complex<f64>;
+pub type Complex32 = Complex<f32>;
+
+impl<T: std::ops::Neg<Output = T>> Complex<T> {
+    #[must_use]
+    pub fn conj(self) -> Self {
+        Self {
+            re: self.re,
+            im: -self.im,
+        }
+    }
+}
+
+impl<T: Default> Complex<T> {
+    #[must_use]
+    pub fn from_real(re: T) -> Self {
+        Self {
+            re,
+            im: T::default(),
+        }
+    }
 }

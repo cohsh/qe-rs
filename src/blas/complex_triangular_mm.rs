@@ -4,21 +4,8 @@
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Unregistered complete source candidate for the original ZTRMM body.
-//!
-//! Preserve SIDE/UPLO/TRANSA/DIAG, original validation and quick-return order,
-//! all source zero/one skips, unit-diagonal nonreads and in-place B updates.
-//! The read-only A and mutable B arguments are disjoint, with copied ALPHA.
-//! Reached source INTEGER32 bounds/updates and storage errors retain prior
-//! completed writes. No eager whole-matrix check or input snapshot is used.
-//! Complex multiplication retains source operand order and four real products;
-//! DCONJG changes only the imaginary sign. No real/complex mixed product occurs.
-//! Native type checking, Clippy, tests, reference comparisons, GNU lowering,
-//! FP controls/flags/traps, ABI, other aliases/platforms/configs remain pending.
-//!
-//! Original11arguments,10locals(TEMP;I,INFO,J,K,NROWA;LSIDE,NOCONJ,NOUNIT,
-//! UPPER),ONE/ZERO retain declaration spelling. Matrix/arithmetic/error/loop
-//! helpers are additional Rust safety machinery, not new original procedures.
+//! ZTRMM overwrites the columns of B in the reference traversal order.
+//! A unit diagonal is implicit and never read from storage.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -27,108 +14,7 @@
     reason = "Retain original arguments, declarations, branches and expression grouping"
 )]
 
-use super::matrix::{LSAME, MatrixError};
-use crate::fortran::Complex64;
-use crate::lapack::{XERBLA, XerblaOutput};
-
-// Array offset arithmetic is native-sized, distinct from explicit source i32
-// loop bounds and postincrements. Reads/stores are checked only when reached.
-fn matrix_index(row: i32, column: i32, leading: i32) -> Result<usize, MatrixError> {
-    let row = usize::try_from(row.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let column = usize::try_from(column.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let leading = usize::try_from(leading).map_err(|_| MatrixError::IntegerOverflow)?;
-    column
-        .checked_mul(leading)
-        .and_then(|offset| offset.checked_add(row))
-        .ok_or(MatrixError::IntegerOverflow)
-}
-
-fn matrix_get(
-    values: &[Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    array: &'static str,
-) -> Result<Complex64, MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    values
-        .get(index)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn matrix_set(
-    values: &mut [Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    array: &'static str,
-    value: Complex64,
-) -> Result<(), MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    let actual = values.len();
-    let target = values
-        .get_mut(index)
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual,
-        })?;
-    *target = value;
-    Ok(())
-}
-
-fn complex_product(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re * right.re - left.im * right.im,
-        im: left.re * right.im + left.im * right.re,
-    }
-}
-
-fn complex_sum(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re + right.re,
-        im: left.im + right.im,
-    }
-}
-
-fn DCONJG(value: Complex64) -> Complex64 {
-    Complex64 {
-        re: value.re,
-        im: -value.im,
-    }
-}
-
-fn illegal(INFO: i32) -> MatrixError {
-    let event: XerblaOutput = XERBLA(b"ZTRMM ", INFO);
-    MatrixError::Xerbla { event }
-}
-
-// Additional Rust loop adaptation. Evaluate first/bound/increment once and
-// retain the named source i32 variable and post-final step, even on descending
-// loops. Empty loops evaluate their initial and bound expressions first.
-macro_rules! source_do {
-    ($index:ident, $first:expr, $upper:expr, $increment:expr, $body:block) => {{
-        let source_first = $first;
-        let source_upper = $upper;
-        let source_increment = $increment;
-        $index = source_first;
-        while (source_increment > 0 && $index <= source_upper)
-            || (source_increment < 0 && $index >= source_upper)
-        {
-            $body
-            $index = $index
-                .checked_add(source_increment)
-                .ok_or(MatrixError::IntegerOverflow)?;
-        }
-    }};
-}
+use super::access::*;
 
 /// Original B := ALPHA*op(A)*B or ALPHA*B*op(A), in the source loop order.
 /// Unit diagonals, unused triangles and source-skipped entries are not read.
@@ -188,7 +74,7 @@ pub fn ZTRMM(
         INFO = 11;
     }
     if INFO != 0 {
-        return Err(illegal(INFO));
+        return Err(illegal(b"ZTRMM ", INFO));
     }
     if M == 0 || N == 0 {
         return Ok(());
@@ -512,25 +398,7 @@ pub fn ZTRMM(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    const ONE: Complex64 = Complex64 { re: 1.0, im: 0.0 };
-    const ZERO: Complex64 = Complex64 { re: 0.0, im: 0.0 };
-
-    fn value(re: f64, im: f64) -> Complex64 {
-        Complex64 { re, im }
-    }
-
-    fn raw(value: Complex64) -> [u64; 2] {
-        [value.re.to_bits(), value.im.to_bits()]
-    }
-
-    fn poison() -> Complex64 {
-        value(
-            f64::from_bits(0x7ff0_0000_0000_0042),
-            f64::from_bits(0xfff8_0000_0000_0081),
-        )
-    }
+    use super::{component_bits as raw, poison_padding as poison, test_value as value, *};
 
     #[test]
     fn original_argument_priority_precedes_empty_and_alpha_zero_paths() {

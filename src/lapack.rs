@@ -13,9 +13,12 @@
 use crate::fortran::FChar;
 use std::fmt;
 
+pub mod aux_matrix;
 pub mod complex_division;
 pub mod inverse;
 pub mod lu;
+pub mod norms;
+pub mod storage_norms;
 
 pub use complex_division::{DLADIV, DLADIV1, DLADIV2, ZLADIV};
 
@@ -43,6 +46,7 @@ pub enum LapackError {
     },
     IntegerOverflow,
     UndefinedIntegerConversion,
+    InvalidArgument(&'static str),
     Blas(crate::blas::vector::VectorError),
 }
 impl fmt::Display for LapackError {
@@ -116,7 +120,13 @@ fn dimensions(n: i32, nrhs: i32, ldb: i32, routine: &[u8]) -> Result<(), LapackE
     }
     Ok(())
 }
-fn matrix_storage(n: i32, nrhs: i32, ldb: i32, actual: usize) -> Result<(), LapackError> {
+pub(crate) fn matrix_storage_for(
+    array: &'static str,
+    n: i32,
+    nrhs: i32,
+    ldb: i32,
+    actual: usize,
+) -> Result<(), LapackError> {
     if n <= 0 || nrhs <= 0 {
         return Ok(());
     }
@@ -126,7 +136,7 @@ fn matrix_storage(n: i32, nrhs: i32, ldb: i32, actual: usize) -> Result<(), Lapa
         .checked_mul(ldb as usize)
         .and_then(|x| x.checked_add(n as usize))
         .ok_or(LapackError::IntegerOverflow)?;
-    storage("b", actual, last)
+    storage(array, actual, last)
 }
 
 /// Solve an SPD tridiagonal system; positive INFO preserves the incomplete
@@ -199,7 +209,7 @@ pub fn DPTTRS(
     }
     storage("d", D.len(), N as usize)?;
     storage("e", E.len(), (N - 1) as usize)?;
-    matrix_storage(N, NRHS, LDB, B.len())?;
+    matrix_storage_for("b", N, NRHS, LDB, B.len())?;
     let NB = if NRHS == 1 {
         1
     } else {
@@ -252,7 +262,7 @@ pub fn DPTTS2(
         });
     }
     storage("e", E.len(), (N - 1) as usize)?;
-    matrix_storage(N, NRHS, LDB, B.len())?;
+    matrix_storage_for("b", N, NRHS, LDB, B.len())?;
     let N = N as usize;
     for J in 0..NRHS as usize {
         let column = J * LDB as usize;
@@ -550,9 +560,9 @@ mod tests {
         if usize::BITS > 32 {
             // A capacity-only check, not an allocation or a claim to have
             // executed an 80 GB solve on this validation host.
-            assert!(super::matrix_storage(2, 100_000, 100_000, usize::MAX).is_ok());
+            assert!(super::matrix_storage_for("b", 2, 100_000, 100_000, usize::MAX).is_ok());
             assert!(matches!(
-                super::matrix_storage(2, 100_000, 100_000, 10),
+                super::matrix_storage_for("b", 2, 100_000, 100_000, 10),
                 Err(super::LapackError::InsufficientStorage { .. })
             ));
         }

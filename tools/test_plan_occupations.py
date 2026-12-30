@@ -20,6 +20,8 @@ class OccupationPlan(unittest.TestCase):
             routines = (name, "w2gauss") if name == "w0gauss" else (name,)
             entry(f"Modules/{name}.f90", ["src/smearing.rs"], *routines)
         entry("PW/src/sumkg.f90", ["src/pw/sumkg.rs"], "sumkg", "sumkg1", "sumkg2")
+        for name in ("iweights", "weights"):
+            entry(f"PW/src/{name}.f90", ["src/pw/iweights.rs"], name, name + "_only")
         entry("PW/src/efermig.f90", ["src/pw/efermig.rs"], "efermig")
         entry("PW/src/gweights.f90", ["src/pw/gweights.rs"], "gweights_only", "gweights", "gweights_mix")
         entry("epw.f90", ["src/epw/utilities.rs"], "dos_ef_seq", "fermi_dirac")
@@ -28,7 +30,7 @@ class OccupationPlan(unittest.TestCase):
         for replacement in (
             patch.object(occupations.port_status, "read_map", return_value=({}, self.mapped, 0, set())),
             patch.object(occupations.oracle, "source_hashes", side_effect=lambda paths: dict.fromkeys(paths, "hash")),
-            patch.object(occupations.oracle, "PROBES", {"fermi": (), "smearing": ()}),
+            patch.object(occupations.oracle, "PROBES", {"fermi": (), "smearing": (), "iweights": ()}),
         ):
             replacement.start()
             self.addCleanup(replacement.stop)
@@ -38,10 +40,17 @@ class OccupationPlan(unittest.TestCase):
         self.assertEqual(result, occupations.plan())
         self.assertTrue(result["planning_only"])
         self.assertEqual(result["waves"], [["smearing"], ["epw", "sumkg"],
-                                           ["efermig", "ph_dos_ef"], ["gweights"]])
-        self.assertEqual(result["suggested_cases"], ["fermi", "smearing"])
+                                           ["efermig", "iweights", "ph_dos_ef"], ["gweights"]])
+        self.assertEqual(result["suggested_cases"], ["fermi", "iweights", "smearing"])
         self.assertEqual(len(result["groups"]["smearing"]["sources"]), 3)
         self.assertTrue(all("keys" not in group for group in result["groups"].values()))
+
+    def test_integer_weight_owner_and_spin_dependency(self):
+        for path in ("PW/src/iweights.f90", "PW/src/weights.f90", "src/pw/iweights.rs"):
+            result = occupations.plan([path])
+            self.assertEqual(result["waves"], [["iweights"]])
+            self.assertEqual(result["suggested_cases"], ["iweights"])
+        self.assertIn("iweights", occupations.plan(["src/pw/sumkg.rs"])["groups"])
 
     def test_leaf_and_mixed_changes(self):
         result = occupations.plan(["src/epw/utilities.rs"])

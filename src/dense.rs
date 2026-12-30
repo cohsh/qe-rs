@@ -30,9 +30,9 @@ impl fmt::Display for DenseError {
 }
 impl std::error::Error for DenseError {}
 
-pub(crate) enum Buffer<'a> {
-    Read(&'a [f64]),
-    Write(&'a mut [f64]),
+pub(crate) enum Buffer<'a, T = f64> {
+    Read(&'a [T]),
+    Write(&'a mut [T]),
 }
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Mat {
@@ -90,14 +90,14 @@ impl VecView {
         Mat::new(self.buffer, self.base, self.label)
     }
 }
-pub(crate) struct Storage<'a> {
-    buffers: Vec<Buffer<'a>>,
+pub(crate) struct Storage<'a, T = f64> {
+    buffers: Vec<Buffer<'a, T>>,
 }
-impl<'a> Storage<'a> {
-    pub fn new(buffers: Vec<Buffer<'a>>) -> Self {
+impl<'a, T: Copy> Storage<'a, T> {
+    pub fn new(buffers: Vec<Buffer<'a, T>>) -> Self {
         Self { buffers }
     }
-    fn read_buffer(&self, buffer: usize) -> Result<&[f64], DenseError> {
+    fn read_buffer(&self, buffer: usize) -> Result<&[T], DenseError> {
         match self
             .buffers
             .get(buffer)
@@ -107,7 +107,7 @@ impl<'a> Storage<'a> {
             Buffer::Write(values) => Ok(values),
         }
     }
-    fn write_buffer(&mut self, view: VecView) -> Result<&mut [f64], DenseError> {
+    fn write_buffer(&mut self, view: VecView) -> Result<&mut [T], DenseError> {
         match self
             .buffers
             .get_mut(view.buffer)
@@ -118,7 +118,7 @@ impl<'a> Storage<'a> {
             Buffer::Write(values) => Ok(values),
         }
     }
-    pub fn slice(&self, view: VecView) -> Result<&[f64], DenseError> {
+    pub fn slice(&self, view: VecView) -> Result<&[T], DenseError> {
         let values = self.read_buffer(view.buffer)?;
         values
             .get(view.base..)
@@ -128,7 +128,7 @@ impl<'a> Storage<'a> {
                 actual: values.len(),
             })
     }
-    pub fn slice_mut(&mut self, view: VecView) -> Result<&mut [f64], DenseError> {
+    pub fn slice_mut(&mut self, view: VecView) -> Result<&mut [T], DenseError> {
         let values = self.write_buffer(view)?;
         let actual = values.len();
         values
@@ -139,7 +139,7 @@ impl<'a> Storage<'a> {
                 actual,
             })
     }
-    pub fn vget(&self, view: VecView, index: usize) -> Result<f64, DenseError> {
+    pub fn vget(&self, view: VecView, index: usize) -> Result<T, DenseError> {
         let index = view
             .base
             .checked_add(index)
@@ -154,7 +154,7 @@ impl<'a> Storage<'a> {
                 actual: values.len(),
             })
     }
-    pub fn vset(&mut self, view: VecView, index: usize, value: f64) -> Result<(), DenseError> {
+    pub fn vset(&mut self, view: VecView, index: usize, value: T) -> Result<(), DenseError> {
         let index = view
             .base
             .checked_add(index)
@@ -171,7 +171,7 @@ impl<'a> Storage<'a> {
         *slot = value;
         Ok(())
     }
-    pub fn get(&self, mat: Mat, i: usize, j: usize, ld: usize) -> Result<f64, DenseError> {
+    pub fn get(&self, mat: Mat, i: usize, j: usize, ld: usize) -> Result<T, DenseError> {
         self.vget(mat.sub(i, j, ld)?.vector(), 0)
     }
     pub fn set(
@@ -180,13 +180,13 @@ impl<'a> Storage<'a> {
         i: usize,
         j: usize,
         ld: usize,
-        value: f64,
+        value: T,
     ) -> Result<(), DenseError> {
         self.vset(mat.sub(i, j, ld)?.vector(), 0, value)
     }
 }
 
-fn vector_layout(n: i32, inc: i32) -> Result<(i64, i64), DenseError> {
+pub(crate) fn vector_layout(n: i32, inc: i32) -> Result<(i64, i64), DenseError> {
     let step = i64::from(inc);
     let span = i64::from(n - 1) * step;
     let start = if inc < 0 { -span } else { 0 };

@@ -14,6 +14,9 @@ GROUPS = {
     "smearing": ("src/smearing.rs", ("wgauss", "w0gauss", "w1gauss", "w2gauss"),
                  (), ("smearing", "fermi")),
     "sumkg": ("src/pw/sumkg.rs", ("sumkg", "sumkg1", "sumkg2"), ("smearing",), ("fermi",)),
+    # This Rust owner uses BandGrid and selected_spin from sumkg.rs.
+    "iweights": ("src/pw/iweights.rs", ("iweights", "iweights_only", "weights", "weights_only"),
+                 ("sumkg",), ("iweights",)),
     "efermig": ("src/pw/efermig.rs", ("efermig",), ("sumkg",), ("fermi",)),
     "gweights": ("src/pw/gweights.rs", ("gweights", "gweights_mix", "gweights_only"),
                  ("efermig", "sumkg", "smearing"), ("smearing", "fermi")),

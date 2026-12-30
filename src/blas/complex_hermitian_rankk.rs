@@ -4,24 +4,8 @@
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Unregistered complete source candidate for original ZHERK.
-//!
-//! Read-only A and copied real ALPHA/BETA are disjoint from mutable C. Preserve
-//! both UPLO and N/C paths, source zero-column skips, real diagonal assignments,
-//! empty DO values and reached storage/INTEGER errors without rolling back
-//! prior stores. No eager full-array check or Hermitian normalization is used.
-//! In particular global quicks leave diagonal imaginary words untouched, and
-//! K0 in the N and C branches retains different ALPHA-times-zero evaluation.
-//!
-//! Mixed real/complex expressions promote the real operand to complex(real,+0)
-//! before full arithmetic; real-by-real diagonal expressions stay real. The
-//! complex RHS assigned to RTEMP is evaluated before its real projection.
-//! Additional Rust helpers implement checked storage, arithmetic and source DO.
-//! DBLE/DCMPLX/DCONJG retain intrinsic spelling, not extra BLAS procedures.
-//! This candidate has no native/type/numerical/ABI qualification. GNU lowering,
-//! nonfinite recovery, FP flags/traps, alias extensions and parallel/device
-//! configurations remain unvalidated. Ordinary fixed-profile differential
-//! comparisons may test these limits; no extra theorem gate is introduced.
+//! ZHERK with real coefficients and a complex Hermitian destination.
+//! The selected diagonal is stored with positive zero imaginary parts.
 #![allow(non_snake_case)]
 #![allow(
     clippy::too_many_arguments,
@@ -29,121 +13,9 @@
     reason = "Retain original argument/local names, source branches and statement order"
 )]
 
-use super::matrix::{LSAME, MatrixError};
-use crate::fortran::Complex64;
-use crate::lapack::{XERBLA, XerblaOutput};
+use super::access::*;
 
-// Additional Rust addressing uses native-sized array offsets, separate from
-// explicit default-INTEGER source loop/bound arithmetic.
-fn matrix_index(row: i32, column: i32, leading: i32) -> Result<usize, MatrixError> {
-    let row = usize::try_from(row.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let column = usize::try_from(column.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let leading = usize::try_from(leading).map_err(|_| MatrixError::IntegerOverflow)?;
-    column
-        .checked_mul(leading)
-        .and_then(|offset| offset.checked_add(row))
-        .ok_or(MatrixError::IntegerOverflow)
-}
-
-fn matrix_get(
-    values: &[Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    array: &'static str,
-) -> Result<Complex64, MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    values
-        .get(index)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn matrix_set(
-    values: &mut [Complex64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    array: &'static str,
-    value: Complex64,
-) -> Result<(), MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    let actual = values.len();
-    let target = values
-        .get_mut(index)
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual,
-        })?;
-    *target = value;
-    Ok(())
-}
-
-fn complex_from_real(value: f64) -> Complex64 {
-    Complex64 { re: value, im: 0.0 }
-}
-
-fn complex_product(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re * right.re - left.im * right.im,
-        im: left.re * right.im + left.im * right.re,
-    }
-}
-
-fn real_complex_product(left: f64, right: Complex64) -> Complex64 {
-    complex_product(complex_from_real(left), right)
-}
-
-fn complex_sum(left: Complex64, right: Complex64) -> Complex64 {
-    Complex64 {
-        re: left.re + right.re,
-        im: left.im + right.im,
-    }
-}
-
-fn DBLE(value: Complex64) -> f64 {
-    value.re
-}
-
-fn DCMPLX(value: f64) -> Complex64 {
-    complex_from_real(value)
-}
-
-fn DCONJG(value: Complex64) -> Complex64 {
-    Complex64 {
-        re: value.re,
-        im: -value.im,
-    }
-}
-
-fn illegal(INFO: i32) -> MatrixError {
-    let event: XerblaOutput = XERBLA(b"ZHERK ", INFO);
-    MatrixError::Xerbla { event }
-}
-
-// Preserve evaluated first/upper values, empty-loop control assignments and
-// checked final default-INTEGER increments. In N/upper the original I after
-// its inner DO is used by the following diagonal A(I,L) expression.
-macro_rules! source_do {
-    ($index:ident, $first:expr, $upper:expr, $body:block) => {{
-        let source_first = $first;
-        let source_upper = $upper;
-        $index = source_first;
-        while $index <= source_upper {
-            $body
-            $index = $index
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?;
-        }
-    }};
-}
+use crate::precision::complex_from_real as DCMPLX;
 
 /// Complete original `C := ALPHA*A*A**H + BETA*C` or `ALPHA*A**H*A + BETA*C`.
 /// Only the selected triangle is stored. Additional safe errors retain every
@@ -193,7 +65,7 @@ pub fn ZHERK(
         INFO = 10;
     }
     if INFO != 0 {
-        return Err(illegal(INFO));
+        return Err(illegal(b"ZHERK ", INFO));
     }
 
     if N == 0 || ((ALPHA == ZERO || K == 0) && BETA == ONE) {
@@ -435,18 +307,7 @@ pub fn ZHERK(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    fn bits(value: Complex64) -> (u64, u64) {
-        (value.re.to_bits(), value.im.to_bits())
-    }
-
-    fn poison() -> Complex64 {
-        Complex64 {
-            re: f64::from_bits(0x7ff0_0000_0000_0042),
-            im: f64::from_bits(0xfff8_0000_0000_0071),
-        }
-    }
+    use super::{bit_pair as bits, poison_diag as poison, *};
 
     fn info(result: Result<(), MatrixError>) -> i32 {
         match result {

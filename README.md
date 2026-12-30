@@ -8,23 +8,23 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**153 / 9,988 source files (1.53%)** have Rust mappings covering 494 routines.
+**261 / 9,988 source files (2.61%)** have Rust mappings covering 625 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `▋···················` | 10 / 325 | 3.08% | 2 | 1 | 7 |
-| `PHonon` | `▏···················` | 2 / 260 | 0.77% | 2 | 0 | 0 |
+| `PW` | `█···················` | 16 / 325 | 4.92% | 2 | 1 | 13 |
+| `PHonon` | `▌···················` | 7 / 260 | 2.69% | 2 | 0 | 5 |
 | `PP` | `····················` | 0 / 150 | 0.00% | 0 | 0 | 0 |
-| `EPW` | `▏···················` | 1 / 142 | 0.70% | 1 | 0 | 0 |
-| `external/wannier90` | `▏···················` | 1 / 129 | 0.78% | 1 | 0 | 0 |
+| `EPW` | `▏···················` | 1 / 142 | 0.70% | 0 | 1 | 0 |
+| `external/wannier90` | `▏···················` | 1 / 129 | 0.78% | 0 | 1 | 0 |
 | `CPV` | `····················` | 0 / 122 | 0.00% | 0 | 0 | 0 |
 | `NEB` | `····················` | 0 / 38 | 0.00% | 0 | 0 | 0 |
-| `Modules` | `█▏··················` | 12 / 205 | 5.85% | 8 | 1 | 3 |
+| `Modules` | `█▎··················` | 13 / 205 | 6.34% | 8 | 1 | 4 |
 | `FFTXlib` | `█▊··················` | 4 / 47 | 8.51% | 0 | 0 | 4 |
 | `UtilXlib` | `▉···················` | 4 / 86 | 4.65% | 0 | 4 | 0 |
 | `upflib` | `███████▎············` | 22 / 61 | 36.07% | 9 | 11 | 2 |
 | `XClib` | `███████████▋········` | 18 / 31 | 58.06% | 8 | 6 | 4 |
-| `external/lapack` | `▎···················` | 79 / 6,249 | 1.26% | 35 | 0 | 44 |
+| `external/lapack` | `▌···················` | 175 / 6,249 | 2.80% | 35 | 0 | 140 |
 | `Other sources` | `····················` | 0 / 2,143 | 0.00% | 0 | 0 | 0 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
@@ -40,7 +40,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 66 have numerical comparisons for the mapped scope, 23 have partial checks and 64 have implementation records only.
+Of the mapped files, 64 have numerical comparisons for the mapped scope, 25 have partial checks and 172 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -50,13 +50,17 @@ Each bar spans zero to 100%. A narrow sliver indicates a nonzero share below the
 
 ## PW band weights
 
-Given band energies, k-point weights and an electron count, the serial [PW solver](src/pw/efermig.rs) finds the Fermi energy. The [weight routines](src/pw/gweights.rs) use either the solution or a mixture with a previous energy. The [occupation plan](PORTING.md#follow-a-change-through-the-serial-occupations) follows the shared dependencies into PW, PHonon and EPW. The self-consistent PW calculation and distributed k-point reductions remain open.
+Given band energies, k-point weights and an electron count, the serial [PW solver](src/pw/efermig.rs) finds the Fermi energy. The [weight routines](src/pw/gweights.rs) use either the solution or a mixture with a previous energy. The [occupation plan](PORTING.md#follow-a-change-through-the-serial-occupations) follows the shared dependencies into PW, PHonon and EPW. The [integer path](src/pw/iweights.rs) fills the selected spin columns and finds the highest occupied energy. The [mesh generator](src/pw/geometry.rs) reduces k points by supplied symmetries and time reversal and normalizes the weights. The self-consistent PW calculation and distributed k-point reductions remain open.
+
+## Numerical libraries
+
+[BLAS](src/blas.rs) covers single, double and mixed precision vectors, plane rotations and selected real and complex matrix operations. [LAPACK](src/lapack.rs) includes matrix setup, scaling, precision conversion, row swaps and norms for dense, band and packed storage. The [comparison guide](VERIFY.md#serial-geometry-bands-and-matrix-kernels) specifies which outputs each probe checks.
 
 ## EPW and Wannier90
 
 The port includes [EPW](https://gitlab.com/QEF/q-e/-/tree/qe-7.6/EPW) and the [pinned Wannier90 source](https://github.com/wannier-developers/wannier90/tree/1d6b187374a2d50b509e5e79e2cab01a79ff7ce1) in its scope. The [EPW build](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/CMakeLists.txt) links the Wannier90 library. Track that interface separately from the standalone Wannier90 executables and the `pw2wannier90.x` converter in QE's PP directory.
 
-[EPW utilities](src/epw/utilities.rs) implement the Fermi occupation and the serial density of states at a supplied Fermi energy. [PHonon](src/ph.rs) shares the serial density-of-states sum. The occupation is used in [EPW self-energies](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/src/selfen.f90). [Wannier90 coordinate routines](src/w90_utility.rs) compute the determinant, reciprocal lattice, cell volume and both metric tensors. They also convert Cartesian and fractional vectors and translate centres into the home unit cell. The self-energy calculation, Wannier localisation and program interfaces remain open.
+[EPW utilities](src/epw/utilities.rs) implement the Fermi occupation and the serial density of states at a supplied Fermi energy. EPW also provides linear gap mixing and Padé continuation. [PHonon](src/ph.rs) shares the serial density-of-states sum. Its [geometry routines](src/ph/geometry.rs) rotate modes and transform dynamical matrices. The occupation is used in [EPW self-energies](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/src/selfen.f90). [Wannier90 coordinate routines](src/w90_utility.rs) compute the determinant, reciprocal lattice, cell volume and both metric tensors. They also convert Cartesian and fractional vectors and translate centres into the home unit cell. The [matrix utilities](src/w90_matrix.rs) compute adjugates, diagonals and traces. The self-energy calculation, Wannier localisation and program interfaces remain open.
 
 ## Build and test
 

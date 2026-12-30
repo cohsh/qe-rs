@@ -3,6 +3,8 @@
 //! - `PHonon/PH/elphon.f90`, Copyright (C) 2001-2018 Quantum ESPRESSO group.
 //!   Rust translation of `dos_ef`, 2026-12-30.
 
+pub mod geometry;
+
 use crate::epw::utilities::{DosError, dos_ef_seq};
 use crate::fortran::FArray;
 use crate::xc::corr_lda;

@@ -70,19 +70,24 @@ def corpus(seed, random_cases):
         yield case("scaled", i, direct, reciprocal, vec)
 
 
-def main():
-    parser = harness.comparison_parser(__doc__, seed=0x573930, random_cases=128)
+def check_utility(description, validator, seed, random_cases, generate, driver, files, acceptance, scope):
+    parser = harness.comparison_parser(description, seed=seed, random_cases=random_cases)
     args, source, compiler, env = harness.prepare(parser, serial=True)
-    cases = list(corpus(args.seed, args.random_cases))
-    files = ("src/w90_utility.rs", "src/cell/mod.rs", "src/constants.rs", "src/fortran/mod.rs",
-             "tools/w90_utility_probe.rs")
-    report = harness.metadata(compiler, env, __file__, files)
+    common = ("src/w90_utility.rs", "src/cell/mod.rs", "src/constants.rs", "src/fortran/mod.rs")
+    report = harness.metadata(compiler, env, validator, (*common, *files))
+    if validator != __file__:
+        report["comparison_tools_sha256"].update(harness.source_hashes(("tools/validate_w90_utility.py",)))
     report.update(wannier90_commit=harness.pinned_commits()["external/wannier90"],
-                  acceptance="Exact binary64 words for coordinates, determinant, volume, dual and metrics, including signed zeros",
-                  scope="Serial lattice geometry and coordinate conversion for finite representable shifts")
-    return harness.vector_batch(args, source, compiler, env, report, name=harness.probe_name(__file__),
-                                sources=SOURCES, driver=DRIVER, cases=cases, nan_policy="bitwise", width=WIDTH,
+                  acceptance=acceptance, scope=scope)
+    return harness.vector_batch(args, source, compiler, env, report, validator=validator, sources=SOURCES,
+                                driver=driver, cases=list(generate(args.seed, args.random_cases)),
                                 flags=("-ffree-line-length-none", *harness.FP_FLAGS, *harness.SECTION_FLAGS))
+
+
+def main():
+    return check_utility(__doc__, __file__, 0x573930, 128, corpus, DRIVER, ("tools/w90_utility_probe.rs",),
+                         "Exact binary64 words for coordinates, determinant, volume, dual and metrics, including signed zeros",
+                         "Serial lattice geometry and coordinate conversion for finite representable shifts")
 
 
 if __name__ == "__main__":

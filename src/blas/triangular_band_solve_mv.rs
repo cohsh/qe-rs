@@ -3,326 +3,14 @@
 // Copyright University of Tennessee, University of California Berkeley,
 // University of Colorado Denver and NAG Ltd. See licenses/lapack-LICENSE.
 
-//! Unregistered full DTBSV source candidate. Native/type/numerical checks pending.
-//!
-//! Preserve all sixteen DO sites, dynamic current-X zero tests, division and
-//! subtraction order, moving band windows and checked reached INTEGER
-//! steps. A is readonly and disjoint from mutable X. KX=None records that the
-//! original unit-stride path has no KX value; it supplies no numeric value.
-//! Bounds errors retain earlier X stores. No singularity check is invented.
-#![allow(non_snake_case)]
-#![allow(
-    clippy::too_many_arguments,
-    clippy::needless_late_init,
-    clippy::assign_op_pattern,
-    clippy::collapsible_else_if,
-    reason = "Preserve the original declarations, branches and reached statements"
-)]
+//! The shared triangular traversal preserves each reached integer
+//! expression and store, including zero skips and implicit unit diagonals.
+use super::access::*;
+use super::complex_triangular_mv::triangular_entry;
 
-use super::matrix::{LSAME, MatrixError};
-use crate::lapack::XERBLA;
-
-fn vector_index(index: i32) -> Result<usize, MatrixError> {
-    usize::try_from(index.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)
-}
-
-fn vector_get(values: &[f64], index: i32) -> Result<f64, MatrixError> {
-    let index = vector_index(index)?;
-    values
-        .get(index)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array: "X",
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn vector_set(values: &mut [f64], index: i32, value: f64) -> Result<(), MatrixError> {
-    let index = vector_index(index)?;
-    let actual = values.len();
-    let target = values
-        .get_mut(index)
-        .ok_or(MatrixError::InsufficientStorage {
-            array: "X",
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual,
-        })?;
-    *target = value;
-    Ok(())
-}
-
-fn matrix_get(values: &[f64], row: i32, column: i32, leading: i32) -> Result<f64, MatrixError> {
-    let row = vector_index(row)?;
-    let column = vector_index(column)?;
-    let leading = usize::try_from(leading).map_err(|_| MatrixError::IntegerOverflow)?;
-    let index = column
-        .checked_mul(leading)
-        .and_then(|value| value.checked_add(row))
-        .ok_or(MatrixError::IntegerOverflow)?;
-    values
-        .get(index)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array: "A",
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn source_assigned(value: Option<i32>) -> i32 {
-    value.expect("the original KX is assigned before every reached nonunit use")
-}
-
-fn illegal(INFO: i32) -> MatrixError {
-    MatrixError::Xerbla {
-        event: XERBLA(b"DTBSV ", INFO),
-    }
-}
-
-macro_rules! source_do {
-    ($index:ident, $first:expr, $last:expr, $step:expr, $body:block) => {{
-        let source_first = $first;
-        let source_last = $last;
-        let source_step = $step;
-        $index = source_first;
-        while if source_step > 0 { $index <= source_last } else { $index >= source_last } {
-            $body
-            $index = $index.checked_add(source_step).ok_or(MatrixError::IntegerOverflow)?;
-        }
-    }};
-}
-
-fn source_add(left: i32, right: i32) -> Result<i32, MatrixError> {
-    left.checked_add(right).ok_or(MatrixError::IntegerOverflow)
-}
-
-fn source_sub(left: i32, right: i32) -> Result<i32, MatrixError> {
-    left.checked_sub(right).ok_or(MatrixError::IntegerOverflow)
-}
-
-fn source_mul(left: i32, right: i32) -> Result<i32, MatrixError> {
-    left.checked_mul(right).ok_or(MatrixError::IntegerOverflow)
-}
-
-/// Solve op(A)*X=X with the original scalar triangular band algorithm.
-pub fn DTBSV(
-    UPLO: u8,
-    TRANS: u8,
-    DIAG: u8,
-    N: i32,
-    K: i32,
-    A: &[f64],
-    LDA: i32,
-    X: &mut [f64],
-    INCX: i32,
-) -> Result<(), MatrixError> {
-    const ZERO: f64 = 0.0;
-    let mut TEMP;
-    let mut I;
-    let mut INFO;
-    let mut IX;
-    let mut J;
-    let mut JX;
-    let KPLUS1;
-    let mut KX;
-    let mut L;
-    let NOUNIT;
-
-    INFO = 0;
-    if !LSAME(UPLO, b'U') && !LSAME(UPLO, b'L') {
-        INFO = 1;
-    } else if !LSAME(TRANS, b'N') && !LSAME(TRANS, b'T') && !LSAME(TRANS, b'C') {
-        INFO = 2;
-    } else if !LSAME(DIAG, b'U') && !LSAME(DIAG, b'N') {
-        INFO = 3;
-    } else if N < 0 {
-        INFO = 4;
-    } else if K < 0 {
-        INFO = 5;
-    } else if LDA < source_add(K, 1)? {
-        INFO = 7;
-    } else if INCX == 0 {
-        INFO = 9;
-    }
-    if INFO != 0 {
-        return Err(illegal(INFO));
-    }
-    if N == 0 {
-        return Ok(());
-    }
-    NOUNIT = LSAME(DIAG, b'N');
-    if INCX <= 0 {
-        KX = Some(source_sub(1, source_mul(source_sub(N, 1)?, INCX)?)?);
-    } else if INCX != 1 {
-        KX = Some(1);
-    } else {
-        KX = None;
-    }
-
-    if LSAME(TRANS, b'N') {
-        if LSAME(UPLO, b'U') {
-            KPLUS1 = source_add(K, 1)?;
-            if INCX == 1 {
-                source_do!(J, N, 1, -1, {
-                    if vector_get(X, J)? != ZERO {
-                        L = source_sub(KPLUS1, J)?;
-                        if NOUNIT {
-                            let rust_value = vector_get(X, J)? / matrix_get(A, KPLUS1, J, LDA)?;
-                            vector_set(X, J, rust_value)?;
-                        }
-                        TEMP = vector_get(X, J)?;
-                        source_do!(I, source_sub(J, 1)?, 1.max(source_sub(J, K)?), -1, {
-                            let rust_value = vector_get(X, I)?
-                                - TEMP * matrix_get(A, source_add(L, I)?, J, LDA)?;
-                            vector_set(X, I, rust_value)?;
-                        });
-                    }
-                });
-            } else {
-                KX = Some(source_add(
-                    source_assigned(KX),
-                    source_mul(source_sub(N, 1)?, INCX)?,
-                )?);
-                JX = source_assigned(KX);
-                source_do!(J, N, 1, -1, {
-                    KX = Some(source_sub(source_assigned(KX), INCX)?);
-                    if vector_get(X, JX)? != ZERO {
-                        IX = source_assigned(KX);
-                        L = source_sub(KPLUS1, J)?;
-                        if NOUNIT {
-                            let rust_value = vector_get(X, JX)? / matrix_get(A, KPLUS1, J, LDA)?;
-                            vector_set(X, JX, rust_value)?;
-                        }
-                        TEMP = vector_get(X, JX)?;
-                        source_do!(I, source_sub(J, 1)?, 1.max(source_sub(J, K)?), -1, {
-                            let rust_value = vector_get(X, IX)?
-                                - TEMP * matrix_get(A, source_add(L, I)?, J, LDA)?;
-                            vector_set(X, IX, rust_value)?;
-                            IX = source_sub(IX, INCX)?;
-                        });
-                    }
-                    JX = source_sub(JX, INCX)?;
-                });
-            }
-        } else {
-            if INCX == 1 {
-                source_do!(J, 1, N, 1, {
-                    if vector_get(X, J)? != ZERO {
-                        L = source_sub(1, J)?;
-                        if NOUNIT {
-                            let rust_value = vector_get(X, J)? / matrix_get(A, 1, J, LDA)?;
-                            vector_set(X, J, rust_value)?;
-                        }
-                        TEMP = vector_get(X, J)?;
-                        source_do!(I, source_add(J, 1)?, N.min(source_add(J, K)?), 1, {
-                            let rust_value = vector_get(X, I)?
-                                - TEMP * matrix_get(A, source_add(L, I)?, J, LDA)?;
-                            vector_set(X, I, rust_value)?;
-                        });
-                    }
-                });
-            } else {
-                JX = source_assigned(KX);
-                source_do!(J, 1, N, 1, {
-                    KX = Some(source_add(source_assigned(KX), INCX)?);
-                    if vector_get(X, JX)? != ZERO {
-                        IX = source_assigned(KX);
-                        L = source_sub(1, J)?;
-                        if NOUNIT {
-                            let rust_value = vector_get(X, JX)? / matrix_get(A, 1, J, LDA)?;
-                            vector_set(X, JX, rust_value)?;
-                        }
-                        TEMP = vector_get(X, JX)?;
-                        source_do!(I, source_add(J, 1)?, N.min(source_add(J, K)?), 1, {
-                            let rust_value = vector_get(X, IX)?
-                                - TEMP * matrix_get(A, source_add(L, I)?, J, LDA)?;
-                            vector_set(X, IX, rust_value)?;
-                            IX = source_add(IX, INCX)?;
-                        });
-                    }
-                    JX = source_add(JX, INCX)?;
-                });
-            }
-        }
-    } else {
-        if LSAME(UPLO, b'U') {
-            KPLUS1 = source_add(K, 1)?;
-            if INCX == 1 {
-                source_do!(J, 1, N, 1, {
-                    TEMP = vector_get(X, J)?;
-                    L = source_sub(KPLUS1, J)?;
-                    source_do!(I, 1.max(source_sub(J, K)?), source_sub(J, 1)?, 1, {
-                        TEMP = TEMP - matrix_get(A, source_add(L, I)?, J, LDA)? * vector_get(X, I)?;
-                    });
-                    if NOUNIT {
-                        TEMP = TEMP / matrix_get(A, KPLUS1, J, LDA)?;
-                    }
-                    vector_set(X, J, TEMP)?;
-                });
-            } else {
-                JX = source_assigned(KX);
-                source_do!(J, 1, N, 1, {
-                    TEMP = vector_get(X, JX)?;
-                    IX = source_assigned(KX);
-                    L = source_sub(KPLUS1, J)?;
-                    source_do!(I, 1.max(source_sub(J, K)?), source_sub(J, 1)?, 1, {
-                        TEMP =
-                            TEMP - matrix_get(A, source_add(L, I)?, J, LDA)? * vector_get(X, IX)?;
-                        IX = source_add(IX, INCX)?;
-                    });
-                    if NOUNIT {
-                        TEMP = TEMP / matrix_get(A, KPLUS1, J, LDA)?;
-                    }
-                    vector_set(X, JX, TEMP)?;
-                    JX = source_add(JX, INCX)?;
-                    if J > K {
-                        KX = Some(source_add(source_assigned(KX), INCX)?);
-                    }
-                });
-            }
-        } else {
-            if INCX == 1 {
-                source_do!(J, N, 1, -1, {
-                    TEMP = vector_get(X, J)?;
-                    L = source_sub(1, J)?;
-                    source_do!(I, N.min(source_add(J, K)?), source_add(J, 1)?, -1, {
-                        TEMP = TEMP - matrix_get(A, source_add(L, I)?, J, LDA)? * vector_get(X, I)?;
-                    });
-                    if NOUNIT {
-                        TEMP = TEMP / matrix_get(A, 1, J, LDA)?;
-                    }
-                    vector_set(X, J, TEMP)?;
-                });
-            } else {
-                KX = Some(source_add(
-                    source_assigned(KX),
-                    source_mul(source_sub(N, 1)?, INCX)?,
-                )?);
-                JX = source_assigned(KX);
-                source_do!(J, N, 1, -1, {
-                    TEMP = vector_get(X, JX)?;
-                    IX = source_assigned(KX);
-                    L = source_sub(1, J)?;
-                    source_do!(I, N.min(source_add(J, K)?), source_add(J, 1)?, -1, {
-                        TEMP =
-                            TEMP - matrix_get(A, source_add(L, I)?, J, LDA)? * vector_get(X, IX)?;
-                        IX = source_sub(IX, INCX)?;
-                    });
-                    if NOUNIT {
-                        TEMP = TEMP / matrix_get(A, 1, J, LDA)?;
-                    }
-                    vector_set(X, JX, TEMP)?;
-                    JX = source_sub(JX, INCX)?;
-                    if source_sub(N, J)? >= K {
-                        KX = Some(source_sub(source_assigned(KX), INCX)?);
-                    }
-                });
-            }
-        }
-    }
-    Ok(())
+triangular_entry! {
+    /// Solve op(A)*X=X with the original scalar triangular band algorithm.
+    pub fn DTBSV(UPLO, TRANS, DIAG, N, (K), A: &[f64], (LDA), X, INCX) { Solve, b"DTBSV " }
 }
 
 #[cfg(test)]
@@ -346,7 +34,7 @@ mod tests {
         ] {
             assert_eq!(
                 DTBSV(UPLO, TRANS, DIAG, N, K, &[], LDA, &mut [], INCX),
-                Err(illegal(INFO))
+                Err(illegal(b"DTBSV ", INFO))
             );
         }
         assert_eq!(
@@ -357,42 +45,17 @@ mod tests {
 
     #[test]
     fn empty_return_skips_unreached_starts_and_band_arithmetic() {
-        let mut X = [poison(), -0.0];
-        let before = X.map(f64::to_bits);
-        for UPLO in *b"Ul" {
-            for TRANS in *b"NtC" {
-                DTBSV(
-                    UPLO,
-                    TRANS,
-                    b'U',
-                    0,
-                    i32::MAX - 1,
-                    &[],
-                    i32::MAX,
-                    &mut X,
-                    i32::MIN,
-                )
-                .unwrap();
-                assert_eq!(X.map(f64::to_bits), before);
-            }
-        }
+        crate::blas::complex_triangular_mv::check_empty_solve(poison(), |u, t, d, x| {
+            DTBSV(u, t, d, 0, i32::MAX - 1, &[], i32::MAX, x, i32::MIN)
+        });
     }
 
     #[test]
     fn unit_singletons_skip_diagonal_and_keep_all_raw_words() {
-        for UPLO in *b"UL" {
-            for TRANS in *b"NTC" {
-                for K in [0, 1, 4] {
-                    for INCX in [1, 2, -2] {
-                        for value in [poison(), -0.0, f64::INFINITY] {
-                            let mut X = [poison(), value, poison()];
-                            let before = X.map(f64::to_bits);
-                            DTBSV(UPLO, TRANS, b'U', 1, K, &[], K + 1, &mut X[1..], INCX).unwrap();
-                            assert_eq!(X.map(f64::to_bits), before);
-                        }
-                    }
-                }
-            }
+        for K in [0, 1, 4] {
+            crate::blas::complex_triangular_mv::check_unit_solve(poison(), |u, t, inc, x| {
+                DTBSV(u, t, b'U', 1, K, &[], K + 1, x, inc)
+            });
         }
     }
 

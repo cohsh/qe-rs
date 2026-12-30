@@ -30,9 +30,7 @@ fn MAX(A: f64, B: f64) -> f64 {
     A.max(B)
 }
 
-fn DBLE(X: Complex64) -> f64 {
-    X.re
-}
+use crate::precision::DBLE;
 
 fn DIMAG(X: Complex64) -> f64 {
     X.im

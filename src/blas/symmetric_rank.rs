@@ -27,100 +27,10 @@
     reason = "Retain original declarations, branches, operands and statement order"
 )]
 
-use super::matrix::{LSAME, MatrixError};
-use crate::lapack::XERBLA;
-
-fn matrix_index(row: i32, column: i32, leading: i32) -> Result<usize, MatrixError> {
-    let row = usize::try_from(row.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let column = usize::try_from(column.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    let leading = usize::try_from(leading).map_err(|_| MatrixError::IntegerOverflow)?;
-    // Original array addressing is native-sized, not an explicit i32 product.
-    column
-        .checked_mul(leading)
-        .and_then(|offset| offset.checked_add(row))
-        .ok_or(MatrixError::IntegerOverflow)
-}
-
-fn vector_get(values: &[f64], index: i32, array: &'static str) -> Result<f64, MatrixError> {
-    let index = usize::try_from(index.checked_sub(1).ok_or(MatrixError::IntegerOverflow)?)
-        .map_err(|_| MatrixError::IntegerOverflow)?;
-    values
-        .get(index)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array,
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn matrix_get(values: &[f64], row: i32, column: i32, leading: i32) -> Result<f64, MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    values
-        .get(index)
-        .copied()
-        .ok_or(MatrixError::InsufficientStorage {
-            array: "A",
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual: values.len(),
-        })
-}
-
-fn matrix_set(
-    values: &mut [f64],
-    row: i32,
-    column: i32,
-    leading: i32,
-    value: f64,
-) -> Result<(), MatrixError> {
-    let index = matrix_index(row, column, leading)?;
-    let actual = values.len();
-    let target = values
-        .get_mut(index)
-        .ok_or(MatrixError::InsufficientStorage {
-            array: "A",
-            required: index.checked_add(1).ok_or(MatrixError::IntegerOverflow)?,
-            actual,
-        })?;
-    *target = value;
-    Ok(())
-}
-
-fn negative_start(length: i32, increment: i32) -> Result<i32, MatrixError> {
-    length
-        .checked_sub(1)
-        .and_then(|value| value.checked_mul(increment))
-        .and_then(|value| 1_i32.checked_sub(value))
-        .ok_or(MatrixError::IntegerOverflow)
-}
-
-fn illegal(routine: &[u8], INFO: i32) -> MatrixError {
-    MatrixError::Xerbla {
-        event: XERBLA(routine, INFO),
-    }
-}
-
-fn source_assigned(value: Option<i32>) -> i32 {
-    value.expect("original nonunit-stride local was assigned before its reached read")
-}
-
-// Unit-step original DO: evaluate its bounds once, retain the original local
-// at an empty start, and check the increment after every completed body.
-macro_rules! source_do {
-    ($index:ident, $first:expr, $upper:expr, $body:block) => {{
-        let source_first = $first;
-        let source_upper = $upper;
-        $index = source_first;
-        while $index <= source_upper {
-            $body
-            $index = $index
-                .checked_add(1)
-                .ok_or(MatrixError::IntegerOverflow)?;
-        }
-    }};
-}
+use super::access::{
+    MatrixError, MatrixResult, RankStrides, advance, illegal, rank_check, rank_next, rank2_active,
+    source_add, source_do, source_sub, update_element, vector_get, x_get,
+};
 
 /// Original real symmetric rank-one update, with reached safe API errors.
 pub fn DSYR(
@@ -132,92 +42,7 @@ pub fn DSYR(
     A: &mut [f64],
     LDA: i32,
 ) -> Result<(), MatrixError> {
-    const ZERO: f64 = 0.0;
-    let mut TEMP;
-    let mut I;
-    let mut INFO;
-    let mut IX;
-    let mut J;
-    let mut JX;
-    let KX;
-
-    INFO = 0;
-    if !LSAME(UPLO, b'U') && !LSAME(UPLO, b'L') {
-        INFO = 1;
-    } else if N < 0 {
-        INFO = 2;
-    } else if INCX == 0 {
-        INFO = 5;
-    } else if LDA < 1.max(N) {
-        INFO = 7;
-    }
-    if INFO != 0 {
-        return Err(illegal(b"DSYR  ", INFO));
-    }
-    if N == 0 || ALPHA == ZERO {
-        return Ok(());
-    }
-
-    if INCX <= 0 {
-        KX = Some(negative_start(N, INCX)?);
-    } else if INCX != 1 {
-        KX = Some(1_i32);
-    } else {
-        KX = None;
-    }
-
-    if LSAME(UPLO, b'U') {
-        if INCX == 1 {
-            source_do!(J, 1_i32, N, {
-                if vector_get(X, J, "X")? != ZERO {
-                    TEMP = ALPHA * vector_get(X, J, "X")?;
-                    source_do!(I, 1_i32, J, {
-                        let value = matrix_get(A, I, J, LDA)? + vector_get(X, I, "X")? * TEMP;
-                        matrix_set(A, I, J, LDA, value)?;
-                    });
-                }
-            });
-        } else {
-            JX = source_assigned(KX);
-            source_do!(J, 1_i32, N, {
-                if vector_get(X, JX, "X")? != ZERO {
-                    TEMP = ALPHA * vector_get(X, JX, "X")?;
-                    IX = source_assigned(KX);
-                    source_do!(I, 1_i32, J, {
-                        let value = matrix_get(A, I, J, LDA)? + vector_get(X, IX, "X")? * TEMP;
-                        matrix_set(A, I, J, LDA, value)?;
-                        IX = IX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                    });
-                }
-                JX = JX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-            });
-        }
-    } else if INCX == 1 {
-        source_do!(J, 1_i32, N, {
-            if vector_get(X, J, "X")? != ZERO {
-                TEMP = ALPHA * vector_get(X, J, "X")?;
-                source_do!(I, J, N, {
-                    let value = matrix_get(A, I, J, LDA)? + vector_get(X, I, "X")? * TEMP;
-                    matrix_set(A, I, J, LDA, value)?;
-                });
-            }
-        });
-    } else {
-        JX = source_assigned(KX);
-        source_do!(J, 1_i32, N, {
-            if vector_get(X, JX, "X")? != ZERO {
-                TEMP = ALPHA * vector_get(X, JX, "X")?;
-                IX = JX;
-                source_do!(I, J, N, {
-                    let value = matrix_get(A, I, J, LDA)? + vector_get(X, IX, "X")? * TEMP;
-                    matrix_set(A, I, J, LDA, value)?;
-                    IX = IX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                });
-            }
-            JX = JX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-        });
-    }
-    Ok(())
+    symmetric_update(UPLO, N, ALPHA, X, INCX, None, A, Some(LDA))
 }
 
 /// Original real symmetric rank-two update. X/Y may share readonly storage.
@@ -232,145 +57,84 @@ pub fn DSYR2(
     A: &mut [f64],
     LDA: i32,
 ) -> Result<(), MatrixError> {
-    const ZERO: f64 = 0.0;
-    let mut TEMP1;
-    let mut TEMP2;
-    let mut I;
-    let mut INFO;
-    let mut IX;
-    let mut IY;
-    let mut J;
-    let mut JX;
-    let mut JY;
-    let KX;
-    let KY;
+    symmetric_update(UPLO, N, ALPHA, X, INCX, Some((Y, INCY)), A, Some(LDA))
+}
 
-    INFO = 0;
-    if !LSAME(UPLO, b'U') && !LSAME(UPLO, b'L') {
-        INFO = 1;
-    } else if N < 0 {
-        INFO = 2;
-    } else if INCX == 0 {
-        INFO = 5;
-    } else if INCY == 0 {
-        INFO = 7;
-    } else if LDA < 1.max(N) {
-        INFO = 9;
-    }
+/// Dense and packed real rank updates have the same operand order, including
+/// the diagonal. A packed nonunit path computes both K bounds before storing.
+pub(super) fn symmetric_update(
+    UPLO: u8,
+    N: i32,
+    ALPHA: f64,
+    X: &[f64],
+    INCX: i32,
+    second: Option<(&[f64], i32)>,
+    A: &mut [f64],
+    LDA: Option<i32>,
+) -> MatrixResult {
+    let INCY = second.map(|(_, step)| step);
+    let (upper, INFO) = rank_check(UPLO, N, INCX, INCY, LDA);
     if INFO != 0 {
-        return Err(illegal(b"DSYR2 ", INFO));
+        let routine = match (LDA, INCY) {
+            (Some(_), None) => b"DSYR  ",
+            (Some(_), Some(_)) => b"DSYR2 ",
+            (None, None) => b"DSPR  ",
+            (None, Some(_)) => b"DSPR2 ",
+        };
+        return Err(illegal(routine, INFO));
     }
-    if N == 0 || ALPHA == ZERO {
+    if N == 0 || ALPHA == 0.0 {
         return Ok(());
     }
-
-    if INCX != 1 || INCY != 1 {
-        if INCX > 0 {
-            KX = Some(1_i32);
-        } else {
-            KX = Some(negative_start(N, INCX)?);
-        }
-        if INCY > 0 {
-            KY = Some(1_i32);
-        } else {
-            KY = Some(negative_start(N, INCY)?);
-        }
-        JX = KX;
-        JY = KY;
-    } else {
-        KX = None;
-        KY = None;
-        JX = None;
-        JY = None;
-    }
-
-    if LSAME(UPLO, b'U') {
-        if INCX == 1 && INCY == 1 {
-            source_do!(J, 1_i32, N, {
-                if vector_get(X, J, "X")? != ZERO || vector_get(Y, J, "Y")? != ZERO {
-                    TEMP1 = ALPHA * vector_get(Y, J, "Y")?;
-                    TEMP2 = ALPHA * vector_get(X, J, "X")?;
-                    source_do!(I, 1_i32, J, {
-                        let value = matrix_get(A, I, J, LDA)?
-                            + vector_get(X, I, "X")? * TEMP1
-                            + vector_get(Y, I, "Y")? * TEMP2;
-                        matrix_set(A, I, J, LDA, value)?;
-                    });
+    let strides = RankStrides::new(N, INCX, INCY)?;
+    let (KX, KY) = (strides.kx, strides.ky);
+    let (mut JX, mut JY) = (KX, KY);
+    let mut KK = LDA.is_none().then_some(1);
+    let mut J;
+    source_do!(J, N, {
+        let (jx, jy) = (JX.unwrap_or(J), JY.unwrap_or(J));
+        let active = match second {
+            Some((Y, _)) => rank2_active(X, jx, Y, jy)?,
+            None => x_get(X, jx)? != 0.0,
+        };
+        if active {
+            let (TEMP1, TEMP2) = if let Some((Y, _)) = second {
+                (
+                    ALPHA * vector_get(Y, jy, "Y")?,
+                    Some((Y, ALPHA * x_get(X, jx)?)),
+                )
+            } else {
+                (ALPHA * x_get(X, jx)?, None)
+            };
+            let (mut IX, mut IY) = if upper { (KX, KY) } else { (JX, JY) };
+            let mut K = if strides.unit() { KK } else { None };
+            let (first, last) = match (KK, strides.unit(), upper) {
+                (Some(base), false, true) => (base, source_sub(source_add(base, J)?, 1)?),
+                (Some(base), false, false) => (base, source_sub(source_add(base, N)?, J)?),
+                (_, _, true) => (1, J),
+                (_, _, false) => (J, N),
+            };
+            let mut I;
+            source_do!(I, first, last, {
+                update_element(A, LDA, K.unwrap_or(I), J, |old| {
+                    let value = old + x_get(X, IX.unwrap_or(I))? * TEMP1;
+                    if let Some((Y, coefficient)) = TEMP2 {
+                        Ok(value + vector_get(Y, IY.unwrap_or(I), "Y")? * coefficient)
+                    } else {
+                        Ok(value)
+                    }
+                })?;
+                if K.is_some() {
+                    K = advance(K, 1)?;
                 }
-            });
-        } else {
-            source_do!(J, 1_i32, N, {
-                if vector_get(X, source_assigned(JX), "X")? != ZERO
-                    || vector_get(Y, source_assigned(JY), "Y")? != ZERO
-                {
-                    TEMP1 = ALPHA * vector_get(Y, source_assigned(JY), "Y")?;
-                    TEMP2 = ALPHA * vector_get(X, source_assigned(JX), "X")?;
-                    IX = source_assigned(KX);
-                    IY = source_assigned(KY);
-                    source_do!(I, 1_i32, J, {
-                        let value = matrix_get(A, I, J, LDA)?
-                            + vector_get(X, IX, "X")? * TEMP1
-                            + vector_get(Y, IY, "Y")? * TEMP2;
-                        matrix_set(A, I, J, LDA, value)?;
-                        IX = IX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                        IY = IY.checked_add(INCY).ok_or(MatrixError::IntegerOverflow)?;
-                    });
-                }
-                JX = Some(
-                    source_assigned(JX)
-                        .checked_add(INCX)
-                        .ok_or(MatrixError::IntegerOverflow)?,
-                );
-                JY = Some(
-                    source_assigned(JY)
-                        .checked_add(INCY)
-                        .ok_or(MatrixError::IntegerOverflow)?,
-                );
+                strides.step(&mut IX, &mut IY)?;
             });
         }
-    } else if INCX == 1 && INCY == 1 {
-        source_do!(J, 1_i32, N, {
-            if vector_get(X, J, "X")? != ZERO || vector_get(Y, J, "Y")? != ZERO {
-                TEMP1 = ALPHA * vector_get(Y, J, "Y")?;
-                TEMP2 = ALPHA * vector_get(X, J, "X")?;
-                source_do!(I, J, N, {
-                    let value = matrix_get(A, I, J, LDA)?
-                        + vector_get(X, I, "X")? * TEMP1
-                        + vector_get(Y, I, "Y")? * TEMP2;
-                    matrix_set(A, I, J, LDA, value)?;
-                });
-            }
-        });
-    } else {
-        source_do!(J, 1_i32, N, {
-            if vector_get(X, source_assigned(JX), "X")? != ZERO
-                || vector_get(Y, source_assigned(JY), "Y")? != ZERO
-            {
-                TEMP1 = ALPHA * vector_get(Y, source_assigned(JY), "Y")?;
-                TEMP2 = ALPHA * vector_get(X, source_assigned(JX), "X")?;
-                IX = source_assigned(JX);
-                IY = source_assigned(JY);
-                source_do!(I, J, N, {
-                    let value = matrix_get(A, I, J, LDA)?
-                        + vector_get(X, IX, "X")? * TEMP1
-                        + vector_get(Y, IY, "Y")? * TEMP2;
-                    matrix_set(A, I, J, LDA, value)?;
-                    IX = IX.checked_add(INCX).ok_or(MatrixError::IntegerOverflow)?;
-                    IY = IY.checked_add(INCY).ok_or(MatrixError::IntegerOverflow)?;
-                });
-            }
-            JX = Some(
-                source_assigned(JX)
-                    .checked_add(INCX)
-                    .ok_or(MatrixError::IntegerOverflow)?,
-            );
-            JY = Some(
-                source_assigned(JY)
-                    .checked_add(INCY)
-                    .ok_or(MatrixError::IntegerOverflow)?,
-            );
-        });
-    }
+        strides.step(&mut JX, &mut JY)?;
+        if let Some(base) = KK {
+            KK = Some(rank_next(base, J, N, upper)?);
+        }
+    });
     Ok(())
 }
 
