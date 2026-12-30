@@ -25,6 +25,14 @@ impl WaveMap<'_> {
         psi: &mut [Complex64],
         c: &[Complex64],
     ) -> Result<(), PwKernelError> {
+        self.fftx_oned2threed(psi, c)
+    }
+
+    pub(super) fn fftx_oned2threed(
+        &self,
+        psi: &mut [Complex64],
+        c: &[Complex64],
+    ) -> Result<(), PwKernelError> {
         storage(c.len(), self.positions.len())?;
         storage(psi.len(), self.plan.nnr())?;
         psi.fill(Complex64::default());
@@ -39,6 +47,15 @@ impl WaveMap<'_> {
         vin: &[Complex64],
         vout: &mut [Complex64],
     ) -> Result<(), PwKernelError> {
+        self.fftx_threed2oned(vin, vout)
+    }
+
+    pub(super) fn fftx_threed2oned(
+        &self,
+        vin: &[Complex64],
+        vout: &mut [Complex64],
+    ) -> Result<(), PwKernelError> {
+        storage(vin.len(), self.plan.nnr())?;
         storage(vout.len(), self.positions.len())?;
         for (&index, z) in self.positions.iter().zip(vout) {
             *z = vin[index];

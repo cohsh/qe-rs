@@ -4,10 +4,16 @@
 //! These routines are not yet connected to a complete `pw.x` executable.
 
 mod allocate_wfc;
+pub mod becmod;
+pub mod beta_mod;
+pub mod davidson;
+pub mod dfunct;
 mod efermig;
+pub mod electrons;
 pub mod fft_ggen;
 pub mod fft_helper_subroutines;
 pub mod fft_param;
+pub mod fft_rho;
 #[allow(non_snake_case, reason = "Preserve the FFTXlib module name")]
 pub mod fft_scalar_FFTW;
 pub mod fft_support;
@@ -24,8 +30,13 @@ mod input;
 mod iweights;
 mod kinetic;
 pub mod klist;
+pub mod mix;
+pub mod nonlocal;
 pub mod recvec_subs;
+pub mod self_consistency;
 mod sumkg;
+pub mod uspp_init;
+pub mod vloc_mod;
 pub mod wavefunctions;
 
 pub use self::{

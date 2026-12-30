@@ -128,6 +128,19 @@ impl WaveFft {
     /// QE cfft3ds with howmany=1. Transform Z, Y, X on the way to real
     /// space and X, Y, Z on return. Skipped sticks are never gathered.
     pub(super) fn cfft3ds(&self, f: &mut [Complex64], isign: i32) -> Result<(), PwKernelError> {
+        self.transform(f, isign, true)
+    }
+
+    pub(super) fn cfft3d(&self, f: &mut [Complex64], isign: i32) -> Result<(), PwKernelError> {
+        self.transform(f, isign, false)
+    }
+
+    fn transform(
+        &self,
+        f: &mut [Complex64],
+        isign: i32,
+        sparse: bool,
+    ) -> Result<(), PwKernelError> {
         storage(f.len(), self.nnr)?;
         let (nx, ny, nz) = (self.nx, self.ny, self.nz);
         let inverse = isign > 0;
@@ -137,7 +150,7 @@ impl WaveFft {
                     for i in 0..nx {
                         for j in 0..ny {
                             let ii = i + nx * j;
-                            if self.do_fft_z[ii] {
+                            if !sparse || self.do_fft_z[ii] {
                                 self.line(f, ii, nx * ny, nz, inverse);
                             }
                         }
@@ -145,7 +158,7 @@ impl WaveFft {
                 }
                 1 => {
                     for i in 0..nx {
-                        if self.do_fft_y[i] {
+                        if !sparse || self.do_fft_y[i] {
                             for k in 0..nz {
                                 self.line(f, i + k * nx * ny, nx, ny, inverse);
                             }

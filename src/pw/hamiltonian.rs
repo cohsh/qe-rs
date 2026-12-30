@@ -24,6 +24,9 @@ pub struct PlaneWaveBasis {
     fft: WaveFft,
     klist: KlistState,
     g: FArray<f64, 2>,
+    mill: FArray<i32, 2>,
+    gg: FArray<f64, 1>,
+    gstart: i32,
     npwx: i32,
 }
 
@@ -78,6 +81,9 @@ impl PlaneWaveBasis {
             fft,
             klist,
             g,
+            mill,
+            gg,
+            gstart: gstart.ok_or(PwKernelError::Unallocated("gstart"))?,
             npwx,
         })
     }
@@ -87,6 +93,28 @@ impl PlaneWaveBasis {
     }
     pub fn g(&self) -> &FArray<f64, 2> {
         &self.g
+    }
+    pub fn mill(&self) -> &FArray<i32, 2> {
+        &self.mill
+    }
+    pub fn gg(&self) -> &[f64] {
+        self.gg
+            .as_defined_slice()
+            .expect("ggen assigns all squared lengths")
+    }
+    pub fn gstart(&self) -> i32 {
+        self.gstart
+    }
+    pub(super) fn fft(&self) -> &WaveFft {
+        &self.fft
+    }
+    pub(super) fn nl(&self) -> &[i32] {
+        self.dffts
+            .nl
+            .as_ref()
+            .expect("ggen allocates nl")
+            .as_defined_slice()
+            .expect("fft_set_nl assigns all positions")
     }
     pub fn npwx(&self) -> i32 {
         self.npwx

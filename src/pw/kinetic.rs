@@ -8,6 +8,7 @@
 //! source operation order. OpenACC device execution is not implemented here.
 
 use super::gk_sort::k_plus_g_squared;
+use super::nonlocal::ProjectorError;
 use crate::diagnostics::QeError;
 use crate::fortran::{ArrayError, FArray, PointerError};
 use crate::sort::SortBoundsError;
@@ -29,6 +30,7 @@ pub struct G2KinContext<'a> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PwKernelError {
     Qe(QeError),
+    Projector(ProjectorError),
     Array(ArrayError),
     Sort(SortBoundsError),
     AlreadyAllocated(&'static str),
@@ -52,7 +54,12 @@ impl std::fmt::Display for PwKernelError {
 
 impl std::error::Error for PwKernelError {}
 
-crate::diagnostics::wrap_errors!(PwKernelError, Pointer(PointerError), Array(ArrayError));
+crate::diagnostics::wrap_errors!(
+    PwKernelError,
+    Pointer(PointerError),
+    Array(ArrayError),
+    Projector(ProjectorError)
+);
 
 /// Compute the source g2kin prefix, in Ry, including the qcutz > 0 correction.
 ///
