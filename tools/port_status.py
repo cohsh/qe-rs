@@ -23,6 +23,13 @@ STATES = {
 }
 COLUMNS = tuple(dict.fromkeys(STATES.values()))
 TARGETS = {
+    "plotproj.x": "PP/src/plotproj.f90",
+    "abcoeff_to_eps.x": "GWW/util/abcoeff_to_eps.f90",
+    "memory_pw4gww.x": "GWW/util/memory_pw4gww.f90",
+    "JDOS_Gaus.x": "EPW/ZG/src/local/JDOS_Gaus.f90",
+    "rotate.x": "EPW/ZG/src/local/rotate.f90",
+    "kpoints_band_str_unfold.x": "EPW/ZG/src/local/kpoints_band_str_unfold.f90",
+    "create_qlist.x": "EPW/ZG/src/local/create_qlist.f90",
     "pw.x": "PW/src/pwscf.f90",
     "ph.x": "PHonon/PH/phonon.f90",
     "pwi2xsf.x": "PW/tools/pwi2xsf.f90",

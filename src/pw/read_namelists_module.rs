@@ -56,7 +56,7 @@ impl Section {
             .strip_prefix('&')
             .ok_or("expected a namelist")?;
         let n = s
-            .find(|c: char| !c.is_ascii_alphanumeric())
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
             .ok_or("invalid namelist")?;
         if !s[..n].eq_ignore_ascii_case(name) {
             return Err(format!("expected &{name}").into());
@@ -96,7 +96,7 @@ impl Section {
         }
         Ok(Self(fields))
     }
-    fn required(&mut self, key: &str) -> Result<String> {
+    pub(crate) fn required(&mut self, key: &str) -> Result<String> {
         self.0
             .remove(key)
             .ok_or_else(|| format!("required setting {key}").into())

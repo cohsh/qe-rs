@@ -16,12 +16,11 @@ use crate::fortran::{
         ListValue::{self, Character, Integer, Real},
         RecordFile,
     },
-    stream::Result,
+    stream::{Result, read_file},
     trim,
 };
 use crate::upf::read_ps::filename_path;
 use std::ffi::OsString;
-use std::fs;
 use std::io::Write;
 
 const HELP:&[u8]=b"\nUSAGE: sumpdos [-h] [-f <filein>] [-Ef <value>] [<file1> ... <fileN>]\n  Sum the pdos from the file specified in input and write the sum \n  to stdout\n     -h           : write this manual\n     -Ef <value>  : Fermi energy value (eV)\n     -f <filein>  : read the list of pdos files from <filein>\n                    (one per line) instead of command line\n     <fileM>      : the M-th pdos file\n\n";
@@ -50,10 +49,6 @@ fn missing(diagnostics: &mut impl Write, name: &[u8], code: i32) -> Result<()> {
         &[b"file ".as_slice(), name, b" does not exist"].concat(),
         code,
     )
-}
-
-fn read_file(name: &[u8]) -> Result<RecordFile> {
-    Ok(RecordFile::from_bytes(&fs::read(filename_path(name)?)?))
 }
 
 fn dimensions(file: &mut RecordFile, kresolveddos: bool) -> Result<(usize, usize)> {

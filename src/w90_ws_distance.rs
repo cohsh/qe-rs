@@ -30,7 +30,7 @@ pub struct Nearest {
     pub R_out: [Point; NDEGENX],
 }
 
-fn squared(v: Point, origin: Point) -> f64 {
+pub(crate) fn squared(v: Point, origin: Point) -> f64 {
     let r = std::array::from_fn(|i| v[i] - origin[i]);
     dot(r, r)
 }

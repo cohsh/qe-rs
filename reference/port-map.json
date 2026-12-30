@@ -11148,10 +11148,10 @@
         "card_cell_parameters",
         "card_kpoints"
       ],
-      "whole_source_implemented": false,
       "unimplemented_local_types": {
         "occupancy_type": "card_ksout"
-      }
+      },
+      "whole_source_implemented": false
     },
     {
       "rust_paths": [
@@ -11437,14 +11437,14 @@
       "source_blob": "31582f09bb19f57dcc9d6be7fab3f7119e128cdf",
       "source_path": "PW/tools/ibrav2cell.f90",
       "status": "numerically_validated",
+      "translated_program": "ibrav2cell",
       "translated_routines": [
         "rotx",
         "roty",
         "rotz",
         "rot"
       ],
-      "whole_source_implemented": false,
-      "translated_program": "ibrav2cell"
+      "whole_source_implemented": false
     },
     {
       "rust_paths": [
@@ -11454,14 +11454,14 @@
       "source_blob": "a816b28a7ee59813fe8f7ab1c9e00c88e4a273d5",
       "source_path": "PW/tools/pwi2xsf.f90",
       "status": "partially_numerically_validated",
+      "translated_program": "pwi2xsf",
       "translated_routines": [
         "latgen_conventional",
         "read_atoms",
         "write_XSF_header",
         "string_length"
       ],
-      "whole_source_implemented": false,
-      "translated_program": "pwi2xsf"
+      "whole_source_implemented": false
     },
     {
       "rust_paths": [
@@ -13264,18 +13264,135 @@
         "ZTBRFS"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/tools/create_qlist.rs",
+        "src/bin/create_qlist.rs"
+      ],
+      "source_blob": "b1bf876e99db341010f1282813233ae2089a347b",
+      "source_path": "EPW/ZG/src/local/create_qlist.f90",
+      "status": "numerically_validated",
+      "translated_program": "qpoint_gen",
+      "translated_routines": [],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/tools/rotate.rs",
+        "src/bin/rotate.rs"
+      ],
+      "source_blob": "a6e656e9f9c264b35f51741616d7a4a624a9b5c8",
+      "source_path": "EPW/ZG/src/local/rotate.f90",
+      "status": "numerically_validated",
+      "translated_program": "rotate",
+      "translated_routines": [],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/tools/kpoints_band_str_unfold.rs",
+        "src/bin/kpoints_band_str_unfold.rs"
+      ],
+      "source_blob": "3925f523a135fd73325eb781764e2951ef7795f7",
+      "source_path": "EPW/ZG/src/local/kpoints_band_str_unfold.f90",
+      "status": "numerically_validated",
+      "translated_program": "kpoints_unfold",
+      "translated_routines": [],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/tools/jdos_gaus.rs",
+        "src/bin/jdos_gaus.rs"
+      ],
+      "source_blob": "c789719b334bcbb262e14a915abfdad30365a1a2",
+      "source_path": "EPW/ZG/src/local/JDOS_Gaus.f90",
+      "status": "numerically_validated",
+      "translated_program": "JDOS_gaus",
+      "translated_routines": [
+        "read_eigenvalues"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/tools/memory_pw4gww.rs",
+        "src/bin/memory_pw4gww.rs"
+      ],
+      "source_blob": "60710a395635ec09abd2a2d3137e98840ada9768",
+      "source_path": "GWW/util/memory_pw4gww.f90",
+      "status": "numerically_validated",
+      "translated_program": "memory_pw4gww",
+      "translated_routines": [],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/tools/abcoeff_to_eps.rs",
+        "src/bin/abcoeff_to_eps.rs"
+      ],
+      "source_blob": "e0808c8f5621fc91f10d2b2892f277a51281fafb",
+      "source_path": "GWW/util/abcoeff_to_eps.f90",
+      "status": "numerically_validated",
+      "translated_program": "series",
+      "translated_routines": [],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/tools/plotproj.rs",
+        "src/bin/plotproj.rs"
+      ],
+      "source_blob": "a60e3009c45fec88b302591529a007629ba9a199",
+      "source_path": "PP/src/plotproj.f90",
+      "status": "numerically_validated",
+      "translated_program": "plotproj",
+      "translated_routines": [],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/tools/inpfile.rs"
+      ],
+      "source_blob": "79e8ea9f92e4b3b8ae92c08c3fa82f8292a2284a",
+      "source_path": "Modules/inpfile.f90",
+      "status": "partially_validated",
+      "translated_routines": [
+        "get_file"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/tools/open_close_input_file.rs"
+      ],
+      "source_blob": "09ca8bc0a35b6def164ec55512051107473a2f7d",
+      "source_path": "Modules/open_close_input_file.f90",
+      "status": "partially_validated",
+      "translated_routines": [
+        "get_file_name"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 1603,
+  "standalone_translated_routine_count": 1606,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",
     "sumpdos.x",
     "cell2ibrav.x",
     "ibrav2cell.x",
-    "pwi2xsf.x"
+    "pwi2xsf.x",
+    "create_qlist.x",
+    "rotate.x",
+    "kpoints_band_str_unfold.x",
+    "JDOS_Gaus.x",
+    "memory_pw4gww.x",
+    "abcoeff_to_eps.x",
+    "plotproj.x"
   ],
   "upstream_commit": "9f93ddec427d2b9a45bb72d828c6d324f62fcabd",
   "whole_project_complete": false

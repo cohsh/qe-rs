@@ -13,7 +13,7 @@ use crate::fortran::{ArrayError, integer_conversion};
 pub(super) type Grid = [i32; 3];
 pub(super) type Point = [f64; 3];
 
-pub(super) fn grid_size(mesh: Grid) -> Result<i32> {
+pub(crate) fn grid_size(mesh: Grid) -> Result<i32> {
     require(mesh.into_iter().all(|n| n > 0), "mesh")?;
     mesh.into_iter()
         .try_fold(1_i32, i32::checked_mul)

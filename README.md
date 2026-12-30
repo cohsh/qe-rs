@@ -8,27 +8,34 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**1,059 / 9,988 source files (10.60%)** have Rust mappings covering 1,603 routines.
+**1,068 / 9,988 source files (10.69%)** have Rust mappings covering 1,606 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | `PW` | `███▎················` | 52 / 325 | 16.00% | 39 | 10 | 3 |
 | `PHonon` | `█▊··················` | 22 / 260 | 8.46% | 22 | 0 | 0 |
-| `PP` | `▎···················` | 2 / 150 | 1.33% | 2 | 0 | 0 |
-| `EPW` | `█▍··················` | 10 / 142 | 7.04% | 8 | 2 | 0 |
+| `PP` | `▍···················` | 3 / 150 | 2.00% | 3 | 0 | 0 |
+| `EPW` | `██··················` | 14 / 142 | 9.86% | 12 | 2 | 0 |
 | `external/wannier90` | `█▌··················` | 10 / 129 | 7.75% | 9 | 1 | 0 |
 | `CPV` | `▉···················` | 5 / 122 | 4.10% | 5 | 0 | 0 |
 | `NEB` | `████▎···············` | 8 / 38 | 21.05% | 8 | 0 | 0 |
-| `Modules` | `██··················` | 21 / 205 | 10.24% | 13 | 6 | 2 |
+| `Modules` | `██▎·················` | 23 / 205 | 11.22% | 13 | 8 | 2 |
 | `FFTXlib` | `███·················` | 7 / 47 | 14.89% | 3 | 1 | 3 |
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 1 | 4 | 0 |
 | `upflib` | `████████▉···········` | 27 / 61 | 44.26% | 13 | 13 | 1 |
 | `XClib` | `████████████▉·······` | 20 / 31 | 64.52% | 8 | 8 | 4 |
 | `external/lapack` | `██▊·················` | 863 / 6,249 | 13.81% | 845 | 17 | 1 |
-| `Other sources` | `▏···················` | 7 / 2,143 | 0.33% | 6 | 1 | 0 |
+| `Other sources` | `▏···················` | 9 / 2,143 | 0.42% | 8 | 1 | 0 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
 | --- | --- | --- | --- |
+| `plotproj.x` | `PP/src/plotproj.f90` | Yes | Yes |
+| `abcoeff_to_eps.x` | `GWW/util/abcoeff_to_eps.f90` | Yes | Yes |
+| `memory_pw4gww.x` | `GWW/util/memory_pw4gww.f90` | Yes | Yes |
+| `JDOS_Gaus.x` | `EPW/ZG/src/local/JDOS_Gaus.f90` | Yes | Yes |
+| `rotate.x` | `EPW/ZG/src/local/rotate.f90` | Yes | Yes |
+| `kpoints_band_str_unfold.x` | `EPW/ZG/src/local/kpoints_band_str_unfold.f90` | Yes | Yes |
+| `create_qlist.x` | `EPW/ZG/src/local/create_qlist.f90` | Yes | Yes |
 | `pw.x` | `PW/src/pwscf.f90` | No | No |
 | `ph.x` | `PHonon/PH/phonon.f90` | No | No |
 | `pwi2xsf.x` | `PW/tools/pwi2xsf.f90` | Yes | Yes |
@@ -46,7 +53,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 982 have numerical comparisons for the mapped scope, 63 have partial checks and 14 have implementation records only.
+Of the mapped files, 989 have numerical comparisons for the mapped scope, 65 have partial checks and 14 have implementation records only.
 
 <!-- port-status:end -->
 

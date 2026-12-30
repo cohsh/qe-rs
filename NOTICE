@@ -433,3 +433,10 @@ Additional applications and kernels (2026-12-30):
   transport, interpolation and numerical library translations.
   See reference/port-map.json for individual source identities and
   licenses/lapack-LICENSE for the LAPACK terms and disclaimers.
+
+Standalone programs (2026-12-30):
+  Quantum ESPRESSO 7.6, EPW/ZG/src/local (including JDOS_Gaus by
+  Marios Zacharias and Feliciano Giustino), GWW/util, PP/src/plotproj.f90
+  and Modules/{inpfile,open_close_input_file}.f90. Copyright (C) 2002-2020
+  Quantum ESPRESSO group where stated. See the original file notices,
+  reference/port-map.json and licenses/QE-GPL-2.0.txt.

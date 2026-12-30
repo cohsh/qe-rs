@@ -28,6 +28,7 @@ pub mod pw;
 pub mod smearing;
 pub mod sort;
 pub mod sumpdos;
+pub mod tools;
 pub mod upf;
 pub mod w90_boltzwann;
 pub mod w90_dos;

@@ -50,3 +50,9 @@ This distribution translates selected components of Quantum ESPRESSO 7.6 and its
 - The PHonon port provides `d2mxc` for positive local densities. Its callers in the nonlinear response calculation remain open. The Rust routine keeps the source powers and rounded coefficients.
 - XClib shares the Perdew–Zunger parameter sets across the correlation kernels and density derivatives, including the PHonon second derivative. The finite-size correction retains its own evaluation order.
 - The declaration checker and translation guides share Fortran and C source analysis. Independent probes compare PHonon and XClib results with the pinned Fortran and C implementations.
+
+## 2026-12-30 — EPW, GWW and PP command-line utilities
+
+Translated seven serial programs and shared the namelist, formatted input
+and output, input file selection and reciprocal-grid routines. Added
+independent comparisons of standard streams, exit status and output files.

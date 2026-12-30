@@ -88,7 +88,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
             if (not core.case_coverage(ROUTINES, report["routines"])["complete"]
                     or any(row.get("real_values") != REAL_VALUES or row.get("explicit_skip_lines", 0) != 0 for row in rows)):
                 raise ValueError("incomplete defined UPF sections")
-        if name in ("fqha", "lambda", "cell2ibrav", "ibrav2cell", "pwi2xsf", "sumpdos"):
+        if name in ("fqha", "plotproj", "abcoeff_to_eps", "memory_pw4gww", "jdos_gaus", "rotate", "kpoints_band_str_unfold", "create_qlist", "lambda", "cell2ibrav", "ibrav2cell", "pwi2xsf", "sumpdos"):
             driver = import_module("validate_" + name)
             expected = [case[0] for case in driver.corpus()]
             if report["cases"] != len(expected) or not core.case_coverage(expected, report["case_names"])["complete"]:

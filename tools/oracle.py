@@ -33,6 +33,13 @@ DEFAULT_JOBS = 1
 
 # One registry for suite selection, grouped Cargo builds and standalone probes.
 PROBES = {
+    "plotproj": ("plotproj",),
+    "abcoeff_to_eps": ("abcoeff_to_eps",),
+    "memory_pw4gww": ("memory_pw4gww",),
+    "jdos_gaus": ("jdos_gaus",),
+    "rotate": ("rotate",),
+    "kpoints_band_str_unfold": ("kpoints_band_str_unfold",),
+    "create_qlist": ("create_qlist",),
     "recips": ("recips-probe",),
     "cell": ("cell-probe",),
     "cell_wrappers": ("cell-wrapper-probe",),

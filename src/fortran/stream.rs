@@ -2,8 +2,12 @@
 //! List syntax, null fields, slash termination and numeric conversion are
 //! handled by the same RecordFile implementation used for the UPF readers.
 
-use super::FChar;
 use super::list_read::{ListValue, RecordFile};
+use super::{
+    FChar,
+    format::Format,
+    formatted_write::{exponent_parts, real_field, scientific_field, write_formatted},
+};
 use std::io::{self, BufRead, Write};
 
 pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -63,4 +67,74 @@ pub(crate) fn filename_record<const N: usize>(input: &mut impl BufRead) -> Resul
         .read_record()
         .ok_or("end of input while reading filename")?;
     Ok(FChar::from_bytes(&bytes))
+}
+
+pub(crate) fn record(out: &mut impl Write, fmt: &Format, values: &[f64]) -> Result<()> {
+    out.write_all(&write_formatted(
+        fmt,
+        &values
+            .iter()
+            .map(|&v| ListValue::Real(Some(v)))
+            .collect::<Vec<_>>(),
+    )?)?;
+    Ok(())
+}
+
+pub(crate) fn integers<const N: usize>(input: &mut impl BufRead) -> Result<[i32; N]> {
+    let mut fields = std::array::from_fn::<_, N, _>(|_| ListValue::Integer(None));
+    let mut values = [0; N];
+    if read_list(input, &mut fields)? != 0 {
+        return Err("invalid integer input".into());
+    }
+    for (value, field) in values.iter_mut().zip(fields) {
+        let ListValue::Integer(Some(n)) = field else {
+            return Err("missing integer".into());
+        };
+        *value = n;
+    }
+    Ok(values)
+}
+
+/// GNU list-directed output for finite real values. The leading separator
+/// belongs to the scalar, including when it follows a character field.
+pub(crate) fn list_real(output: &mut impl Write, value: f64, single: bool) -> Result<()> {
+    if !value.is_finite() {
+        return Err("expected finite real output".into());
+    }
+    if !single {
+        output.write_all(&crate::upf::xmltools::list_field(value))?;
+        return Ok(());
+    }
+    let (width, digits) = (16, 9);
+    let exponent = exponent_parts(value, digits - 1).1;
+    output.write_all(b" ")?;
+    if value != 0. && (exponent < -1 || exponent >= digits as i32) {
+        output.write_all(&scientific_field(value, width, digits - 1, true)?)?;
+    } else {
+        let decimals = (digits as i32 - 1 - exponent) as usize;
+        output.write_all(&real_field(value, width - 4, decimals, 0)?)?;
+        output.write_all(b"    ")?;
+    }
+    Ok(())
+}
+
+pub(crate) fn fields<const N: usize>(
+    file: &mut RecordFile,
+    fmt: Option<&Format>,
+    mut values: [ListValue; N],
+) -> Result<[ListValue; N]> {
+    let status = match fmt {
+        Some(f) => file.read_formatted(f, &mut values)?,
+        None => file.read_values(&mut values),
+    };
+    if status.iostat != 0 {
+        return Err("invalid data record".into());
+    }
+    Ok(values)
+}
+
+pub(crate) fn read_file(name: &[u8]) -> Result<RecordFile> {
+    Ok(RecordFile::from_bytes(&std::fs::read(
+        crate::upf::read_ps::filename_path(name)?,
+    )?))
 }

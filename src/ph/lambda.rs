@@ -12,16 +12,11 @@ use crate::diagnostics::QeError;
 use crate::fortran::{
     FChar,
     format::Format,
-    formatted_write::write_formatted,
-    list_read::{
-        ListValue::{self, Integer, Real},
-        RecordFile,
-    },
-    stream::{self, Result},
+    list_read::ListValue::{Integer, Real},
+    stream::{self, Result, fields, record},
 };
 use crate::smearing::w0gauss;
-use crate::upf::read_ps::filename_path;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
 
 const npk: i32 = 200;
@@ -41,29 +36,6 @@ fn failure(message: &'static str, code: i32) -> QeError {
         message,
         code,
     }
-}
-
-fn fields<const N: usize>(
-    file: &mut RecordFile,
-    fmt: Option<&Format>,
-    mut values: [ListValue; N],
-) -> Result<[ListValue; N]> {
-    let status = match fmt {
-        Some(f) => file.read_formatted(f, &mut values)?,
-        None => file.read_values(&mut values),
-    };
-    if status.iostat != 0 {
-        return Err("invalid electron-phonon data record".into());
-    }
-    Ok(values)
-}
-
-fn record(out: &mut impl Write, fmt: &Format, values: &[f64]) -> Result<()> {
-    out.write_all(&write_formatted(
-        fmt,
-        &values.iter().map(|&v| Real(Some(v))).collect::<Vec<_>>(),
-    )?)?;
-    Ok(())
 }
 
 fn spectral_integrals(alpha2F: &[f64], deltae: f64) -> (f64, f64) {
@@ -131,8 +103,7 @@ pub fn elph(input: &mut impl BufRead, output: &mut impl Write) -> Result<()> {
         let ik = index as i32 + 1;
         let mut filelph = stream::filename_record::<80>(input)?;
         remove_comments_from_string(&mut filelph);
-        let mut iuelph =
-            RecordFile::from_bytes(&fs::read(filename_path(filelph.trimmed_bytes())?)?);
+        let mut iuelph = stream::read_file(filelph.trimmed_bytes())?;
         let [_, _, _, Integer(Some(n)), Integer(Some(nmodes))] = fields(
             &mut iuelph,
             None,
