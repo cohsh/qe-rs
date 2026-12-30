@@ -1,9 +1,11 @@
-//! Nonlocal action on serial, scalar complex bands of a single atom.
+//! Nonlocal action on serial, scalar complex bands.
 //! QE 7.6 PW/src/add_vuspsi.f90 and s_psi.f90. Copyright (C) 2001-2015
 //! and 2001-2016 Quantum ESPRESSO group. GPL-2.0-or-later.
 //! upflib/init_us_1.f90, Copyright (C) 2001-2023 Quantum ESPRESSO group.
 //! PW/src/struct_fact.f90, Copyright (C) 2001 PWSCF group.
 //! upflib/init_us_2_acc.f90, Copyright (C) 2021-2024 Quantum ESPRESSO Foundation.
+//! upflib/{gen_us_dj,gen_us_dy,dylmr2}.f90, Copyright (C) 2001-2021,
+//! 2021 and 2024 Quantum ESPRESSO Foundation, respectively.
 //! Rust translation, 2026-12-30.
 #![allow(
     clippy::too_many_arguments,
@@ -90,7 +92,7 @@ pub(super) fn dimension(value: usize) -> Result<i32, ProjectorError> {
     i32::try_from(value).map_err(|_| ArrayError::SizeOverflow.into())
 }
 
-pub(super) fn product(a: usize, b: usize) -> Result<usize, ProjectorError> {
+pub(crate) fn product(a: usize, b: usize) -> Result<usize, ProjectorError> {
     a.checked_mul(b).ok_or(ArrayError::SizeOverflow.into())
 }
 
@@ -101,7 +103,56 @@ fn prefix(expected: usize, actual: usize) -> Result<(), ProjectorError> {
     Ok(())
 }
 
-/// Column-major vkb(lda,nkb) and real deeq(nkb,nkb) at the selected k point.
+/// Each atom has a contiguous group of beta columns in species-major
+/// order. The species share a real coupling block for equivalent sites.
+#[derive(Clone, Copy)]
+pub(super) struct SiteBlock {
+    pub na: usize,
+    pub ofsbeta: usize,
+    pub nh: usize,
+    pub start: usize,
+}
+
+impl SiteBlock {
+    /// Contraction shared by the nonlocal force and stress, accumulating
+    /// into the caller's scalar so the stress sum retains its atom order.
+    pub fn contract(
+        &self,
+        p: &Projectors,
+        wg: &[f64],
+        becp: &[Complex64],
+        becd: &[Complex64],
+        sum: &mut f64,
+    ) -> Result<(), ProjectorError> {
+        let deeq = self.coupling(p)?;
+        let nh = self.nh;
+        let nkb = p.nkb;
+        let count = product(nkb, wg.len())?;
+        prefix(count, becp.len())?;
+        prefix(count, becd.len())?;
+        for (ibnd, &w) in wg.iter().enumerate() {
+            for ih in 0..nh {
+                for jh in 0..nh {
+                    let ikb = self.ofsbeta + ih + ibnd * nkb;
+                    let jkb = self.ofsbeta + jh + ibnd * nkb;
+                    let deff = deeq[ih + jh * nh];
+                    *sum += w * deff * complex_product(becp[ikb].conj(), becd[jkb]).re;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn coupling<'a>(&self, p: &'a Projectors) -> Result<&'a [f64], ProjectorError> {
+        let length = product(self.nh, self.nh)?;
+        p.deeq
+            .get(self.start..)
+            .and_then(|m| m.get(..length))
+            .ok_or(ProjectorError::Input("projector coupling block"))
+    }
+}
+
+/// Column-major vkb(lda,nkb) and real deeq blocks at the selected k point.
 #[derive(Clone, Debug)]
 pub struct Projectors {
     pub nkb: usize,
@@ -110,6 +161,14 @@ pub struct Projectors {
 }
 
 impl Projectors {
+    fn single_block(&self) -> SiteBlock {
+        SiteBlock {
+            na: 0,
+            ofsbeta: 0,
+            nh: self.nkb,
+            start: 0,
+        }
+    }
     /// Form the complex overlaps once for a group of bands.
     pub fn overlaps(
         &self,
@@ -137,10 +196,10 @@ impl Projectors {
         psi: &[Complex64],
         hpsi: &mut [Complex64],
     ) -> Result<(), ProjectorError> {
-        self.add_sites(lda, n, m, psi, hpsi, self.nkb)
+        self.add_sites(lda, n, m, psi, hpsi, &[self.single_block()])
     }
 
-    /// One species. Each atomic block uses the same unmodified coupling matrix.
+    /// Apply each atom's unmodified coupling matrix to its own rows of becp.
     pub(super) fn add_sites(
         &self,
         lda: usize,
@@ -148,13 +207,13 @@ impl Projectors {
         m: usize,
         psi: &[Complex64],
         hpsi: &mut [Complex64],
-        nh: usize,
+        blocks: &[SiteBlock],
     ) -> Result<(), ProjectorError> {
         if self.nkb == 0 {
             return Ok(());
         }
         let becp = self.overlaps(lda, n, m, psi)?;
-        self.add_vuspsi_k(lda, n, m, hpsi, &becp, nh)
+        self.add_vuspsi_k(lda, n, m, hpsi, &becp, blocks)
     }
 
     pub fn add_vuspsi(
@@ -165,7 +224,7 @@ impl Projectors {
         hpsi: &mut [Complex64],
         becp: &bec_type,
     ) -> Result<(), ProjectorError> {
-        self.add_vuspsi_k(lda, n, m, hpsi, becp, self.nkb)
+        self.add_vuspsi_k(lda, n, m, hpsi, becp, &[self.single_block()])
     }
 
     fn add_vuspsi_k(
@@ -175,7 +234,7 @@ impl Projectors {
         m: usize,
         hpsi: &mut [Complex64],
         becp: &bec_type,
-        nh: usize,
+        blocks: &[SiteBlock],
     ) -> Result<(), ProjectorError> {
         let nkb = self.nkb;
         if nkb == 0 {
@@ -183,12 +242,7 @@ impl Projectors {
         }
         let count = product(nkb, m)?;
         let mut ps = workspace(count, ArrayError::AllocationFailure)?;
-        if nh == 0 || nkb % nh != 0 {
-            return Err(ProjectorError::Input("projector block size"));
-        }
-        let length = product(nh, nh)?;
-        prefix(length, self.deeq.len())?;
-        let mut deeaux = workspace(length, ArrayError::AllocationFailure)?;
+        let mut deeaux = workspace(self.deeq.len(), ArrayError::AllocationFailure)?;
         for (entry, &d) in deeaux.iter_mut().zip(&self.deeq) {
             *entry = Complex64::from_real(d);
         }
@@ -209,8 +263,18 @@ impl Projectors {
             dimension(nkb)?,
         );
         let one = Complex64::from_real(1.0);
-        let block = dimension(nh)?;
-        for offset in (0..self.nkb).step_by(nh) {
+        let mut used = 0;
+        for site in blocks {
+            if site.ofsbeta != used || site.nh > self.nkb - used {
+                return Err(ProjectorError::Input("projector block size"));
+            }
+            if site.nh == 0 {
+                continue;
+            }
+            let offset = site.ofsbeta;
+            let block = dimension(site.nh)?;
+            let length = site.coupling(self)?.len();
+            used += site.nh;
             ZGEMM(
                 b'N',
                 b'N',
@@ -218,7 +282,7 @@ impl Projectors {
                 m,
                 block,
                 one,
-                &deeaux,
+                &deeaux[site.start..site.start + length],
                 block,
                 &k.data()[offset..],
                 nkb,
@@ -226,6 +290,9 @@ impl Projectors {
                 &mut ps[offset..],
                 nkb,
             )?;
+        }
+        if used != self.nkb {
+            return Err(ProjectorError::Input("incomplete projector blocks"));
         }
         ZGEMM(
             b'N', b'N', n, m, nkb, one, &self.vkb, lda, &ps, nkb, one, hpsi, lda,
@@ -456,6 +523,86 @@ pub fn init_us_2_acc(
     tau: [f64; 3],
     tpiba: f64,
 ) -> Result<Vec<Complex64>, ProjectorError> {
+    let context = ProjectorContext {
+        atom,
+        npwx,
+        g,
+        phases,
+        tau,
+        tpiba,
+    };
+    assemble_beta(context, igk_, q_, ProjectorKind::Value)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ProjectorKind {
+    Value,
+    Radial,
+    Angular(usize),
+}
+
+pub(super) fn gen_us_dj_base(
+    context: ProjectorContext<'_>,
+    igk: &[i32],
+    xk: [f64; 3],
+) -> Result<Vec<Complex64>, ProjectorError> {
+    assemble_beta(context, igk, xk, ProjectorKind::Radial)
+}
+
+/// stres_us_k uses unit Cartesian directions, selecting a single component.
+pub(super) fn gen_us_dy_base(
+    context: ProjectorContext<'_>,
+    igk: &[i32],
+    xk: [f64; 3],
+    ipol: usize,
+) -> Result<Vec<Complex64>, ProjectorError> {
+    assemble_beta(context, igk, xk, ProjectorKind::Angular(ipol))
+}
+
+/// Center the finite difference on each G+k, with a relative step.
+fn dylmr2(
+    nylm: i32,
+    g: &[[f64; 3]],
+    gg: &[f64],
+    dylm: &mut [f64],
+    ipol: usize,
+) -> Result<(), ProjectorError> {
+    let ngy = g.len();
+    let mut gx = g.to_vec();
+    let mut ggx = vec![0.; ngy];
+    let mut ylmaux = vec![0.; dylm.len()];
+    let dg: Vec<f64> = gg.iter().map(|&q| 1.0e-6 * q.sqrt()).collect();
+    for (sign, storage) in [(1., &mut *dylm), (-1., &mut ylmaux[..])] {
+        for ig in 0..ngy {
+            gx[ig][ipol] = g[ig][ipol] + sign * dg[ig];
+            ggx[ig] = dot(gx[ig], gx[ig]);
+        }
+        ylmr2(nylm, dimension(ngy)?, &gx, &ggx, storage)?;
+    }
+    for (i, (v, w)) in dylm.iter_mut().zip(ylmaux).enumerate() {
+        let ig = i % ngy;
+        let inverse = if gg[ig] > 1.0e-9 { 1. / dg[ig] } else { 0. };
+        *v = (*v - w) * 0.5 * inverse;
+    }
+    Ok(())
+}
+
+/// init_us_2_acc, gen_us_dj_base and gen_us_dy_base share the grid,
+/// angular-channel indexing and site phase. Keep each product order.
+fn assemble_beta(
+    context: ProjectorContext<'_>,
+    igk_: &[i32],
+    q_: [f64; 3],
+    kind: ProjectorKind,
+) -> Result<Vec<Complex64>, ProjectorError> {
+    let ProjectorContext {
+        atom,
+        npwx,
+        g,
+        phases,
+        tau,
+        tpiba,
+    } = context;
     let lmaxkb = atom.lmaxkb;
     if lmaxkb < 0 {
         return Ok(Vec::new());
@@ -478,12 +625,25 @@ pub fn init_us_2_acc(
     }
     let lmax2 = (lmaxkb + 1).pow(2);
     let mut ylm = workspace(product(npw_, extent(lmax2))?, ArrayError::AllocationFailure)?;
-    ylmr2(lmax2, dimension(npw_)?, &gk, &qg, &mut ylm)?;
+    if let ProjectorKind::Angular(ipol) = kind {
+        dylmr2(lmax2, &gk, &qg, &mut ylm, ipol)?;
+    } else {
+        ylmr2(lmax2, dimension(npw_)?, &gk, &qg, &mut ylm)?;
+    }
     for value in &mut qg {
         *value = value.sqrt() * tpiba;
     }
-    let vq = atom.beta.interp_beta(1, &qg)?;
-    let mut vkb1 = workspace(product(npw_, nhnt)?, ArrayError::AllocationFailure)?;
+    let vq = match kind {
+        ProjectorKind::Radial => atom.beta.interp_dbeta(1, &qg)?,
+        _ => atom.beta.interp_beta(1, &qg)?,
+    };
+    let arg = dot(q_, tau) * tpi;
+    let mut sk = workspace(npw_, ArrayError::AllocationFailure)?;
+    for (ig, &iv_d) in igk_.iter().enumerate() {
+        let index = extent(iv_d - 1);
+        prefix(index + 1, phases.products.len())?;
+        sk[ig] = complex_product(phases.products[index], phase(arg));
+    }
     for ih in 0..nhnt {
         if atom.indv[ih] < 1
             || !(1..=lmax2).contains(&atom.nhtolm[ih])
@@ -494,25 +654,27 @@ pub fn init_us_2_acc(
         let nb = extent(atom.indv[ih] - 1);
         let lm = extent(atom.nhtolm[ih] - 1);
         prefix(product(npw_, nb + 1)?, vq.len())?;
-        for ig in 0..npw_ {
-            vkb1[ig + npw_ * ih] = ylm[ig + npw_ * lm] * vq[ig + npw_ * nb];
-        }
-    }
-    let arg = dot(q_, tau) * tpi;
-    let mut sk = workspace(npw_, ArrayError::AllocationFailure)?;
-    for (ig, &iv_d) in igk_.iter().enumerate() {
-        let index = extent(iv_d - 1);
-        prefix(index + 1, phases.products.len())?;
-        sk[ig] = complex_product(phases.products[index], phase(arg));
-    }
-    for ih in 0..nhnt {
         let mut pref = Complex64::from_real(1.0);
         for _ in 0..atom.nhtol[ih] {
             pref = complex_product(pref, Complex64 { re: 0.0, im: -1.0 });
         }
         for ig in 0..npw_ {
-            vkb_[ig + npwx * ih] =
-                complex_product(real_complex_product(vkb1[ig + npw_ * ih], sk[ig]), pref);
+            let harmonic = ylm[ig + npw_ * lm];
+            let radial = vq[ig + npw_ * nb];
+            vkb_[ig + npwx * ih] = if kind == ProjectorKind::Value {
+                complex_product(real_complex_product(harmonic * radial, sk[ig]), pref)
+            } else {
+                let phase_factor = real_complex_product(radial, sk[ig]);
+                let value = complex_product(
+                    crate::precision::complex_real_product(phase_factor, harmonic),
+                    pref,
+                );
+                if matches!(kind, ProjectorKind::Angular(_)) {
+                    crate::precision::complex_quotient(value, Complex64::from_real(tpiba))
+                } else {
+                    value
+                }
+            };
         }
     }
     Ok(vkb_)

@@ -29,3 +29,45 @@ pub fn init_us_2(
     } = context;
     init_us_2_acc(atom, npwx, igk_, q_, g, phases, tau, tpiba)
 }
+
+/// Species-major beta columns at one k point. The instantaneous phase
+/// and angular-channel expansion are shared with both stress derivatives.
+pub(super) struct ProjectorSet<'a> {
+    pub basis: &'a super::hamiltonian::PlaneWaveBasis,
+    pub cell: &'a super::electrons::Crystal,
+    pub species: &'a [super::electrons::Species],
+    pub phases: &'a [StructureFactors],
+    pub blocks: &'a [super::nonlocal::SiteBlock],
+    pub igk: &'a [i32],
+    pub xk: [f64; 3],
+}
+
+impl ProjectorSet<'_> {
+    fn assemble(
+        &self,
+        generate: impl Fn(ProjectorContext<'_>) -> Result<Vec<Complex64>, ProjectorError>,
+    ) -> Result<Vec<Complex64>, ProjectorError> {
+        let mut columns = Vec::new();
+        for site in self.blocks {
+            let na = site.na;
+            columns.extend(generate(ProjectorContext {
+                atom: &self.species[self.cell.ityp[na]].atom,
+                npwx: self.basis.npwx() as usize,
+                g: self.basis.g(),
+                phases: &self.phases[na],
+                tau: self.cell.tau[na],
+                tpiba: crate::constants::tpi / self.cell.alat,
+            })?);
+        }
+        Ok(columns)
+    }
+    pub fn columns(&self) -> Result<Vec<Complex64>, ProjectorError> {
+        self.assemble(|ctx| init_us_2(self.igk, self.xk, ctx))
+    }
+    pub fn gen_us_dj(&self) -> Result<Vec<Complex64>, ProjectorError> {
+        self.assemble(|ctx| super::nonlocal::gen_us_dj_base(ctx, self.igk, self.xk))
+    }
+    pub fn gen_us_dy(&self, ipol: usize) -> Result<Vec<Complex64>, ProjectorError> {
+        self.assemble(|ctx| super::nonlocal::gen_us_dy_base(ctx, self.igk, self.xk, ipol))
+    }
+}

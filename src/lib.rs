@@ -12,6 +12,7 @@ pub mod constants;
 pub mod cpv;
 pub mod dense;
 pub mod diagnostics;
+pub mod dosg;
 #[doc(alias = "Electron-Phonon Wannier")]
 pub mod epw;
 pub mod fortran;
@@ -24,11 +25,13 @@ pub mod neb;
 #[doc(alias = "PHonon")]
 pub mod ph;
 mod precision;
+#[doc(alias = "PWscf")]
 pub mod pw;
 pub mod smearing;
 pub mod sort;
 pub mod sumpdos;
 pub mod tools;
+#[doc(alias = "Unified Pseudopotential Format")]
 pub mod upf;
 pub mod w90_boltzwann;
 pub mod w90_dos;

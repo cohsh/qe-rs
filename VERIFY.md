@@ -144,13 +144,21 @@ Read the reference energies and forces from the final XML, convert Hartree units
 | Complex density, each real and imaginary component | 5e-8 electrons/bohr³ |
 | Electron count | 1e-10 electrons |
 | k coordinate in reciprocal units | 1e-13 |
-| k weights and occupations | 1e-14 |
+| k weights and fixed occupations | 1e-14 |
+| Fractional occupations | 2e-9 |
+| Fermi energy and smearing correction | 2e-9 Ry |
+| Core force components | 2e-6 Ry/bohr |
+| Stress, all nine components | 2e-7 Ry/bohr³ |
 | Total force and local, nonlocal and residual contributions | 2e-6 Ry/bohr |
 | Ionic force printed to eight decimal places | 5.1e-9 Ry/bohr |
 
 The total energy is stationary in the density. First-order observables can retain errors on the scale of the square root of the SCF threshold. The printed force components have fewer digits than the XML total. Unit regressions also check frozen-orbital and frozen-density forces by finite differences and the adjoint relation between the gradient and divergence. This comparison covers the stated serial branch. It does not establish general PWscf input or on-disk restart compatibility.
 
-On the six serial crystal inputs, four build pairs gave 24 successful comparisons with GNU Fortran 11.4.1 and Rust 1.98.0. Maximum absolute differences were below 2.9e-14 Ry in final total energy, 2.0e-14 Ry in occupied eigenvalues, 5.4e-15 Ry in path eigenvalues, 4.7e-17 electrons per cubic bohr in reciprocal density components and 3.6e-14 Ry/bohr in the final forces. The thresholds in the table remain fixed across configurations.
+The expanded matrix includes displaced MgO, symmetry-reduced MgO, Si and Al, Si with a nonlinear core correction, and Al with Gaussian, Methfessel–Paxton, Marzari–Vanderbilt and Fermi–Dirac occupations. The pseudopotentials come from the pinned D3Q submodule and the KCW example. For metals the comparison includes every band, the Fermi energy, fractional occupations, smearing energy and the integrated electron count. Both programs must converge at exactly the same iteration.
+
+The Al Gaussian case continues from each program's own density into a separate NSCF process. Compare 162 eigenvalues and weighted occupations, Fermi energy, k points and plane-wave counts. The 141-row spectrum and header must match the original `dos.x` file byte for byte. The Si path must also reproduce the in-memory result from the saved Rust density. The reference builder records hashes for both executables. Rebuild older PW-only caches before running this check.
+
+With GNU Fortran 11.4.1 and Rust 1.98.0, all 15 inputs passed in all four build pairs. Maximum absolute differences were below 5.7e-14 Ry in final total energy, 1.3e-12 Ry in SCF eigenvalues and Fermi energies, 7.6e-14 Ry in NSCF eigenvalues, 1.8e-14 electrons per cubic bohr in reciprocal density components, 3.6e-14 Ry/bohr in forces and 1.3e-14 Ry/bohr³ in stress. The thresholds remain fixed across configurations.
 
 ## Serial electronic states
 

@@ -66,16 +66,40 @@ impl StationaryIons {
         self.derivative_to_real(&grid, &gaux)
     }
 
+    /// Both potential and stress need the same total-density gradient.
+    pub(super) fn gradient_terms(
+        &self,
+        rho: &mut [f64],
+        rhog: &[Z],
+    ) -> Result<(Vec<[f64; 3]>, Vec<crate::xc::qe_drivers_gga::Gradient>)> {
+        let combined;
+        let rhog = if let Some(core) = &self.core {
+            for (v, c) in rho.iter_mut().zip(&core.of_r) {
+                *v += c;
+            }
+            combined = rhog
+                .iter()
+                .zip(&core.of_g)
+                .map(|(&v, &c)| complex_sum(c, v))
+                .collect::<Vec<_>>();
+            combined.as_slice()
+        } else {
+            rhog
+        };
+        let h = self.fft_gradient_g2r(rhog)?;
+        let terms = xc_gcx(&self.dft, rho, &h)?;
+        Ok((h, terms))
+    }
+
     pub(super) fn gradcorr(
         &self,
-        rho: &[f64],
+        rho: &mut [f64],
         rhog: &[Z],
         etxc: &mut f64,
         vtxc: &mut f64,
         v: &mut [f64],
     ) -> Result<()> {
-        let mut h = self.fft_gradient_g2r(rhog)?;
-        let terms = xc_gcx(&self.dft, rho, &h)?;
+        let (mut h, terms) = self.gradient_terms(rho, rhog)?;
         let mut etxcgc = 0.;
         let mut vtxcgc = 0.;
         for (k, t) in terms.iter().enumerate() {
@@ -83,6 +107,9 @@ impl StationaryIons {
             v[k] += first;
             for component in &mut h[k] {
                 *component = e2 * (t.v2x + t.v2c) * *component;
+            }
+            if let Some(core) = &self.core {
+                rho[k] -= core.of_r[k];
             }
             vtxcgc += first * rho[k];
             etxcgc += e2 * (t.sx + t.sc);

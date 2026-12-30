@@ -1,15 +1,17 @@
-//! Serial scalar-density and vector symmetrization from PW/src/symme.f90.
+//! Serial density, vector and tensor symmetrization from PW/src/symme.f90.
 //! Copyright (C) 2008-2025 Quantum ESPRESSO Foundation. GPL-2.0-or-later.
 //! Rust translation, 2026-12-30. Full complex G list, one spin channel,
-//! no fractional translations or magnetic operations.
+//! including fractional translations, without magnetic operations.
 
 use super::electrons::Result;
 use super::fft_scalar_FFTW::storage;
 use super::hamiltonian::PlaneWaveBasis;
 use super::symm_base::{Symmetry, rotate_index};
+use crate::cell::dot;
+use crate::constants::tpi;
 use crate::fortran::Complex64;
-use crate::ph::symmetry::rotate;
-use crate::precision::complex_sum;
+use crate::ph::symmetry::cartesian;
+use crate::precision::{complex_product, complex_sum};
 use std::collections::BTreeMap;
 
 #[derive(Debug)]
@@ -20,6 +22,8 @@ struct shell_type {
     /// Global indices of the inverse-rotated image of the first vector.
     /// Keep multiplicity for operations in the little group.
     irot: Vec<usize>,
+    /// Reciprocal phases in symmetry order only for nonsymmorphic groups.
+    phases: Vec<Option<Complex64>>,
 }
 
 #[derive(Debug)]
@@ -31,11 +35,11 @@ pub(super) struct Shells {
 impl Symmetry {
     /// Set up the serial density reduction once, after reciprocal-vector
     /// generation. The supplied Miller columns are exactly nint(at^T G)
-    /// for the simple-cubic cell and the full complex representation.
+    /// for the full complex representation.
     pub fn sym_rho_init(&mut self, basis: &PlaneWaveBasis) -> Result<()> {
         let nr = basis.dimensions();
         if !self.check_grid_sym([nr.nr1, nr.nr2, nr.nr3]) {
-            return Err("cubic rotations are incompatible with the FFT grid".into());
+            return Err("crystal rotations are incompatible with the FFT grid".into());
         }
         let mill = basis.mill().as_defined_slice()?;
         let n: Vec<[i32; 3]> = mill.chunks_exact(3).map(|m| [m[0], m[1], m[2]]).collect();
@@ -59,8 +63,8 @@ impl Symmetry {
                 continue;
             }
             let mut vect = Vec::new();
-            let mut rotated = Vec::with_capacity(self.s.len());
-            for s in &self.s {
+            let mut rotated = Vec::with_capacity(self.nsym);
+            for s in self.rotations() {
                 let sn = rotate_index(s, g);
                 let &j = index.get(&sn).ok_or("sym_rho_init_shell: lone vector")?;
                 if !done[j] {
@@ -71,12 +75,25 @@ impl Symmetry {
                 }
                 rotated.push(j);
             }
-            let irot = self
-                .invs
+            let irot: Vec<_> = self
+                .inverses()
                 .iter()
                 .map(|&is| rotated[is as usize - 1])
                 .collect();
-            shell.push(shell_type { vect, irot });
+            let mut phases = Vec::new();
+            if self.ft[..self.nsym].iter().any(|&ft| ft != [0.; 3]) {
+                for (&isg, &ft) in irot.iter().zip(&self.ft) {
+                    let factor = if ft == [0.; 3] {
+                        None
+                    } else {
+                        let g = cartesian(&self.bg, n[isg].map(f64::from));
+                        let arg = tpi * dot(g, cartesian(&self.at, ft));
+                        Some(super::nonlocal::phase(arg))
+                    };
+                    phases.push(factor);
+                }
+            }
+            shell.push(shell_type { vect, irot, phases });
         }
         Ok(Shells { ngm, shell })
     }
@@ -93,22 +110,61 @@ impl Symmetry {
         Ok(())
     }
 
-    /// On simple-cubic axes the Cartesian-to-crystal transformations are
-    /// identity operations. irt maps each atom before vector rotation.
-    pub fn symvector(&self, vect: &mut [[f64; 3]]) -> Result<()> {
-        storage(vect.len(), self.irt.len())?;
-        let work = vect.to_vec();
-        for (out, images) in vect.iter_mut().zip(&self.irt) {
-            *out = [0.; 3];
-            for (s, &nar) in self.s.iter().zip(images) {
-                let v = rotate(s, work[nar as usize - 1], false, false);
-                for (component, value) in out.iter_mut().zip(v) {
-                    *component += value;
+    /// Project a real Cartesian tensor onto the point group. PHonon
+    /// uses the same basis transformation for complex 3-by-3 tensors.
+    pub(super) fn symmatrix(
+        &self,
+        matr: &mut [[f64; 3]; 3],
+        at: &[[f64; 3]; 3],
+        bg: &[[f64; 3]; 3],
+    ) -> Result<()> {
+        if self.nsym == 1 {
+            return Ok(());
+        }
+        let mut tensor = std::array::from_fn(|i| Complex64::from_real(matr[i % 3][i / 3]));
+        crate::ph::geometry::trntnsc(&mut tensor, at, bg, -1)?;
+        let mut work = [Complex64::default(); 9];
+        for s in self.rotations() {
+            for i in 0..3 {
+                for j in 0..3 {
+                    for k in 0..3 {
+                        for l in 0..3 {
+                            work[i + 3 * j].re +=
+                                f64::from(s[k][i] * s[l][j]) * tensor[k + 3 * l].re;
+                        }
+                    }
                 }
             }
-            for value in out.iter_mut() {
-                *value /= self.s.len() as f64;
+        }
+        for z in &mut work {
+            z.re /= self.nsym as f64;
+        }
+        crate::ph::geometry::trntnsc(&mut work, at, bg, 1)?;
+        *matr = std::array::from_fn(|i| std::array::from_fn(|j| work[i + 3 * j].re));
+        Ok(())
+    }
+
+    /// Transform forces to crystal coordinates before the site permutation.
+    pub fn symvector(&self, vect: &mut [[f64; 3]]) -> Result<()> {
+        storage(vect.len(), self.irt.len())?;
+        if self.nsym == 1 {
+            return Ok(());
+        }
+        let work: Vec<_> = vect
+            .iter()
+            .map(|&v| self.at.map(|axis| dot(axis, v)))
+            .collect();
+        for (out, images) in vect.iter_mut().zip(&self.irt) {
+            let mut sum = [0.; 3];
+            for (s, &nar) in self.rotations().iter().zip(images) {
+                let image = work[nar as usize - 1];
+                for (j, axis) in s.iter().enumerate() {
+                    for (component, &coefficient) in sum.iter_mut().zip(axis) {
+                        *component += f64::from(coefficient) * image[j];
+                    }
+                }
             }
+            *out = cartesian(&self.bg, sum.map(|x| x / self.nsym as f64));
         }
         Ok(())
     }
@@ -117,13 +173,23 @@ impl Symmetry {
 fn sym_rho_serial(shells: &Shells, rhog: &mut [Complex64]) {
     for orbit in &shells.shell {
         let mut rhosum = Complex64::default();
-        for &isg in &orbit.irot {
-            rhosum = complex_sum(rhosum, rhog[isg]);
+        for (ns, &isg) in orbit.irot.iter().enumerate() {
+            let value = match orbit.phases.get(ns) {
+                Some(Some(fact)) => complex_product(rhog[isg], *fact),
+                _ => rhog[isg],
+            };
+            rhosum = complex_sum(rhosum, value);
         }
         rhosum.re /= orbit.irot.len() as f64;
         rhosum.im /= orbit.irot.len() as f64;
-        for &j in &orbit.vect {
-            rhog[j] = rhosum;
+        if orbit.phases.is_empty() {
+            for &j in &orbit.vect {
+                rhog[j] = rhosum;
+            }
+        } else {
+            for (&isg, &phase) in orbit.irot.iter().zip(&orbit.phases) {
+                rhog[isg] = phase.map_or(rhosum, |fact| complex_product(rhosum, fact.conj()));
+            }
         }
     }
 }

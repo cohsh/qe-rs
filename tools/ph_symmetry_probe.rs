@@ -10,10 +10,11 @@ use qe_rs::ph::geometry::find_equiv_sites;
 use qe_rs::ph::symmetry::*;
 
 fn main() -> probe_values::ProbeResult {
-    let mut s = [[[0; 3]; 3]; 48];
+    let mut s = ph_probe_data::rotations();
     for (rotation, diagonal) in s
         .iter_mut()
-        .zip([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]])
+        .skip(1)
+        .zip([[1, -1, -1], [-1, 1, -1], [-1, -1, 1]])
     {
         for i in 0..3 {
             rotation[i][i] = diagonal[i];

@@ -63,12 +63,12 @@ impl StationaryIons {
             ewaldg += rhon.re.hypot(rhon.im).powi(2) * decay / gg / tpiba2;
         }
         ewaldg = 2. * tpi / self.omega * ewaldg;
-        for _ in &self.cell.tau {
-            ewaldg -= self.zv.powi(2) * (8. / tpi * alpha).sqrt();
+        for &nt in &self.cell.ityp {
+            ewaldg -= self.species[nt].zv.powi(2) * (8. / tpi * alpha).sqrt();
         }
         let mut ewaldr = 0.;
-        self.ewald_pairs(alpha, true, |_, rr, _| {
-            ewaldr += self.zv * self.zv * erfc(alpha.sqrt() * rr) / rr;
+        self.ewald_pairs(alpha, true, |na, nb, rr, _| {
+            ewaldr += self.site(na).zv * self.site(nb).zv * erfc(alpha.sqrt() * rr) / rr;
         })?;
         Ok(0.5 * e2 * (ewaldg + ewaldr))
     }
@@ -98,21 +98,26 @@ impl StationaryIons {
         ))
     }
 
-    /// Scalar XC without a nonlinear core correction. This explicit choice
-    /// overrides the generator functional recorded in a pseudopotential.
+    /// Scalar XC on the total density, with core charge only in XC terms.
     pub fn v_xc(&self, rho: &[f64]) -> Result<(Vec<f64>, f64, f64)> {
         self.xc_field(rho, None)
     }
 
-    fn xc_field(&self, rho: &[f64], rhog: Option<&[Z]>) -> Result<(Vec<f64>, f64, f64)> {
+    pub(super) fn xc_field(&self, rho: &[f64], rhog: Option<&[Z]>) -> Result<(Vec<f64>, f64, f64)> {
         let n = self.basis.nnr();
         storage(rho.len(), n)?;
         let [mut ex, mut ec, mut vx, mut vc] = std::array::from_fn(|_| vec![0.; n]);
         let mut params = self.dft.clone();
+        let mut total = rho.to_vec();
+        if let Some(core) = &self.core {
+            for (v, c) in total.iter_mut().zip(&core.of_r) {
+                *v += c;
+            }
+        }
         xc_lda(
             &mut params,
             dimension(n)?,
-            rho,
+            &total,
             &mut ex,
             &mut ec,
             &mut vx,
@@ -122,8 +127,11 @@ impl StationaryIons {
         let mut vtxc = 0.;
         for ir in 0..n {
             vx[ir] = e2 * (vx[ir] + vc[ir]);
-            etxc += e2 * (ex[ir] + ec[ir]) * rho[ir];
-            vtxc += vx[ir] * rho[ir];
+            etxc += e2 * (ex[ir] + ec[ir]) * total[ir];
+            if let Some(core) = &self.core {
+                total[ir] -= core.of_r[ir];
+            }
+            vtxc += vx[ir] * total[ir];
         }
         etxc = self.omega * etxc / n as f64;
         vtxc = self.omega * vtxc / n as f64;
@@ -136,7 +144,7 @@ impl StationaryIons {
                     &computed
                 }
             };
-            self.gradcorr(rho, coefficients, &mut etxc, &mut vtxc, &mut vx)?;
+            self.gradcorr(&mut total, coefficients, &mut etxc, &mut vtxc, &mut vx)?;
         }
         Ok((vx, etxc, vtxc))
     }
@@ -187,7 +195,7 @@ impl StationaryIons {
     /// Atomic starting density and random starting columns. With an exhausted
     /// iteration limit the returned orbitals describe the last output density.
     pub fn crystal_scf(&self, control: ScfControl, mixing_ndim: usize) -> Result<ScfResult> {
-        let nbnd = (self.nelec / 2.) as usize;
+        let nbnd = self.nbnd;
         self.iterate(
             self.init_wfc(nbnd)?,
             control,
@@ -212,6 +220,7 @@ impl StationaryIons {
         let mut potential = self.v_of_rho(&rhoin)?;
         let ewld = self.ewald()?;
         let mut iterations: Vec<Energy> = Vec::new();
+        let mut btype = Vec::new();
         let mut ethr = control.ethr;
         let scale = self.nelec.max(1.);
         let tighten = |dr2: f64| 0.1 * dr2 / scale;
@@ -226,7 +235,8 @@ impl StationaryIons {
             let vrs = self.set_vrs(&potential.v)?;
             let (state, deband, mixed) = loop {
                 let tr2_min = if first { ethr * scale } else { 0. };
-                let state = self.bands(evc, &vrs, ethr, rotate && first, rotate)?;
+                let state = self.bands(evc, &vrs, ethr, rotate && first, rotate, &btype)?;
+                btype = self.band_types(&state.wg)?;
                 let deband = self.delta_e(&state.rho.of_r, &potential.v);
                 let mixed = mixer.mix_rho(
                     self,
@@ -266,7 +276,7 @@ impl StationaryIons {
             };
             let eband = state.eband;
             let Potential { etxc, ehart, .. } = potential;
-            let etot = eband + etxc + ewld + ehart + deband + descf;
+            let etot = eband + etxc + ewld + ehart + deband + state.demet + descf;
             if !etot.is_finite() {
                 return Err("nonfinite total energy".into());
             }

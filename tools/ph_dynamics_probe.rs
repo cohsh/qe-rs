@@ -11,8 +11,7 @@ use qe_rs::ph::geometry::find_equiv_sites;
 
 fn main() -> probe_values::ProbeResult {
     let (irt, invs) = ph_probe_data::permutations();
-    let mut s = [[[0; 3]; 3]; 48];
-    s[0] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    let mut s = ph_probe_data::rotations();
     s[1] = [[0, 1, 0], [1, 0, 0], [0, 0, -1]];
     s[2] = [[-1, 0, 0], [0, -1, 0], [0, 0, 1]];
     s[3] = [[0, -1, 0], [-1, 0, 0], [0, 0, -1]];

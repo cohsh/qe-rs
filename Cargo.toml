@@ -640,3 +640,8 @@ required-features = ["oracle-probe"]
 name = "unitary-panels-probe"
 path = "tools/unitary_panels_probe.rs"
 required-features = ["oracle-probe"]
+
+[[bin]]
+name = "ph-response-probe"
+path = "tools/ph_response_probe.rs"
+required-features = ["oracle-probe"]

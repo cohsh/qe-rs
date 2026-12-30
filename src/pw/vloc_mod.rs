@@ -1,6 +1,7 @@
 //! Numerical local pseudopotential for one norm-conserving species.
 //! QE 7.6 upflib/vloc_mod.f90, Copyright (C) 2023 Quantum ESPRESSO
-//! Foundation. Radial extent from Modules/read_pseudo.f90, Copyright (C)
+//! Foundation. Derivative stencil also follows upflib/rhoc_mod.f90,
+//! Copyright (C) 2023 Quantum ESPRESSO Foundation. Radial extent from Modules/read_pseudo.f90, Copyright (C)
 //! 2001-2020 Quantum ESPRESSO group. GPL-2.0-or-later. Rust translation 2026-12-30.
 
 use super::beta_mod::{dq, stencil, table_extent};
@@ -60,6 +61,32 @@ impl LocalTable {
             }
         }
         Ok(vloc)
+    }
+
+    /// dVloc/d|G|² for a periodic cell. Restore the derivative of the
+    /// Coulomb tail after differentiating the regular grid values.
+    pub(super) fn dvloc_of_g(&self, gl: &[f64], tpiba2: f64) -> Result<Vec<f64>, ProjectorError> {
+        let mut dvloc = self.interp_dvloc(gl, tpiba2)?;
+        for (v, &g) in dvloc.iter_mut().zip(gl) {
+            if g >= eps8 {
+                let g2a = g * tpiba2 / 4.;
+                *v += fpi / self.omega * self.zp * e2 * (-g2a).exp() * (g2a + 1.)
+                    / (g * tpiba2).powi(2);
+            }
+        }
+        Ok(dvloc)
+    }
+
+    fn interp_dvloc(&self, gl: &[f64], tpiba2: f64) -> Result<Vec<f64>, ProjectorError> {
+        let mut dvloc = interp_dtab(&self.tab_vloc, gl, tpiba2)?;
+        for (v, &g) in dvloc.iter_mut().zip(gl) {
+            *v = if g < eps8 {
+                0.
+            } else {
+                *v / (2. * (g * tpiba2).sqrt())
+            };
+        }
+        Ok(dvloc)
     }
 
     fn interp_vloc(&self, gl: &[f64], tpiba2: f64) -> Result<Vec<f64>, ProjectorError> {
@@ -122,6 +149,34 @@ pub(super) fn interpolate_shells(
     tpiba2: f64,
     special_zero: bool,
 ) -> Result<Vec<f64>, ProjectorError> {
+    tabulated_shells(table, gl, tpiba2, special_zero, |sample, window| {
+        sample.value(window)
+    })
+}
+
+/// Derivative stencil shared by vloc and the NLCC transform in rhoc_mod.
+/// interp_dbeta uses a different operand order.
+pub(super) fn interp_dtab(
+    table: &[f64],
+    gl: &[f64],
+    tpiba2: f64,
+) -> Result<Vec<f64>, ProjectorError> {
+    tabulated_shells(table, gl, tpiba2, false, |sample, [a, b, c, d]| {
+        let super::beta_mod::Cubic { px, ux, vx, wx, .. } = sample;
+        (-a * (ux * vx + vx * wx + ux * wx) / 6. + b * (wx * vx - px * wx - px * vx) / 2.
+            - c * (wx * ux - px * wx - px * ux) / 2.
+            + d * (ux * vx - px * ux - px * vx) / 6.)
+            / dq
+    })
+}
+
+fn tabulated_shells(
+    table: &[f64],
+    gl: &[f64],
+    tpiba2: f64,
+    special_zero: bool,
+    evaluate: impl Fn(super::beta_mod::Cubic, [f64; 4]) -> f64,
+) -> Result<Vec<f64>, ProjectorError> {
     if !tpiba2.is_finite() || tpiba2 <= 0. {
         return Err(ProjectorError::Input("tpiba2"));
     }
@@ -137,7 +192,8 @@ pub(super) fn interpolate_shells(
             let window = table
                 .get(extent(sample.i0)..=extent(sample.i3))
                 .ok_or(ProjectorError::Input("momentum beyond tabulated grid"))?;
-            sample.value(
+            evaluate(
+                sample,
                 window
                     .try_into()
                     .map_err(|_| ProjectorError::Input("interpolation stencil"))?,

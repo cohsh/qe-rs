@@ -5,7 +5,7 @@ use qe_rs::pw::read_cards_module::read_cards;
 use qe_rs::pw::read_namelists_module::split_input;
 use std::{
     env, fs,
-    io::{self, Read},
+    io::{self, Read, Write},
     path::Path,
 };
 
@@ -13,7 +13,7 @@ fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
     let mut input = String::new();
     match args.next() {
-        Some(opt) if opt == "-in" || opt == "-i" => {
+        Some(opt) if qe_rs::tools::open_close_input_file::input_option(&opt) => {
             input = fs::read_to_string(args.next().ok_or("missing input filename")?)?;
         }
         None => {
@@ -21,21 +21,40 @@ fn main() -> Result<()> {
         }
         _ => return Err("expected qe-pw -in FILE or standard input".into()),
     }
-    let extra = match args.next() {
-        None => None,
-        Some(arg) if arg == "--bands" => Some(fs::read_to_string(
-            args.next().ok_or("missing bands input")?,
-        )?),
-        _ => return Err("expected --bands FILE".into()),
-    };
-    if args.next().is_some() {
-        return Err("unexpected arguments".into());
+    let (mut density, mut extra, mut dos) = (None, None, None);
+    while let Some(opt) = args.next() {
+        let filename = args.next().ok_or("missing filename")?;
+        match opt.to_str() {
+            Some("--bands") if extra.is_none() => extra = Some(fs::read_to_string(filename)?),
+            Some("--density") if density.is_none() => density = Some(filename),
+            Some("--dos") if dos.is_none() => dos = Some(fs::read_to_string(filename)?),
+            _ => return Err("unsupported or repeated calculation option".into()),
+        }
     }
     let (params, cards) = split_input(&input)?;
-    if params.bands.is_some() {
-        return Err("supply the SCF input before the optional bands step".into());
+    if dos.is_some() && !params.lnscf {
+        return Err("--dos requires calculation='nscf'".into());
     }
     let ions = read_cards(&cards, &params, Path::new("."))?;
+    if let Some(nbnd) = params.bands {
+        if extra.is_some() {
+            return Err("--bands must follow an SCF calculation".into());
+        }
+        let file = fs::File::open(density.ok_or("supply --density FILE for a fixed-density run")?)?;
+        let rho = ions.read_rhog(&mut io::BufReader::new(file))?;
+        let bands = ions.bands_from_density(&rho, nbnd, params.control.ethr)?;
+        if params.lnscf {
+            let (wg, ef, demet) = ions.weights(&bands.e)?;
+            println!("fermi {ef:.17e} {demet:.17e}");
+            write_bands(&ions, &bands.e, Some(&wg))?;
+            if let Some(text) = dos {
+                qe_rs::dosg::write_dos(&text, &ions, &bands.e, ef)?;
+            }
+        } else {
+            write_bands(&ions, &bands.e, None)?;
+        }
+        return Ok(());
+    }
     let result = ions.crystal_scf(params.control, params.mixing_ndim)?;
     let grid = ions.basis.dimensions();
     println!("grid {} {} {}", grid.nr1, grid.nr2, grid.nr3);
@@ -66,16 +85,34 @@ fn main() -> Result<()> {
             ("nonlocal", contributions.forcenl),
             ("ionic", contributions.forceion),
             ("correction", contributions.forcescc),
+            ("core", contributions.forcecc),
         ] {
+            if label == "core" && !ions.has_nlcc() {
+                continue;
+            }
             for (i, [x, y, z]) in forces.into_iter().enumerate() {
                 println!("{label} {} {x:.17e} {y:.17e} {z:.17e}", i + 1);
             }
         }
     }
+    if params.tstress {
+        for (i, [x, y, z]) in ions.stress(&result)?.into_iter().enumerate() {
+            println!("stress {} {x:.17e} {y:.17e} {z:.17e}", i + 1);
+        }
+    }
     let state = &result.state;
+    println!("fermi {:.17e} {:.17e}", state.ef, state.demet);
     write_bands(&ions, &state.solver.e, Some(&state.wg))?;
+    if let Some(filename) = density {
+        let mut file = io::BufWriter::new(fs::File::create_new(filename)?);
+        ions.write_rhog(&mut file, &state.rho)?;
+        file.flush()?;
+    }
     if let Some(text) = extra {
         let (options, cards) = split_input(&text)?;
+        if options.lnscf {
+            return Err("use separate invocations with --density for NSCF".into());
+        }
         let nbnd = options.bands.ok_or("expected calculation='bands'")?;
         let target = read_cards(&cards, &options, Path::new("."))?;
         let energies = target.non_scf(&ions, &result, nbnd, options.control.ethr)?;

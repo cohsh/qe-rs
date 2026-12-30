@@ -1,4 +1,5 @@
-//! Periodic scalar NC calculations with one species and complex k points.
+//! Periodic scalar NC calculations with multiple atomic species and complex k points.
+//! PW/src/weights.f90, Copyright (C) 2001-2016 Quantum ESPRESSO Foundation.
 //! PW/src/wfcinit.f90, Copyright (C) 2001-2025 Quantum ESPRESSO Foundation.
 //! PW/src/setup.f90, Copyright (C) 2001-2020 Quantum ESPRESSO group.
 //! PW/src/{usnldiag,sum_band}.f90, Copyright (C) 2001-2024 Quantum ESPRESSO
@@ -14,17 +15,20 @@ use super::fft_scalar_FFTW::storage;
 use super::gk_sort::{cartesian_column, k_plus_g_squared};
 use super::hamiltonian::{LocalHamiltonian, PlaneWaveBasis};
 use super::klist::KlistState;
-use super::nonlocal::{AtomicProjectors, Projectors, dimension, product, s_psi, struc_fact};
+use super::nonlocal::{
+    AtomicProjectors, Projectors, SiteBlock, dimension, product, s_psi, struc_fact,
+};
 use super::random_numbers::RandomNumbers;
+use super::read_namelists_module::Smearing;
 use super::vloc_mod::LocalTable;
-use super::{BandGrid, FftDimensions, PwKernelError, iweights};
+use super::{BandGrid, FftDimensions, IntegerWeights, PwKernelError, gweights};
 use crate::cell::volume;
 use crate::constants::{eps8, tpi};
 use crate::fortran::{Complex64 as Z, FArray};
 use crate::lattice::recips;
 use crate::precision::complex_sum;
 use crate::precision::{complex_product, scale_parts};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -85,11 +89,15 @@ impl CubicCell {
             alat,
             at: CUBIC,
             tau: vec![tau],
+            ityp: vec![0],
             gcutm,
             gcutw,
         }
         .setup(
-            upf,
+            vec![upf.to_owned()],
+            None,
+            0,
+            false,
             klist,
             None,
             Some((
@@ -111,14 +119,20 @@ pub struct Crystal {
     pub alat: f64,
     pub at: [[f64; 3]; 3],
     pub tau: Vec<[f64; 3]>,
+    /// Species index for each input atom, zero-based.
+    pub ityp: Vec<usize>,
     pub gcutm: f64,
     pub gcutw: f64,
 }
 
 impl Crystal {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn setup(
         self,
-        upf: &Path,
+        upf: Vec<PathBuf>,
+        smearing: Option<Smearing>,
+        mut nbnd: usize,
+        diago_full_acc: bool,
         mut klist: KlistState,
         mut symmetry: Option<super::symm_base::Symmetry>,
         grid: Option<(FftDimensions, i32)>,
@@ -159,7 +173,14 @@ impl Crystal {
             Some((dims, ngm)) => {
                 PlaneWaveBasis::new(&at, &reciprocal, self.gcutm, self.gcutw, dims, ngm, klist)?
             }
-            None => PlaneWaveBasis::automatic(&at, &reciprocal, self.gcutm, self.gcutw, klist)?,
+            None => PlaneWaveBasis::with_fft_factors(
+                &at,
+                &reciprocal,
+                self.gcutm,
+                self.gcutw,
+                klist,
+                symmetry.as_ref().map(|sym| &sym.fft_fact),
+            )?,
         };
         if basis.gstart() != 2 || basis.npwx() < 1 {
             return Err("missing G=0 or empty basis".into());
@@ -168,31 +189,85 @@ impl Crystal {
             sym.sym_rho_init(&basis)?;
         }
         let lda = basis.npwx() as usize;
-        let atom = AtomicProjectors::from_upf(upf, (self.gcutw * tpiba2).sqrt(), omega)?;
-        let zv = atom.upf.zp.ok_or("missing valence")?;
-        let nelec = self.tau.iter().fold(0., |sum, _| sum + zv);
-        if atom.upf.nlcc != Some(false)
-            || !nelec.is_finite()
-            || nelec <= 0.
-            || nelec % 2. != 0.
-            || nelec > 2. * lda as f64
-        {
-            return Err("expected an even neutral valence without core corrections".into());
+        storage(self.ityp.len(), self.tau.len())?;
+        if self.ityp.iter().any(|&nt| nt >= upf.len()) {
+            return Err("unknown species index".into());
         }
-        let mut strf = vec![Z::default(); basis.gg().len()];
-        let mut phases = Vec::new();
-        for &tau in &self.tau {
-            let site = struc_fact(tau, &bg, basis.mill())?;
-            for (s, &z) in strf.iter_mut().zip(&site.strf) {
-                *s = complex_sum(*s, z);
+        let phases = self
+            .tau
+            .iter()
+            .map(|&tau| struc_fact(tau, &bg, basis.mill()))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let qmax = (self.gcutm * tpiba2).sqrt();
+        let gl = basis.gg();
+        let qmax_rho = qmax.max((tpiba2 * gl.iter().copied().fold(0., f64::max)).sqrt());
+        let mut species = Vec::new();
+        let mut blocks = Vec::new();
+        let mut nkb = 0usize;
+        let mut deeq = Vec::new();
+        let mut pseudo = Vec::new();
+        for (nt, file) in upf.iter().enumerate() {
+            pseudo.push(file.canonicalize()?);
+            let atom = AtomicProjectors::from_upf(file, (self.gcutw * tpiba2).sqrt(), omega)?;
+            let zv = atom.upf.zp.ok_or("missing valence")?;
+            let nh = atom.indv.len();
+            let mut strf = vec![Z::default(); gl.len()];
+            let mut count = 0;
+            for (na, &ityp) in self.ityp.iter().enumerate() {
+                if ityp != nt {
+                    continue;
+                }
+                for (s, &z) in strf.iter_mut().zip(&phases[na].strf) {
+                    *s = complex_sum(*s, z);
+                }
+                blocks.push(SiteBlock {
+                    na,
+                    ofsbeta: nkb,
+                    nh,
+                    start: deeq.len(),
+                });
+                nkb = nkb.checked_add(nh).ok_or("projector count overflow")?;
+                count += 1;
             }
-            phases.push(site);
+            if count == 0 {
+                return Err("unused atomic species".into());
+            }
+            deeq.extend(super::dfunct::newd_nous(&atom));
+            let local = LocalTable::new(&atom, qmax, omega)?;
+            let vloc = local.vloc_of_g(gl, tpiba2)?;
+            let (rhoatg, rhocg) =
+                super::rhoat_mod::density_shells(&atom, qmax_rho, omega, gl, tpiba2)?;
+            species.push(Species {
+                atom,
+                zv,
+                strf,
+                vloc,
+                local_table: local,
+                rhoatg,
+                rhocg,
+            });
         }
-        let local = LocalTable::new(&atom, (self.gcutm * tpiba2).sqrt(), omega)?;
-        let (vltot, v_of_0, vloc) = setlocal(&basis, &local, tpiba2, &strf)?;
+        let nelec = self.ityp.iter().fold(0., |sum, &nt| sum + species[nt].zv);
+        if !nelec.is_finite()
+            || nelec <= 0.
+            || nelec > 2. * lda as f64
+            || smearing.is_none() && nelec % 2. != 0.
+        {
+            return Err("invalid valence or odd electron count with fixed occupations".into());
+        }
+        let min_bands = (nelec / 2.).round() as usize;
+        if nbnd == 0 {
+            nbnd = min_bands;
+            if smearing.is_some() {
+                nbnd = (nbnd + 4).max((1.2 * nelec / 2.).round() as usize);
+            }
+        }
+        if nbnd < min_bands || nbnd > lda {
+            return Err("invalid number of bands".into());
+        }
+        let (vltot, v_of_0) = setlocal(&basis, &species)?;
+        let core = super::rhoat_mod::set_rhoc(&basis, &species)?;
         let list = basis.klist();
-        let nh = atom.indv.len();
-        let nkb = product(nh, self.tau.len())?;
         let igk_k = list
             .igk_k
             .as_ref()
@@ -205,24 +280,22 @@ impl Crystal {
             let start = (ik as usize - 1) * lda;
             let igk = &igk_k[start..start + npw];
             let xk = cartesian_column(&list.xk, ik)?;
-            let mut vkb = Vec::with_capacity(product(nkb, lda)?);
-            for (phase, &tau) in phases.iter().zip(&self.tau) {
-                let ctx = super::uspp_init::ProjectorContext {
-                    atom: &atom,
-                    npwx: lda,
-                    g: basis.g(),
-                    phases: phase,
-                    tau,
-                    tpiba,
-                };
-                vkb.extend(super::uspp_init::init_us_2(igk, xk, ctx)?);
+            let vkb = super::uspp_init::ProjectorSet {
+                basis: &basis,
+                cell: &self,
+                species: &species,
+                phases: &phases,
+                blocks: &blocks,
+                igk,
+                xk,
             }
+            .columns()?;
             let projectors = Projectors {
                 nkb,
                 vkb,
-                deeq: super::dfunct::newd_nous(&atom),
+                deeq: deeq.clone(),
             };
-            let (h_diag, s_diag) = usnldiag(&h, &projectors, v_of_0, lda, nh)?;
+            let (h_diag, s_diag) = usnldiag(&h, &projectors, v_of_0, lda, &blocks)?;
             points.push(KPoint {
                 projectors,
                 h_diag,
@@ -231,7 +304,7 @@ impl Crystal {
         }
         Ok(StationaryIons {
             cell: self,
-            pseudo: upf.canonicalize()?,
+            pseudo,
             symmetry,
             dft: settings.params,
             bg,
@@ -239,12 +312,15 @@ impl Crystal {
             omega,
             tpiba2,
             nelec,
-            zv,
-            atom,
+            species,
+            phases,
+            blocks,
+            nbnd,
+            smearing,
+            diago_full_acc,
+            core,
             points,
-            strf,
             vltot,
-            vloc,
             v_of_0,
         })
     }
@@ -256,9 +332,19 @@ pub struct KPoint {
     pub s_diag: Vec<f64>,
 }
 
+pub(super) struct Species {
+    pub atom: AtomicProjectors,
+    pub zv: f64,
+    pub strf: Vec<Z>,
+    pub vloc: Vec<f64>,
+    pub local_table: LocalTable,
+    pub rhoatg: Vec<f64>,
+    pub rhocg: Option<super::rhoat_mod::CoreShells>,
+}
+
 pub struct StationaryIons {
     pub cell: Crystal,
-    pseudo: std::path::PathBuf,
+    pub pseudo: Vec<PathBuf>,
     pub(super) symmetry: Option<super::symm_base::Symmetry>,
     pub(super) dft: crate::xc::dft_setting_params::DftSettingParams,
     pub bg: [[f64; 3]; 3],
@@ -266,28 +352,36 @@ pub struct StationaryIons {
     pub omega: f64,
     pub tpiba2: f64,
     pub nelec: f64,
-    pub zv: f64,
-    pub(super) atom: AtomicProjectors,
+    pub nbnd: usize,
+    pub smearing: Option<Smearing>,
+    pub(super) diago_full_acc: bool,
+    pub(super) species: Vec<Species>,
+    pub(super) blocks: Vec<SiteBlock>,
+    pub(super) phases: Vec<super::nonlocal::StructureFactors>,
+    pub(super) core: Option<Density>,
     pub points: Vec<KPoint>,
-    pub(super) strf: Vec<Z>,
     pub vltot: Vec<f64>,
-    pub(super) vloc: Vec<f64>,
     pub v_of_0: f64,
 }
 
-fn setlocal(
-    basis: &PlaneWaveBasis,
-    local: &LocalTable,
-    tpiba2: f64,
-    strf: &[Z],
-) -> Result<(Vec<f64>, f64, Vec<f64>)> {
-    let vloc = local.vloc_of_g(basis.gg(), tpiba2)?;
-    let mut aux = strf.to_vec();
-    for (a, &v) in aux.iter_mut().zip(&vloc) {
-        *a = scale_parts(*a, v);
+/// Superpose species-resolved radial functions with the same structure
+/// factors for the local potential and the two atomic densities.
+pub(super) fn superpose(species: &[Species], field: impl Fn(&Species) -> Option<&[f64]>) -> Vec<Z> {
+    let mut aux = vec![Z::default(); species[0].strf.len()];
+    for sp in species {
+        if let Some(values) = field(sp) {
+            for ((v, &s), &r) in aux.iter_mut().zip(&sp.strf).zip(values) {
+                *v = complex_sum(*v, scale_parts(s, r));
+            }
+        }
     }
+    aux
+}
+
+fn setlocal(basis: &PlaneWaveBasis, species: &[Species]) -> Result<(Vec<f64>, f64)> {
+    let aux = superpose(species, |sp| Some(&sp.vloc));
     let v_of_0 = if basis.gg()[0] < eps8 { aux[0].re } else { 0. };
-    Ok((basis.density_grid()?.rho_g2r_1spin(&aux)?, v_of_0, vloc))
+    Ok((basis.density_grid()?.rho_g2r_1spin(&aux)?, v_of_0))
 }
 
 fn usnldiag(
@@ -295,21 +389,20 @@ fn usnldiag(
     p: &Projectors,
     v_of_0: f64,
     lda: usize,
-    nh: usize,
+    blocks: &[SiteBlock],
 ) -> Result<(Vec<f64>, Vec<f64>)> {
     let npw = h.g2kin().len();
     storage(p.vkb.len(), product(lda, p.nkb)?)?;
-    storage(p.deeq.len(), product(nh, nh)?)?;
     let mut h_diag: Vec<_> = h.g2kin().iter().map(|&g| g + v_of_0).collect();
-    usnldiag_k(&mut h_diag, p, lda, nh);
+    usnldiag_k(&mut h_diag, p, lda, blocks)?;
     Ok((h_diag, vec![1.; npw]))
 }
 
-fn usnldiag_k(h_diag: &mut [f64], p: &Projectors, lda: usize, nh: usize) {
-    if nh == 0 {
-        return;
-    }
-    for offset in (0..p.nkb).step_by(nh) {
+fn usnldiag_k(h_diag: &mut [f64], p: &Projectors, lda: usize, blocks: &[SiteBlock]) -> Result<()> {
+    for site in blocks {
+        let nh = site.nh;
+        let offset = site.ofsbeta;
+        let deeq = site.coupling(p)?;
         for (ig, d) in h_diag.iter_mut().enumerate() {
             for ih in 0..nh {
                 for jh in 0..nh {
@@ -318,11 +411,12 @@ fn usnldiag_k(h_diag: &mut [f64], p: &Projectors, lda: usize, nh: usize) {
                         p.vkb[ig + (offset + jh) * lda].conj(),
                     )
                     .re;
-                    *d += p.deeq[ih + jh * nh] * ar;
+                    *d += deeq[ih + jh * nh] * ar;
                 }
             }
         }
     }
+    Ok(())
 }
 
 pub struct Density {
@@ -337,12 +431,21 @@ pub struct ElectronicState {
     pub spsi: Vec<Z>,
     pub wg: Vec<f64>,
     pub ef: f64,
+    pub demet: f64,
     pub eband: f64,
     pub rho: Density,
     pub charge: f64,
 }
 
 impl StationaryIons {
+    pub fn has_nlcc(&self) -> bool {
+        self.core.is_some()
+    }
+
+    pub(super) fn site(&self, na: usize) -> &Species {
+        &self.species[self.cell.ityp[na]]
+    }
+
     /// Random starting columns in Fortran (npwx,nbnd,nks) order.
     pub fn init_wfc(&self, nbnd: usize) -> Result<Vec<Z>> {
         let mut random = RandomNumbers::default();
@@ -407,12 +510,12 @@ impl StationaryIons {
         h.h_psi(lda, m, psi, vrs, out)?;
         point
             .projectors
-            .add_sites(lda, h.g2kin().len(), m, psi, out, self.atom.indv.len())?;
+            .add_sites(lda, h.g2kin().len(), m, psi, out, &self.blocks)?;
         Ok(())
     }
 
     pub fn fixed(&self, evc: Vec<Z>, vrs: &[f64], ethr: f64) -> Result<ElectronicState> {
-        self.bands(evc, vrs, ethr, false, false)
+        self.bands(evc, vrs, ethr, false, false, &[])
     }
 
     /// PW/src/non_scf.f90, Copyright (C) 2001-2013 Quantum ESPRESSO group.
@@ -435,7 +538,16 @@ impl StationaryIons {
                     .into(),
             );
         }
-        let field = self.v_of_rho(&scf.state.rho)?;
+        self.bands_from_density(&scf.state.rho, nbnd, ethr)
+    }
+
+    pub fn bands_from_density(
+        &self,
+        rho: &Density,
+        nbnd: usize,
+        ethr: f64,
+    ) -> Result<DavidsonOutput> {
+        let field = self.v_of_rho(rho)?;
         self.c_bands_nscf(nbnd, &self.set_vrs(&field.v)?, ethr)
     }
 
@@ -449,7 +561,7 @@ impl StationaryIons {
             return Err("unsupported number of bands for this basis".into());
         }
         let mut evc = self.init_wfc(nbnd)?;
-        self.solve_columns(&mut evc, vrs, ethr, true, false)
+        self.solve_columns(&mut evc, vrs, ethr, true, false, &[])
     }
 
     fn solve_columns(
@@ -459,13 +571,16 @@ impl StationaryIons {
         ethr: f64,
         rotate: bool,
         lscf: bool,
+        btype: &[i32],
     ) -> Result<DavidsonOutput> {
         let lda = self.basis.npwx() as usize;
         let nks = self.points.len();
         let nbnd = evc.len() / lda / nks;
         if !ethr.is_finite()
             || ethr <= 0.
-            || nbnd < (self.nelec / 2.) as usize
+            || nbnd == 0
+            || nbnd < (self.nelec / 2.).round() as usize
+            || !btype.is_empty() && btype.len() != nbnd * nks
             || self.points.iter().any(|p| nbnd > p.h_diag.len() / 2)
             || evc.len() != lda * nbnd * nks
             || evc.iter().any(|z| !z.re.is_finite() || !z.im.is_finite())
@@ -479,15 +594,30 @@ impl StationaryIons {
             dav_iter: 0,
             nhpsi: 0,
         };
+        let occupied = vec![1; nbnd];
         for (i, columns) in evc.chunks_exact_mut(lda * nbnd).enumerate() {
+            let types = if btype.is_empty() {
+                &occupied[..]
+            } else {
+                &btype[i * nbnd..(i + 1) * nbnd]
+            };
             let ik = dimension(i + 1)?;
             let h = self.basis.at_k(ik, self.tpiba2)?;
             let n = h.g2kin().len();
             if rotate {
                 self.rotate_wfc(ik, n, nbnd, columns, vrs)?;
             }
-            let out =
-                self.diag_bands_k(&self.points[i], &h, vrs, nbnd, columns, ethr, rotate, lscf)?;
+            let out = self.diag_bands_k(
+                &self.points[i],
+                &h,
+                vrs,
+                nbnd,
+                columns,
+                ethr,
+                rotate,
+                lscf,
+                types,
+            )?;
             solver.notcnv += out.notcnv;
             solver.e.extend(out.e);
             solver.dav_iter += out.dav_iter;
@@ -503,8 +633,9 @@ impl StationaryIons {
         ethr: f64,
         rotate: bool,
         lscf: bool,
+        btype: &[i32],
     ) -> Result<ElectronicState> {
-        let solver = self.solve_columns(&mut evc, vrs, ethr, rotate, lscf)?;
+        let solver = self.solve_columns(&mut evc, vrs, ethr, rotate, lscf, btype)?;
         let lda = self.basis.npwx() as usize;
         let nks = self.points.len();
         let nbnd = solver.e.len() / nks;
@@ -525,20 +656,7 @@ impl StationaryIons {
             )?;
             s_psi(lda, n, nbnd, columns, &mut spsi[range])?;
         }
-        let et = FArray::from_vec([nbnd, nks], [1, 1], solver.e.clone())?;
-        let isk = FArray::from_vec([nks], [1], vec![1; nks])?;
-        let bands = BandGrid {
-            et: &et,
-            nbnd: dimension(nbnd)?,
-            nks: dimension(nks)?,
-            wk: self.basis.klist().wk.as_ref().ok_or("missing k weight")?,
-            is: 0,
-            isk: &isk,
-        };
-        let mut weights = FArray::uninitialized([nbnd, nks], [1, 1])?;
-        let mut ef = 0.;
-        iweights(&bands, self.nelec, false, &mut ef, &mut weights)?;
-        let wg = weights.as_defined_slice()?.to_vec();
+        let (wg, ef, demet) = self.weights(&solver.e)?;
         let eband = e_band(&wg, &solver.e);
         let rho = self.sum_band_k(&evc, &wg, nbnd)?;
         let charge = self.omega * rho.of_g[0].re;
@@ -552,10 +670,76 @@ impl StationaryIons {
             spsi,
             wg,
             ef,
+            demet,
             eband,
             rho,
             charge,
         })
+    }
+
+    /// Return (wg, ef, demet) in band-major order. Both energies are in Ry.
+    pub fn weights(&self, et: &[f64]) -> Result<(Vec<f64>, f64, f64)> {
+        let nks = self.points.len();
+        if nks == 0 || et.is_empty() || et.len() % nks != 0 || et.iter().any(|x| !x.is_finite()) {
+            return Err("expected a finite spectrum at every k point".into());
+        }
+        let nbnd = et.len() / nks;
+        let et = FArray::from_vec([nbnd, nks], [1, 1], et.to_vec())?;
+        let isk = FArray::from_vec([nks], [1], vec![1; nks])?;
+        let bands = BandGrid {
+            et: &et,
+            nbnd: dimension(nbnd)?,
+            nks: dimension(nks)?,
+            wk: self.basis.klist().wk.as_ref().ok_or("missing k weight")?,
+            is: 0,
+            isk: &isk,
+        };
+        let mut weights = FArray::uninitialized([nbnd, nks], [1, 1])?;
+        let mut state = IntegerWeights {
+            noncolin: false,
+            nelec: self.nelec,
+            two_fermi_energies: None,
+            ef: 0.,
+            ef_up: 0.,
+            ef_dw: 0.,
+            demet: 0.,
+        };
+        if let Some(Smearing { degauss, ngauss }) = self.smearing {
+            for warning in gweights(
+                &bands,
+                self.nelec,
+                degauss,
+                ngauss,
+                &mut state.ef,
+                &mut state.demet,
+                &mut weights,
+            )? {
+                eprintln!("efermig: {warning:?}");
+            }
+        } else {
+            state.weights(&bands, &mut weights)?;
+        }
+        Ok((weights.as_defined_slice()?.to_vec(), state.ef, state.demet))
+    }
+
+    /// sum_band updates the empty-state flags for the next diagonalization.
+    pub(super) fn band_types(&self, wg: &[f64]) -> Result<Vec<i32>> {
+        let wk = self.basis.klist().wk.as_ref().ok_or("missing k weight")?;
+        let mut btype = vec![1; wg.len()];
+        let nbnd = wg.len() / self.points.len();
+        if !self.diago_full_acc {
+            for ik in 0..self.points.len() {
+                let weight = *wk.get([dimension(ik + 1)?])?;
+                if weight > 0. {
+                    for j in ik * nbnd..(ik + 1) * nbnd {
+                        if wg[j] / weight < 0.01 {
+                            btype[j] = 0;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(btype)
     }
 
     fn rotate_wfc(
@@ -582,9 +766,9 @@ impl StationaryIons {
         ethr: f64,
         lrot: bool,
         lscf: bool,
+        btype: &[i32],
     ) -> Result<DavidsonOutput> {
         let n = h.g2kin().len();
-        let btype = vec![1; nbnd];
         for ntry in 1..=6 {
             let out = cegterg(
                 |lda, m, psi, out| self.action(point, h, vrs, lda, m, psi, out),
@@ -594,7 +778,7 @@ impl StationaryIons {
                 2 * nbnd,
                 evc,
                 ethr,
-                &btype,
+                btype,
                 lrot,
                 &point.h_diag,
             )?;

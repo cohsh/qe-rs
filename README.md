@@ -1,31 +1,31 @@
 # qe-rs
 
-An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/tree/qe-7.6). The serial solver runs small periodic calculations with a single atomic species. The library includes numerical routines from PWscf, PHonon, EPW, Wannier90, NEB, CPV and their dependencies.
+An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/tree/qe-7.6). The serial solver runs small periodic calculations with multiple atomic species. The library includes numerical routines from PWscf, PHonon, EPW, Wannier90, NEB, CPV and their dependencies.
 
-**Early development.** The `qe-pw` command accepts a documented subset of PWscf input. General `pw.x` compatibility, restart files, parallel execution and coupled workflows remain open.
+**Early development.** The `qe-pw` command accepts a documented subset of PWscf input. General `pw.x` compatibility, complete restart directories, parallel execution and coupled workflows remain open.
 
 ## Porting status
 
 <!-- port-status:start -->
 
-**1,068 / 9,988 source files (10.69%)** have Rust mappings covering 1,606 routines.
+**1,099 / 9,988 source files (11.00%)** have Rust mappings covering 1,652 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `███▎················` | 52 / 325 | 16.00% | 39 | 10 | 3 |
-| `PHonon` | `█▊··················` | 22 / 260 | 8.46% | 22 | 0 | 0 |
-| `PP` | `▍···················` | 3 / 150 | 2.00% | 3 | 0 | 0 |
+| `PW` | `███▉················` | 63 / 325 | 19.38% | 47 | 13 | 3 |
+| `PHonon` | `█▊··················` | 23 / 260 | 8.85% | 23 | 0 | 0 |
+| `PP` | `▌···················` | 4 / 150 | 2.67% | 4 | 0 | 0 |
 | `EPW` | `██··················` | 14 / 142 | 9.86% | 12 | 2 | 0 |
 | `external/wannier90` | `█▌··················` | 10 / 129 | 7.75% | 9 | 1 | 0 |
 | `CPV` | `▉···················` | 5 / 122 | 4.10% | 5 | 0 | 0 |
 | `NEB` | `████▎···············` | 8 / 38 | 21.05% | 8 | 0 | 0 |
-| `Modules` | `██▎·················` | 23 / 205 | 11.22% | 13 | 8 | 2 |
+| `Modules` | `██▉·················` | 29 / 205 | 14.15% | 19 | 8 | 2 |
 | `FFTXlib` | `███·················` | 7 / 47 | 14.89% | 3 | 1 | 3 |
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 1 | 4 | 0 |
-| `upflib` | `████████▉···········` | 27 / 61 | 44.26% | 13 | 13 | 1 |
+| `upflib` | `██████████▏·········` | 31 / 61 | 50.82% | 16 | 14 | 1 |
 | `XClib` | `████████████▉·······` | 20 / 31 | 64.52% | 8 | 8 | 4 |
 | `external/lapack` | `██▊·················` | 863 / 6,249 | 13.81% | 845 | 17 | 1 |
-| `Other sources` | `▏···················` | 9 / 2,143 | 0.42% | 8 | 1 | 0 |
+| `Other sources` | `▏···················` | 17 / 2,143 | 0.79% | 16 | 1 | 0 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
 | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 989 have numerical comparisons for the mapped scope, 65 have partial checks and 14 have implementation records only.
+Of the mapped files, 1016 have numerical comparisons for the mapped scope, 69 have partial checks and 14 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -78,11 +78,27 @@ project=$PWD
   "$project/target/release/qe-pw" -in "$project/tests/pw/si.in" --bands "$project/tests/pw/si-bands.in")
 ```
 
-The solver accepts scalar, nonmagnetic, neutral, closed-shell calculations with numerical norm-conserving UPFs, no nonlinear core charge, fixed occupations, a common smooth and dense grid, and Davidson diagonalization. The [input examples](tests/pw) explicitly select the functional, starting potential, orbitals, thresholds and mixing parameters. Both examples request PZ LDA with PBE-generated potentials. Set `input_dft='PBE'` in both inputs for native PBE. The small cutoffs and meshes serve numerical regression. Check convergence separately for material predictions.
+The scalar solver supports neutral systems, norm-conserving UPFs with or without nonlinear core corrections, a common smooth and dense grid and Davidson diagonalization. The [input examples](tests/pw) explicitly select the functional, initial state, thresholds and mixing parameters. Both Ar and Si examples use PZ LDA with PBE-generated potentials. Select `input_dft='PBE'` in both inputs for PBE. The small cutoffs and meshes serve numerical regression. Check convergence separately for material predictions.
+
+For a compound, [mgo.in](tests/pw/mgo.in) reads the two potentials from the pinned D3Q submodule. For a metal, [al.in](tests/pw/al.in) uses six bands and Gaussian smearing. Other supported values for `smearing` include `mp`, `mv` and `fd`. To reproduce the SCF, NSCF and DOS calculation in a fresh directory, use an absolute `QE_REFERENCE` path to the pinned checkout, including its submodules.
+
+```sh
+project=$PWD
+solver="$project/target/release/qe-pw"
+(cd "$QE_REFERENCE/external/d3q/Examples/MgO/UPF" && "$solver" -in "$project/tests/pw/mgo.in")
+mkdir al-run && (
+  cd al-run || exit 1
+  cp "$QE_REFERENCE/external/d3q/Examples/Tutorial2016/DAY1-TOTAL_ENERGY/Al.pz-rrkj.UPF" . &&
+  "$solver" -in "$project/tests/pw/al.in" --density charge-density.dat &&
+  "$solver" -in "$project/tests/pw/al-nscf.in" --density charge-density.dat --dos "$project/tests/pw/al-dos.in"
+)
+```
+
+The second process reads the saved density and solves on a shifted 3×3×3 grid. Its `al.dos` file contains energy in eV, DOS in states per eV and the integrated number of states. The density records use the serial little-endian unformatted layout with four-byte markers. Reuse them only for the same crystal, potentials, functional and ordered G basis. The file does not describe atom positions or potentials. Output files must be new.
 
 - Supply `ibrav` and indexed `celldm` values or `ibrav=0` with `CELL_PARAMETERS alat`. Use `ATOMIC_POSITIONS` in crystal, alat or bohr units and `K_POINTS` in crystal, tpiba or automatic form. The solver sizes the grid and plane-wave basis from the cutoff.
-- With `nosym=.true.`, supply k points explicitly or use an automatic mesh with the requested time-reversal setting. Point-group reduction currently requires a full symmorphic cubic group and a compatible isotropic mesh.
-- Output includes SCF iterations, energies in Ry, k-point weights, band energies, occupations, electron count and complex density coefficients by Miller triplet. With `tprnfor=.true.` it also reports Cartesian forces and their components in Ry/bohr. The command writes to standard output. It does not create QE save directories.
+- With `nosym=.true.`, supply k points explicitly or use an automatic mesh with the requested time-reversal setting. Automatic grids can use species-preserving crystal symmetry, including compatible fractional translations. The tests cover face-centred cells, diamond Si and a body-centred basis.
+- Output includes SCF iterations, energies in Ry, k-point weights, band energies, occupations, electron count and complex density coefficients by Miller triplet. With `tprnfor=.true.` it also reports Cartesian forces and their components in Ry/bohr. Use `tstress=.true.` to print the Cartesian stress in Ry/bohr³. It does not create QE save directories.
 
 The [direct comparison](VERIFY.md#direct-pwscf-comparison) uses the unmodified QE executable, identical input bytes and the same potential for each side. The results below were obtained on the small regression grids. Both programs reached the same stopping iteration in each case.
 
@@ -93,6 +109,13 @@ The [direct comparison](VERIFY.md#direct-pwscf-comparison) uses the unmodified Q
 | Ar, cubic symmetry | PZ | 4 reduced from 64 | 11 | −70.6474147319 |
 | Si, diamond | PZ | 8 | 12 | −15.4385189492 |
 | Si, diamond | PBE | 8 | 13 | −15.4549117258 |
+| Si, displaced with core correction | PZ | 8 | 13 | −16.6771744183 |
+| MgO, displaced | PBE | 8 | 13 | −121.6210155361 |
+| MgO, rock salt | PBE | 2 reduced from 8 | 15 | −121.6215731741 |
+| Al, Gaussian | PZ | 8 | 8 | −4.1658696470 |
+| Al, Methfessel–Paxton | PZ | 8 | 8 | −4.1579105949 |
+| Al, Marzari–Vanderbilt | PZ | 8 | 8 | −4.1577817378 |
+| Al, Fermi–Dirac | PZ | 8 | 8 | −4.1887029559 |
 
 The equivalent explicit-cell Ar input reproduces the first row. The general `pw.x` entry remains marked unavailable in the program table. The `qe-pw` command implements only the modes described here.
 
@@ -127,6 +150,13 @@ Build these commands with `cargo build --release --locked --offline --bins`. Eac
 
 | Rust command | Tested input and observable |
 | --- | --- |
+| `create_qlist` | Generate a time-reversal q-point list for a uniform mesh. |
+| `kpoints_band_str_unfold` | Map a band path into a supercell and optionally interpolate its points. |
+| `rotate` | Rotate a structure-factor file through the selected angular sectors. |
+| `jdos_gaus` | Integrate broadened transitions from a ZG eigenvalue file. |
+| `memory_pw4gww` | Estimate PW4GWW memory from matrix dimensions and process counts. |
+| `abcoeff_to_eps` | Evaluate dielectric spectra from Lanczos coefficients along three axes. |
+| `plotproj` | Select scalar projected bands from orbital-index ranges. |
 | `cell2ibrav` | Read lattice vectors and report the Bravais lattice and parameters. |
 | `ibrav2cell` | Convert indexed SYSTEM lattice parameters and explicitly supplied rotation angles to cell vectors. |
 | `pwi2xsf` | Convert preprocessed explicit-cell inputs and image sequences to XSF with `ibrav=0`. |

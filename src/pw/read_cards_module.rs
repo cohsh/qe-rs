@@ -135,7 +135,15 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
         }
         match card {
             "atomic_species" if species.is_none() && mode.is_empty() => {
-                species = Some(card_atomic_species(&mut input)?)
+                let mut table = Vec::new();
+                for _ in 0..params.ntyp {
+                    let (label, file) = card_atomic_species(&mut input)?;
+                    if table.iter().any(|(name, _)| name == &label) {
+                        return Err("duplicate atomic species".into());
+                    }
+                    table.push((label, run.join(&params.pseudo_dir).join(file)));
+                }
+                species = Some(table)
             }
             "atomic_positions" if positions.is_none() => {
                 positions = Some((
@@ -170,11 +178,18 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
         *a /= alat;
     }
     let bg = recips(at[0], at[1], at[2]);
-    let (name, file) = species.ok_or("missing ATOMIC_SPECIES")?;
+    let species = species.ok_or("missing ATOMIC_SPECIES")?;
     let (mode, atoms) = positions.ok_or("missing ATOMIC_POSITIONS")?;
-    if atoms.iter().any(|(symbol, _)| symbol != &name) {
-        return Err("unknown atomic species".into());
-    }
+    let ityp = atoms
+        .iter()
+        .map(|(symbol, _)| {
+            species
+                .iter()
+                .position(|(label, _)| label == symbol)
+                .ok_or("unknown atomic species")
+        })
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let upf = species.into_iter().map(|(_, path)| path).collect();
     let mut tau = FArray::from_vec(
         [3, params.nat],
         [1, 1],
@@ -198,10 +213,12 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
     let points = points.ok_or("missing K_POINTS")?;
     let symmetry = if params.nosym {
         None
-    } else if params.ibrav == 1 {
-        Some(Symmetry::cubic(&tau)?)
     } else {
-        return Err("symmetry requires a simple cubic Bravais lattice".into());
+        let mut group = Symmetry::crystal(at, bg, &tau, &ityp, params.nofrac)?;
+        if params.allfrac {
+            group.fft_fact = [1; 3];
+        }
+        Some(group)
     };
     let klist = points.grid(&bg, params.noinv, symmetry.as_ref())?;
     let (mut ecutwfc, mut ecutrho) = (params.ecutwfc, params.ecutrho);
@@ -230,11 +247,15 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
         alat,
         at,
         tau,
+        ityp,
         gcutw: ecutwfc / tpiba2,
         gcutm: cutoff.dual * ecutwfc / tpiba2,
     };
     cell.setup(
-        &run.join(&params.pseudo_dir).join(file),
+        upf,
+        params.smearing,
+        params.nbnd,
+        params.diago_full_acc,
         klist,
         symmetry,
         None,

@@ -98,7 +98,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
                            or (row["output_files"], row["free_energy_rows"])
                            != (rows[0]["output_files"], rows[0]["free_energy_rows"]) for row in rows):
                 raise ValueError("incomplete phonon free-energy comparison")
-        if name in ("wannier_projection", "w90_interpolation", "cp_dynamics", "path_dynamics", "wigner_cells", "cubic_symmetry", "epw_transport"):
+        if name in ("wannier_projection", "w90_interpolation", "cp_dynamics", "path_dynamics", "wigner_cells", "cubic_symmetry", "ph_response", "epw_transport"):
             sizes = import_module("validate_" + name).SIZES
             if any(row["stage_values"] != {key: n*report["cases"] for key,n in sizes.items()}
                    or row["output_values"] != sum(sizes.values())*report["cases"] for row in rows):
@@ -125,7 +125,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
                     raise ValueError("missing electronic state measurements")
             if any(row["output_values"] != driver.WIDTH * report["cases"] for row in rows):
                 raise ValueError(f"incomplete {name} comparison")
-        if name in (*ROUTINE_BATCHES, "ph_asr", "wannier_projection", "cp_dynamics", "wigner_cells", "cubic_symmetry"):
+        if name in (*ROUTINE_BATCHES, "ph_asr", "wannier_projection", "cp_dynamics", "wigner_cells", "cubic_symmetry", "ph_response"):
             required = import_module("validate_" + name).ROUTINES
             if not core.case_coverage(required, report["routines"])["complete"]:
                 raise ValueError("incomplete matrix or vector routine coverage")
@@ -143,7 +143,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
                    for row in rows):
                 raise ValueError("incomplete BLAS rotation coverage")
         if name == "crystal":
-            from validate_crystal import BAND_CASES, CASES, LIMITS
+            from validate_crystal import BAND_CASES, CASES, LIMITS, METALS, NSCF, STRESS_CASES
             if report["cases"]!=len(CASES):
                 raise ValueError("missing direct PW input")
             for row in rows:
@@ -152,7 +152,27 @@ def report_counts(name, report, *, details=None, require_pass=True):
                     raise ValueError("incomplete crystal selection")
                 for r in row["results"]:
                     counts = r["measurements"]
-                    expected = set(LIMITS)
+                    expected = set(LIMITS) | {"fermi", "demet"}
+                    nbnd = CASES[r["case"]][1] // 2
+                    occupation = "occupation"
+                    if r["case"] in METALS:
+                        nbnd, occupation = 6, "fractional"
+                        expected.remove("occupation")
+                        expected.add(occupation)
+                    nscf = 0
+                    if r["case"] == NSCF:
+                        expected.update(("nscf", "nscf_fermi", "dos"))
+                        nscf = 27 * 6
+                        if counts.get("nscf") != nscf or counts.get("dos") != 141:
+                            raise ValueError("incomplete NSCF spectrum or DOS")
+                    if r["case"] in STRESS_CASES:
+                        expected.add("stress")
+                        if counts.get("stress") != 9:
+                            raise ValueError("incomplete stress tensor")
+                    if r["case"] == "si-nlcc":
+                        expected.add("core")
+                        if counts.get("core") != 6:
+                            raise ValueError("incomplete core forces")
                     if r["case"] in BAND_CASES:
                         expected.add("path")
                         if counts.get("path") != 72:
@@ -161,8 +181,8 @@ def report_counts(name, report, *, details=None, require_pass=True):
                             or counts["rho"]!=2*r["ngm"] or len(r["npw"])<2
                             or r["steps"] != [counts["step_energy"]]*2
                             or counts["step_energy"]!=counts["step_residual"]
-                            or counts["eigenvalues"]!=counts["occupation"]
-                            or counts["occupation"]!=len(r["npw"])*(CASES[r["case"]][1]//2)):
+                            or counts["eigenvalues"]+nscf!=counts[occupation]
+                            or counts[occupation]!=len(r["npw"])*nbnd+nscf):
                         raise ValueError("incomplete SCF measurements")
         if name == "scf":
             for row in rows:

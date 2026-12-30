@@ -67,3 +67,56 @@ fn unsupported_settings_and_overlapping_atoms_are_rejected() {
         assert!(prepare(&INPUT.replace(key, value)).is_err(), "{key}");
     }
 }
+
+#[test]
+fn repeated_potential_in_two_species_matches_the_single_species_limit() -> Result<()> {
+    // Reverse species order relative to atom order. The projector blocks
+    // must still act on the same sites, including for the nonlocal force.
+    let two = INPUT
+        .replace("ntyp = 1", "ntyp = 2")
+        .replace(
+            "ATOMIC_SPECIES",
+            "ATOMIC_SPECIES\nAr2 39.948 Ar_ONCV_PBE-1.0.upf",
+        )
+        .replace("Ar 0.45", "Ar2 0.45");
+    let a = prepare(INPUT)?;
+    let b = prepare(&two)?;
+    assert_eq!(b.cell.ityp, [1, 0]);
+    assert_eq!(a.nelec, b.nelec);
+    let psi = a.init_wfc(1)?;
+    let nb = a.basis.npwx() as usize;
+    for (x, y) in a
+        .apply(&a.vltot, &psi[..nb])?
+        .iter()
+        .zip(b.apply(&b.vltot, &psi[..nb])?)
+    {
+        assert!((x.re - y.re).abs() + (x.im - y.im).abs() < 1.0e-12);
+    }
+    assert!((a.ewald()? - b.ewald()?).abs() < 1.0e-12);
+    assert_eq!(
+        a.force_us(&psi, &[0.25, 0.75])?,
+        b.force_us(&psi, &[0.25, 0.75])?
+    );
+    assert!(prepare(&two.replace("Ar2 39.948", "Ar 39.948")).is_err());
+    Ok(())
+}
+
+#[test]
+fn metallic_input_uses_the_weighted_spectrum_in_ry() -> Result<()> {
+    for (name, ngauss) in [("gaussian", 0), ("mp", 1), ("cold", -1), ("fd", -99)] {
+        let input = INPUT.replace(
+            "occupations = 'fixed'",
+            &format!("occupations='smearing', smearing='{name}', degauss=0.05, nbnd=10"),
+        );
+        let ions = prepare(&input)?;
+        let smear = ions.smearing.unwrap();
+        assert_eq!((ions.nbnd, smear.ngauss, smear.degauss), (10, ngauss, 0.05));
+        let levels: Vec<_> = (0..20).map(|i| 0.02 * (i % 10) as f64).collect();
+        let (wg, ef, demet) = ions.weights(&levels)?;
+        assert!((wg.iter().sum::<f64>() - ions.nelec).abs() < 1.0e-10);
+        assert!(ef.is_finite() && demet.is_finite());
+        assert_eq!(wg[7] * 2., wg[17]);
+        assert!(ions.weights(&levels[1..]).is_err());
+    }
+    Ok(())
+}

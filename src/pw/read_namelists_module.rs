@@ -1,4 +1,5 @@
 //! Restricted SCF input from QE 7.6 Modules/read_namelists.f90.
+//! PW/src/set_occupations.f90, Copyright (C) 2019 Quantum ESPRESSO Foundation.
 //! Copyright (C) 2002-2020 Quantum ESPRESSO group. GPL-2.0-or-later.
 //! Rust translation, 2026-12-30. Only scalar settings used by the
 //! serial NC calculation and its file interface are accepted.
@@ -9,9 +10,21 @@ use crate::fortran::list_read::{parse_f64, parse_i32, parse_logical};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Smearing {
+    pub ngauss: i32,
+    pub degauss: f64,
+}
+
 pub struct Namelists {
+    pub ntyp: usize,
+    pub smearing: Option<Smearing>,
+    pub nbnd: usize,
+    pub lnscf: bool,
+    pub diago_full_acc: bool,
     pub pseudo_dir: PathBuf,
     pub tprnfor: bool,
+    pub tstress: bool,
     pub input_dft: String,
     pub bands: Option<usize>,
     pub nat: usize,
@@ -21,6 +34,8 @@ pub struct Namelists {
     pub ecutrho: f64,
     pub noinv: bool,
     pub nosym: bool,
+    pub nofrac: bool,
+    pub allfrac: bool,
     pub control: ScfControl,
     pub mixing_ndim: usize,
 }
@@ -101,6 +116,12 @@ impl Section {
             .remove(key)
             .ok_or_else(|| format!("required setting {key}").into())
     }
+    pub(crate) fn logical(&mut self, key: &str, default: bool) -> Result<bool> {
+        match self.0.remove(key) {
+            Some(s) => Ok(parse_logical(s.as_bytes())?),
+            None => Ok(default),
+        }
+    }
     fn fixed(&mut self, key: &str, expected: &str, required: bool) -> Result<()> {
         match self.0.remove(key) {
             Some(s) if s.eq_ignore_ascii_case(expected) => Ok(()),
@@ -139,12 +160,45 @@ pub(crate) fn number(s: &str) -> Result<f64> {
     Ok(x)
 }
 
+/// Restrict occupations to the two serial methods connected to weights.
+fn set_occupations(system: &mut Section) -> Result<Option<Smearing>> {
+    let occupations = system
+        .0
+        .remove("occupations")
+        .unwrap_or_else(|| "fixed".into());
+    let smearing = system
+        .0
+        .remove("smearing")
+        .unwrap_or_else(|| "gaussian".into());
+    let degauss = match system.0.remove("degauss") {
+        None => 0.,
+        Some(v) => number(&v)?,
+    };
+    match occupations.to_ascii_lowercase().as_str() {
+        "fixed" => return Ok(None),
+        "smearing" if degauss > 0. => (),
+        "smearing" => return Err("smearing requires a positive degauss".into()),
+        _ => return Err("expected fixed or smearing occupations".into()),
+    }
+    let ngauss = match smearing.to_ascii_lowercase().as_str() {
+        "gaussian" | "gauss" => 0,
+        "methfessel-paxton" | "m-p" | "mp" => 1,
+        "marzari-vanderbilt" | "cold" | "m-v" | "mv" => -1,
+        "fermi-dirac" | "f-d" | "fd" => -99,
+        _ => return Err("unknown smearing".into()),
+    };
+    Ok(Some(Smearing { ngauss, degauss }))
+}
+
 pub fn read_namelists(text: &mut &str) -> Result<Namelists> {
     let mut general = Section::read(text, "control")?;
-    let lbands = match general.0.remove("calculation").as_deref() {
-        Some(s) if s.eq_ignore_ascii_case("bands") => true,
-        Some(s) if !s.eq_ignore_ascii_case("scf") => return Err("expected scf or bands".into()),
-        _ => false,
+    let (lbands, lnscf) = match general.0.remove("calculation").as_deref() {
+        Some(s) if s.eq_ignore_ascii_case("bands") => (true, false),
+        Some(s) if s.eq_ignore_ascii_case("nscf") => (false, true),
+        Some(s) if !s.eq_ignore_ascii_case("scf") => {
+            return Err("expected scf, nscf or bands".into());
+        }
+        _ => (false, false),
     };
     let pseudo_dir = PathBuf::from(
         general
@@ -156,17 +210,14 @@ pub fn read_namelists(text: &mut &str) -> Result<Namelists> {
     for key in ["prefix", "outdir", "verbosity", "disk_io"] {
         general.0.remove(key);
     }
-    let tprnfor = general
-        .0
-        .remove("tprnfor")
-        .map(|s| parse_logical(s.as_bytes()))
-        .transpose()?
-        .unwrap_or(false);
+    let tstress = general.logical("tstress", false)?;
+    let tprnfor = general.logical("tprnfor", false)?;
     general.end()?;
     let mut system = Section::read(text, "system")?;
     let nat = usize::try_from(system.integer("nat")?)?;
-    if nat == 0 || system.integer("ntyp")? != 1 {
-        return Err("one species and at least one atom required".into());
+    let ntyp = usize::try_from(system.integer("ntyp")?)?;
+    if ntyp == 0 || nat < ntyp {
+        return Err("expected at least one atom of each species".into());
     }
     let ibrav = system.integer("ibrav")?;
     let celldm = system.real_array::<6>("celldm")?;
@@ -176,30 +227,31 @@ pub fn read_namelists(text: &mut &str) -> Result<Namelists> {
     } else {
         0.
     };
-    system.fixed("occupations", "fixed", false)?;
+    let smearing = set_occupations(&mut system)?;
     let input_dft = system.required("input_dft")?.to_ascii_uppercase();
-    let nosym = system
-        .0
-        .remove("nosym")
-        .map(|s| parse_logical(s.as_bytes()))
-        .transpose()?
-        .unwrap_or(false);
-    let noinv = system
-        .0
-        .remove("noinv")
-        .map(|s| parse_logical(s.as_bytes()))
-        .transpose()?
-        .unwrap_or(false);
-    let bands = if lbands {
-        Some(usize::try_from(system.integer("nbnd")?)?)
+    let nofrac = system.logical("force_symmorphic", false)?;
+    let allfrac = system.logical("use_all_frac", false)?;
+    let nosym = system.logical("nosym", false)?;
+    let noinv = system.logical("noinv", false)?;
+    let nbnd = if system.0.contains_key("nbnd") {
+        usize::try_from(system.integer("nbnd")?)?
     } else {
-        None
+        0
     };
+    let bands = (lbands || lnscf).then_some(nbnd);
+    if bands == Some(0) {
+        return Err("supply nbnd for a fixed-density calculation".into());
+    }
     system.end()?;
     let mut elec = Section::read(text, "electrons")?;
-    elec.fixed("startingpot", if lbands { "file" } else { "atomic" }, false)?;
-    if lbands && !parse_logical(elec.required("diago_full_acc")?.as_bytes())? {
-        return Err("bands requires diago_full_acc=.true.".into());
+    elec.fixed(
+        "startingpot",
+        if bands.is_some() { "file" } else { "atomic" },
+        false,
+    )?;
+    let diago_full_acc = elec.logical("diago_full_acc", false)?;
+    if bands.is_some() && !diago_full_acc {
+        return Err("fixed-density calculations require diago_full_acc=.true.".into());
     }
     elec.fixed("startingwfc", "random", true)?;
     elec.fixed("diagonalization", "david", false)?;
@@ -225,6 +277,11 @@ pub fn read_namelists(text: &mut &str) -> Result<Namelists> {
     }
     elec.end()?;
     Ok(Namelists {
+        lnscf,
+        nbnd,
+        ntyp,
+        smearing,
+        diago_full_acc,
         nat,
         ibrav,
         celldm,
@@ -232,10 +289,13 @@ pub fn read_namelists(text: &mut &str) -> Result<Namelists> {
         ecutrho,
         pseudo_dir,
         tprnfor,
+        tstress,
         input_dft,
         bands,
         noinv,
         nosym,
+        nofrac,
+        allfrac,
         control,
         mixing_ndim,
     })

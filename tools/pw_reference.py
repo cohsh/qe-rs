@@ -1,4 +1,4 @@
-"""Build the pinned serial PWscf executable in a fresh private tree."""
+"""Build the pinned serial PWscf and DOS executables in a fresh private tree."""
 
 import argparse
 import json
@@ -54,11 +54,14 @@ def build(source, output, jobs, optimization):
     subprocess.run(["./configure", *flags], cwd=output, env=env, check=True)
     # The two required submodules are already materialized from the lock.
     subprocess.run(["make", "-j", str(jobs), "update_submodule=:", "pw"], cwd=output, env=env, check=True)
+    subprocess.run(["make", "-C", "PP/src", "-j", str(jobs), "update_submodule=:", "dos.x"],
+                   cwd=output, env=env, check=True)
     exe = output / "bin/pw.x"
     record = dict(
         commits=commits,
         configure=flags,
         executable=oracle.sha(exe.read_bytes()),
+        dos=oracle.sha((output / "bin/dos.x").read_bytes()),
         make_inc=oracle.sha((output / "make.inc").read_bytes()),
         compiler=subprocess.check_output(["gfortran", "--version"], text=True).splitlines()[0],
     )

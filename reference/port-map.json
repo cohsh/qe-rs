@@ -3376,7 +3376,8 @@
     },
     {
       "rust_paths": [
-        "src/pw/iweights.rs"
+        "src/pw/iweights.rs",
+        "src/pw/electrons.rs"
       ],
       "source_blob": "27ad4b64397dff3f4c6c0f51c5b364790b9d3ecc",
       "source_path": "PW/src/weights.f90",
@@ -7019,11 +7020,13 @@
       ],
       "source_blob": "8f2930baa306d42f4cd8d45e17a82aa7ef710f14",
       "source_path": "upflib/vloc_mod.f90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "init_tab_vloc",
         "vloc_of_g",
-        "interp_vloc"
+        "interp_vloc",
+        "interp_dvloc",
+        "dvloc_of_g"
       ],
       "whole_source_implemented": false
     },
@@ -7285,9 +7288,11 @@
       ],
       "source_blob": "d7d3b1ea62ce6dfb1e0679088383da67706bb0d5",
       "source_path": "PW/src/init_us_2.f90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
-        "init_us_2"
+        "init_us_2",
+        "gen_us_dj",
+        "gen_us_dy"
       ],
       "whole_source_implemented": false
     },
@@ -12455,14 +12460,17 @@
       ],
       "source_blob": "581306a12f60739311b2f41157f2f5a59b1ed5d7",
       "source_path": "PW/src/symm_base.f90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "set_sym_bl",
         "inverse_s",
         "sgam_at",
         "checksym",
         "find_sym",
-        "check_grid_sym"
+        "check_grid_sym",
+        "copy_sym",
+        "is_group",
+        "mcm"
       ],
       "whole_source_implemented": false
     },
@@ -12497,13 +12505,14 @@
       ],
       "source_blob": "3a2aaa729481e25fe21ccc02af2e3e6594a8315a",
       "source_path": "PW/src/symme.f90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "sym_rho_init",
         "sym_rho_init_shells",
         "sym_rho",
         "sym_rho_serial",
-        "symvector"
+        "symvector",
+        "symmatrix"
       ],
       "whole_source_implemented": false
     },
@@ -13374,11 +13383,391 @@
         "get_file_name"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/read_namelists_module.rs"
+      ],
+      "source_blob": "8ae34ee4993ba83eaa349afdf37c1e6de3d804e4",
+      "source_path": "PW/src/set_occupations.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "set_occupations"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/rhoc_mod.rs",
+        "src/pw/vloc_mod.rs"
+      ],
+      "source_blob": "0c52f13aaa81efb016416039c089c9f0b78c4d7d",
+      "source_path": "upflib/rhoc_mod.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "init_tab_rhc",
+        "interp_rhc",
+        "interp_drhc",
+        "interp_dtab"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/forces.rs"
+      ],
+      "source_blob": "b1959243958a9fd522ad1663a7f00f36d064feb3",
+      "source_path": "PW/src/force_cc.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "force_cc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/rhoat_mod.rs"
+      ],
+      "source_blob": "6924ac088c92f6829b0a7cc153ddc38445e08b91",
+      "source_path": "PW/src/set_rhoc.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "set_rhoc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/stress.rs"
+      ],
+      "source_blob": "6ba03a0290a5b6f88fda6886542f5124c355b68a",
+      "source_path": "PW/src/stress.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "stress"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/stress.rs"
+      ],
+      "source_blob": "b616e737f7626959b8d0c619cdb5f047015471e5",
+      "source_path": "PW/src/stres_ewa.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "stres_ewa"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/stress.rs"
+      ],
+      "source_blob": "ffb1fd44ad46fa21cb979741ae476283834e44fc",
+      "source_path": "PW/src/stres_har.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "stres_har"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/stress.rs"
+      ],
+      "source_blob": "39546d61e72fd09d0b1c97768eb7d0f9dc98ea59",
+      "source_path": "PW/src/stres_loc.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "stres_loc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/stress.rs"
+      ],
+      "source_blob": "3c6d6e35bdef66e30cdcd20fcd7512610480d680",
+      "source_path": "PW/src/stres_knl.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "stres_knl"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/stress.rs"
+      ],
+      "source_blob": "588501c5a1b5b215e17dad6db9ed0c7c9aa40eb8",
+      "source_path": "PW/src/stres_gradcorr.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "stres_gradcorr"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/stress.rs"
+      ],
+      "source_blob": "771049361675d61bccb49d22bacfe37027dc5621",
+      "source_path": "PW/src/stres_cc.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "stres_cc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/stress.rs"
+      ],
+      "source_blob": "b20d11b862cb6a5e47d4896a87827431ed6800b9",
+      "source_path": "PW/src/stres_us.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "stres_us",
+        "stres_us_k"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/nonlocal.rs"
+      ],
+      "source_blob": "0f7a88c1a5a04daf67fc022c275709a5734272a1",
+      "source_path": "upflib/gen_us_dj.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "gen_us_dj_base"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/nonlocal.rs"
+      ],
+      "source_blob": "051c3437eab8e8f770877875007977b534aee3fd",
+      "source_path": "upflib/gen_us_dy.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "gen_us_dy_base"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/nonlocal.rs"
+      ],
+      "source_blob": "1a97f9b015cb8372e3f8c4bef5d128c422059f33",
+      "source_path": "upflib/dylmr2.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "dylmr2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/io_base.rs"
+      ],
+      "source_blob": "ef778bd079d652f913daad51569d25160394e8d9",
+      "source_path": "Modules/io_base.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "write_rhog",
+        "read_rhog"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/response.rs"
+      ],
+      "source_blob": "94123ba9a287849cc64569cd3d08db75a4f8b2e0",
+      "source_path": "LR_Modules/setqmod.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "setqmod"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/response.rs"
+      ],
+      "source_blob": "32ce36797b84fc7a8bc65fccbeb780ba9626adf1",
+      "source_path": "LR_Modules/sgam_lr.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "sgam_lr"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/response.rs"
+      ],
+      "source_blob": "ea0b41813292acaa9ba3d4c32043f0767f05a6a6",
+      "source_path": "LR_Modules/set_kplusq_nc.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "set_kplusq_nc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/response.rs"
+      ],
+      "source_blob": "b8af841307365ea83504a9fc95bfc516860bb259",
+      "source_path": "LR_Modules/mode_group.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "mode_group"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/response.rs"
+      ],
+      "source_blob": "27189bef383c02d2519a13653de42693d1985dca",
+      "source_path": "LR_Modules/qdipol_cryst.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "qdipol_cryst"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/response_operators.rs"
+      ],
+      "source_blob": "43f5b84ae35be8aaf7123954fd68102a369e8714",
+      "source_path": "LR_Modules/h_prec.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "h_prec"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/response_operators.rs"
+      ],
+      "source_blob": "fb4c4172875726389ec99db22c88cf84e372f70e",
+      "source_path": "LR_Modules/h_prec_freq.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "h_prec_freq"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/response_operators.rs"
+      ],
+      "source_blob": "52250992ba35a9fa99671cc48fd4d362aae767cd",
+      "source_path": "LR_Modules/apply_dpot.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "apply_dpot"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/response.rs"
+      ],
+      "source_blob": "55608abb7625b81efe202f1795dcbd863ca32877",
+      "source_path": "Modules/generate_k_along_lines.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "generate_k_along_lines",
+        "generate_k_in_plane"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/response.rs"
+      ],
+      "source_blob": "fd36406bdef1b48a7b19337ba357aea019cd2fe2",
+      "source_path": "Modules/cryst_to_car_2d.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "cryst_to_cart_2d"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/response_operators.rs"
+      ],
+      "source_blob": "f57671545841d83fcb9e2517d7c3df931afcc1fb",
+      "source_path": "Modules/zvscal.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "zvscal"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/response_operators.rs"
+      ],
+      "source_blob": "dee5db16d505098eb14756050993be2a6f3186a6",
+      "source_path": "Modules/pw_dot.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "pw_dot"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/response_operators.rs"
+      ],
+      "source_blob": "a6a50fcb380f91bea0192e854f9c470627414430",
+      "source_path": "Modules/rms_residual.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "rms_residual"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/response_operators.rs"
+      ],
+      "source_blob": "8cc49c944f7aacf2808f640d77f6292d2d04a5b6",
+      "source_path": "PHonon/PH/dwfc.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "dwfc",
+        "d2wfc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/dosg.rs"
+      ],
+      "source_blob": "8c253beab6e4d808a717a43f2dea5f02a1753fc1",
+      "source_path": "PP/src/dosg.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "dos_g"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 1606,
+  "standalone_translated_routine_count": 1652,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",

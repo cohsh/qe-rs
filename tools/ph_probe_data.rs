@@ -10,3 +10,10 @@ pub fn permutations() -> ([[i32; 48]; 2], [i32; 48]) {
     invs[..4].copy_from_slice(&[1, 2, 3, 4]);
     (irt, invs)
 }
+
+/// Space for the full rotation table, starting with the identity.
+pub fn rotations() -> [[[i32; 3]; 3]; 48] {
+    let mut s = [[[0; 3]; 3]; 48];
+    s[0] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    s
+}

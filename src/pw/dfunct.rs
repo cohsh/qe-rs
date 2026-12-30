@@ -3,8 +3,7 @@
 
 use super::nonlocal::AtomicProjectors;
 
-/// With one species, one atom, nspin=1 and no spin-orbit coupling,
-/// deeq(:,:,1,1) receives all of dvan(:,:,1) in the same order.
+/// Each NC site of a species receives its dvan matrix for nspin=1.
 pub fn newd_nous(atom: &AtomicProjectors) -> Vec<f64> {
     atom.dvan.clone()
 }

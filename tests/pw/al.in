@@ -1,0 +1,20 @@
+&CONTROL
+  calculation='scf', prefix='crystal', pseudo_dir='./', outdir='./',
+  verbosity='high', disk_io='low', tprnfor=.true., tstress=.true.
+/
+&SYSTEM
+  ibrav=2, celldm(1)=7.65, nat=1, ntyp=1, nbnd=6,
+  ecutwfc=8.0, input_dft='PZ', occupations='smearing',
+  smearing='gaussian', degauss=0.04, nosym=.true., noinv=.true.
+/
+&ELECTRONS
+  startingpot='atomic', startingwfc='random', diagonalization='david',
+  conv_thr=1.0d-12, diago_thr_init=1.0d-9, diago_full_acc=.true.,
+  mixing_beta=0.3, mixing_ndim=4
+/
+ATOMIC_SPECIES
+Al 26.98154 Al.pz-rrkj.UPF
+ATOMIC_POSITIONS crystal
+Al 0 0 0
+K_POINTS automatic
+2 2 2 1 1 1

@@ -39,11 +39,22 @@ impl PlaneWaveBasis {
         gcutw: f64,
         klist: KlistState,
     ) -> Result<Self, PwKernelError> {
+        Self::with_fft_factors(at, bg, gcutm, gcutw, klist, None)
+    }
+
+    pub(super) fn with_fft_factors(
+        at: &FArray<f64, 2>,
+        bg: &FArray<f64, 2>,
+        gcutm: f64,
+        gcutw: f64,
+        klist: KlistState,
+        fft_fact: Option<&[i32; 3]>,
+    ) -> Result<Self, PwKernelError> {
         if !gcutm.is_finite() || gcutm <= 0. {
             return Err(PwKernelError::UnsupportedWaveGrid);
         }
         let mut desc = fft_type_descriptor::new(FftDimensions::default(), 0);
-        realspace_grid_init(&mut desc, at, bg, gcutm, None)?;
+        realspace_grid_init(&mut desc, at, bg, gcutm, fft_fact)?;
         let mut ngm = 0i32;
         visit_vectors(&desc, false, true, bg, gcutm, |_, _, _, _, _| {
             ngm = ngm.checked_add(1).ok_or(PwKernelError::IntegerOverflow)?;

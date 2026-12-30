@@ -56,3 +56,11 @@ This distribution translates selected components of Quantum ESPRESSO 7.6 and its
 Translated seven serial programs and shared the namelist, formatted input
 and output, input file selection and reciprocal-grid routines. Added
 independent comparisons of standard streams, exit status and output files.
+
+## 2026-12-30 — Compounds, metals and serial response
+
+Extended the existing plane-wave path to multiple NC species, nonlinear
+core corrections, smearing, stress, fractional translations and fixed-density
+calculations. Added charge-density records, a smeared DOS grid and comparisons
+with the original PW and DOS executables. Translated geometry, perturbation,
+orbital derivative and preconditioning routines for serial linear response.

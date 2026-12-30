@@ -1,24 +1,33 @@
-//! Superposed valence densities without spin or initial charge offsets.
+//! Superposed valence and core densities without spin or initial charge offsets.
+//! PW/src/set_rhoc.f90, Copyright (C) 2001-2007 Quantum ESPRESSO group.
 //! QE 7.6 upflib/rhoat_mod.f90, Copyright (C) 2023 Quantum ESPRESSO
 //! Foundation. PW/src/{atomic_rho,potinit}.f90, Copyright (C) 2001-2023
 //! Quantum ESPRESSO group. GPL-2.0-or-later. Rust translation, 2026-12-30.
 
 use super::beta_mod::{dq, table_extent};
-use super::electrons::{Density, Result, StationaryIons};
+use super::electrons::{Density, Result, Species, StationaryIons, superpose};
+use super::hamiltonian::PlaneWaveBasis;
 use super::nonlocal::{AtomicProjectors, dimension};
+use super::rhoc_mod::{init_tab_rhc, interp_drhc, interp_rhc};
 use super::vloc_mod::{interpolate_shells, radial_extent};
 use crate::constants::eps8;
 use crate::fortran::{Complex64, extent};
-use crate::precision::scale_parts;
 use crate::upf::quadrature::simpson;
 use crate::upf::upf_to_internal::array;
 
-fn init_tab_rhoat(atom: &AtomicProjectors, qmax_: f64, omega: f64) -> Result<Vec<f64>> {
+/// The radial sine transform has identical grid and quadrature for the
+/// valence and core tables. Only the input radial measure differs.
+pub(super) fn radial_transform(
+    atom: &AtomicProjectors,
+    qmax_: f64,
+    omega: f64,
+    rho_at: &[f64],
+    factor: f64,
+) -> Result<Vec<f64>> {
     let r = atom.rgrid.r.borrow()?;
     let rab = atom.rgrid.rab.borrow()?;
     let r = r.as_defined_slice()?;
     let msh = radial_extent(r)?;
-    let rho_at = array(&atom.upf.rho_at, "rho_at")?.as_defined_slice()?;
     let rho_at = rho_at.get(..msh).ok_or("truncated radial charge")?;
     let (mut qmax, mut nqx) = (0., 0);
     table_extent(qmax_, &mut qmax, &mut nqx, false)?;
@@ -34,40 +43,67 @@ fn init_tab_rhoat(atom: &AtomicProjectors, qmax_: f64, omega: f64) -> Result<Vec
                 rho_at[ir]
             };
         }
-        tab_rhoat[extent(iq)] = simpson(dimension(msh)?, &aux, rab.as_defined_slice()?)
-            .map_err(super::nonlocal::ProjectorError::from)?
+        tab_rhoat[extent(iq)] = factor
+            * simpson(dimension(msh)?, &aux, rab.as_defined_slice()?)
+                .map_err(super::nonlocal::ProjectorError::from)?
             / omega;
     }
     Ok(tab_rhoat)
+}
+
+fn init_tab_rhoat(atom: &AtomicProjectors, qmax_: f64, omega: f64) -> Result<Vec<f64>> {
+    let rho_at = array(&atom.upf.rho_at, "rho_at")?.as_defined_slice()?;
+    radial_transform(atom, qmax_, omega, rho_at, 1.)
 }
 
 fn interp_rhoat(tab_rhoat: &[f64], gl: &[f64], tpiba2: f64) -> Result<Vec<f64>> {
     Ok(interpolate_shells(tab_rhoat, gl, tpiba2, false)?)
 }
 
+pub(super) struct CoreShells {
+    pub rhocg: Vec<f64>,
+    pub drhocg: Vec<f64>,
+}
+
+pub(super) fn density_shells(
+    atom: &AtomicProjectors,
+    qmax: f64,
+    omega: f64,
+    gl: &[f64],
+    tpiba2: f64,
+) -> Result<(Vec<f64>, Option<CoreShells>)> {
+    let rhoatg = interp_rhoat(&init_tab_rhoat(atom, qmax, omega)?, gl, tpiba2)?;
+    let rhocg = if atom.upf.nlcc.ok_or("missing core correction flag")? {
+        let tab = init_tab_rhc(atom, qmax, omega)?;
+        Some(CoreShells {
+            rhocg: interp_rhc(&tab, gl, tpiba2)?,
+            drhocg: interp_drhc(&tab, gl, tpiba2)?,
+        })
+    } else {
+        None
+    };
+    Ok((rhoatg, rhocg))
+}
+
+pub(super) fn set_rhoc(basis: &PlaneWaveBasis, species: &[Species]) -> Result<Option<Density>> {
+    if !species.iter().any(|sp| sp.rhocg.is_some()) {
+        return Ok(None);
+    }
+    let of_g = superpose(species, |sp| {
+        sp.rhocg.as_ref().map(|core| core.rhocg.as_slice())
+    });
+    let of_r = basis.density_grid()?.rho_g2r_1spin(&of_g)?;
+    Ok(Some(Density { of_r, of_g }))
+}
+
 impl StationaryIons {
-    pub(super) fn rhoatg(&self) -> Result<Vec<f64>> {
-        let gl = self.basis.gg();
-        let qmax = (self.tpiba2 * gl.iter().copied().fold(0., f64::max))
-            .sqrt()
-            .max((self.cell.gcutm * self.tpiba2).sqrt());
-        let tab_rhoat = init_tab_rhoat(&self.atom, qmax, self.omega)?;
-        interp_rhoat(&tab_rhoat, gl, self.tpiba2)
+    fn atomic_rho_g(&self) -> Vec<Complex64> {
+        superpose(&self.species, |sp| Some(&sp.rhoatg))
     }
 
-    fn atomic_rho_g(&self) -> Result<Vec<Complex64>> {
-        let rhoatg = self.rhoatg()?;
-        Ok(self
-            .strf
-            .iter()
-            .zip(rhoatg)
-            .map(|(&z, r)| scale_parts(z, r))
-            .collect())
-    }
-
-    /// Neutral, one-species branch of the initial atomic superposition.
+    /// Neutral initial atomic superposition.
     pub fn potinit(&self) -> Result<Density> {
-        let mut of_g = self.atomic_rho_g()?;
+        let mut of_g = self.atomic_rho_g();
         let charge = self.omega * of_g[0].re;
         if !charge.is_finite() {
             return Err("nonfinite atomic charge".into());

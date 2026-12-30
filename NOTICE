@@ -440,3 +440,12 @@ Standalone programs (2026-12-30):
   and Modules/{inpfile,open_close_input_file}.f90. Copyright (C) 2002-2020
   Quantum ESPRESSO group where stated. See the original file notices,
   reference/port-map.json and licenses/QE-GPL-2.0.txt.
+
+PWscf, DOS and linear response (2026-12-30):
+  Rust translations of the scalar NC, core correction, stress, symmetry,
+  charge-density record and smeared DOS routines and selected linear
+  response kernels. Source paths, definitions and original Git objects
+  appear in reference/port-map.json. The Quantum ESPRESSO, PWSCF and
+  contributor notices in the corresponding source files apply. See
+  licenses/QE-GPL-2.0.txt. Additional UPFs used by the comparisons remain
+  in the original QE and D3Q distributions.
