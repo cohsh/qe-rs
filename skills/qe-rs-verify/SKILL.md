@@ -5,6 +5,8 @@ description: Verify qe-rs declarations, numerical results, I/O or failures again
 
 # Verify a mapped routine
 
+Use the [Port2Rust tool environment and shared guide](../../README.md#port2rust-development-dependency) with these project-specific checks.
+
 Use [VERIFY.md](../../VERIFY.md) for prerequisites and commands. Record the upstream revision, Rust revision, compiler versions, numerical libraries, precision, process and thread counts, and the identity of all input files. Keep reports outside the source trees.
 
 1. Identify the actual Rust and reference callers with [the source map](../../reference/port-map.json). Run the source and declaration checks before comparing output. Check that the target branch executes in both programs. For an external scalar Fortran function, review the [generated caller](../../PORTING.md#inspect-one-procedure) against the actual declaration and record its digest with the comparison.

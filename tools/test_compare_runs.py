@@ -5,10 +5,12 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import compare_runs
 import oracle
 import verify
+from port2rust_pin import PIN
 
 
 def report(name):
@@ -69,12 +71,19 @@ class SavedComparisons(unittest.TestCase):
         return json.loads(output.getvalue())
 
     def test_candidate_and_build_location_may_change(self):
+        with patch.object(oracle, "run") as run:
+            run.return_value.stdout = "version"
+            tools = oracle.metadata("compiler", {}, __file__, ())["comparison_tools_sha256"]
+        self.assertEqual(tools["port2rust"], PIN)
+        self.assertIn("tools/port2rust_pin.py", tools)
         save_run(self.base)
-        save_run(self.current, rust_source_sha256={"src/example.rs": "after"},
-                 rust_build_environment={"CARGO_TARGET_DIR": "after"}, validator_sha256="revised")
-        case = self.compare(0)["cases"]["cell"]
-        self.assertEqual(case["status"], "unchanged")
-        self.assertTrue(case["tooling_changed"])
+        for change in (dict(validator_sha256="revised"), dict(comparison_tools_sha256=tools)):
+            with self.subTest(field=next(iter(change))):
+                save_run(self.current, rust_source_sha256={"src/example.rs": "after"},
+                         rust_build_environment={"CARGO_TARGET_DIR": "after"}, **change)
+                case = self.compare(0)["cases"]["cell"]
+                self.assertEqual(case["status"], "unchanged")
+                self.assertTrue(case["tooling_changed"])
 
     def test_unequal_conditions_and_invalid_reports(self):
         save_run(self.base)
@@ -102,8 +111,11 @@ class SavedComparisons(unittest.TestCase):
             (data[0] if isinstance(data, list) else data)["details"] = "difference"
             save_run(self.current, "rgen", **{key: data})
             self.assertEqual(self.compare(1)["cases"]["rgen"]["sections"], [key])
-        save_run(self.current, "rgen", explicit_frontend_comparisons=[])
-        self.compare(2)
+        extra = report("rgen")["explicit_frontend_comparisons"]
+        extra[0] = extra[2]
+        for invalid in ([], extra):
+            save_run(self.current, "rgen", explicit_frontend_comparisons=invalid)
+            self.compare(2)
 
     def test_reader_output_digests_and_callers(self):
         save_run(self.base, "upf")

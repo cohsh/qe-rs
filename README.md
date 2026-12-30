@@ -65,6 +65,12 @@ cargo test --locked --offline --all-features
 
 The crate has no external Cargo dependencies. The `oracle-probe` feature enables standalone test drivers. The [verification suite](VERIFY.md#run-a-comparison-suite) checks pinned sources and compares the probes with independently compiled upstream programs.
 
+## Port2Rust development dependency
+
+Use Python 3.10 or later in a dedicated tool environment for progress reporting and numerical verification. Read-only `--find` and `--pending` queries can run without it. Follow the [offline setup](https://github.com/cohsh/port2rust/blob/3392890e471910055e6f8a13eebe545bb19eeac3/docs/dependency.md) using [Port2Rust 0.2.0](https://github.com/cohsh/port2rust/tree/3392890e471910055e6f8a13eebe545bb19eeac3) and the archive SHA-256 in [the pin](tools/port2rust_pin.py). Activate the prepared environment before running the Python tools. A missing or mismatched archive stops the affected check. Ordinary Cargo builds and program execution do not need this dependency.
+
+Use the [shared porting guide](https://github.com/cohsh/port2rust/blob/3392890e471910055e6f8a13eebe545bb19eeac3/skills/port2rust/SKILL.md) with the project guides below. Keep shared algorithms in Port2Rust. Update the pin and check compatibility when adopting a new version.
+
 ## Find a routine
 
 With Python 3.10 or later, look up a routine by its original name, upstream path or Rust path.

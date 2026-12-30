@@ -9,6 +9,15 @@ import validate_pz as pz
 
 
 class XcComparisons(unittest.TestCase):
+    def test_scaled_bound_rounds_before_multiplication(self):
+        reference = 2.0 ** -53
+        tolerance = 3 * 2.0 ** -42
+        left = oracle.float_bits(reference)
+        edge = oracle.float_bits(reference + tolerance)
+        self.assertEqual(oracle.finite_match(left, edge, tolerance), (True, tolerance))
+        self.assertEqual(oracle.finite_match(left, edge + 1, tolerance),
+                         (False, math.nextafter(tolerance, math.inf)))
+
     def test_density_response_is_strictly_relative(self):
         value = oracle.float_bits(1e-18)
         for bad in (0.0, -1e-18, 1.001e-18, math.inf, math.nan):

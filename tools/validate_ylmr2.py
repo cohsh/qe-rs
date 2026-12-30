@@ -21,11 +21,13 @@ import tempfile
 
 import oracle as harness
 from oracle import PROJECT as repo, bits_float, float_bits, run
+from port2rust_pin import core
 
 
 SOURCE_FILES = ("upflib/upf_kinds.f90", "upflib/upf_const.f90", "upflib/ylmr2.f90")
 ABS_TOLERANCE = 2.0e-13
 REL_TOLERANCE = 2.0e-13
+FINITE_RULE = core.Rule("absolute_relative", atol=ABS_TOLERANCE, rtol=REL_TOLERANCE)
 MAGNITUDE_MASK = 0x7fffffffffffffff
 INFINITY_BITS = float_bits(math.inf)
 FORTRAN_DRIVER = """program ylmr2_oracle
@@ -224,13 +226,12 @@ def compare(cases, expected, actual):
                     counts["nonfinite_classification_mismatches"] += 1
             else:
                 finite_differences += 1
-                a, b = bits_float(left), bits_float(right)
-                absolute = abs(a - b)
-                relative = absolute / abs(a) if a != 0.0 else 0.0
-                max_abs = max(max_abs, absolute)
+                result = core.compare_f64(left, right, rule=FINITE_RULE, exact_zero=False)
+                passed = result.passed
+                relative = result.error / abs(bits_float(left)) if magnitude else 0.0
+                max_abs = max(max_abs, result.error)
                 max_rel = max(max_rel, relative)
-                passed = absolute <= ABS_TOLERANCE + REL_TOLERANCE * abs(a)
-                signed_zeros += a == 0.0 and b == 0.0
+                signed_zeros += magnitude == 0 and (right & MAGNITUDE_MASK) == 0
             # The no-op buffers and suffixes must be preserved bit-for-bit,
             # even where ordinary numerical acceptance permits a NaN bit change.
             if index >= computed:

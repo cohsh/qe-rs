@@ -10,6 +10,9 @@ from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if __name__ == "__main__" and sys.flags.isolated:
+    sys.path.insert(0, str(ROOT / "tools"))
+
 BEGIN = "<!-- port-status:start -->"
 END = "<!-- port-status:end -->"
 STATES = {
@@ -163,13 +166,19 @@ def source_group(path):
 
 
 def groups(files, mapped):
+    from port2rust_pin import core
+
+    def rows():
+        # Count one source path per denominator and at most one status per path.
+        for path in files:
+            group = source_group(path)
+            yield (group, "total"), 0
+            if path in mapped:
+                yield (group, STATES[mapped[path]["status"]]), 0
+
     totals = {}
-    for path in files:
-        group = source_group(path)
-        totals.setdefault(group, Counter())
-        totals[group]["total"] += 1
-        if path in mapped:
-            totals[group][STATES[mapped[path]["status"]]] += 1
+    for (group, column), (count, _) in core.tally(rows()).items():
+        totals.setdefault(group, Counter())[column] = count
     return totals
 
 
@@ -295,8 +304,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    if sys.flags.isolated:
-        sys.path.insert(0, str(ROOT / "tools"))
     try:
         raise SystemExit(main())
     except (OSError, ValueError, KeyError, TypeError) as error:

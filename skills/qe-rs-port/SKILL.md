@@ -5,6 +5,8 @@ description: Implement or connect a Quantum ESPRESSO 7.6 routine in qe-rs. Use f
 
 # Translate a routine
 
+Use the [Port2Rust tool environment and shared guide](../../README.md#port2rust-development-dependency) with these project-specific checks.
+
 Start from [the source identity checks](../../VERIFY.md#source-identity). Match the file to its blob in [the inventory](../../reference/inventory.json) and check its notices before using it. Include dependencies selected by preprocessing, interfaces and linked submodules.
 
 - Check [same-name candidates](../../PORTING.md#plan-a-group-of-related-procedures) and search by physical role, units and output. Inspect caller-specific conversions and reductions before sharing a kernel. Reuse a shared implementation across callers. Keep upstream reference executables in the comparison environment.

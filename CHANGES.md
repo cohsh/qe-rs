@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+- Port2Rust supplies binary64 conversion, finite comparisons, case coverage and progress counts. Drivers retain their domain restrictions, retained-value checks, numerical policies and reporting.
+
 - PHonon `dos_ef` reuses the EPW band sum in the serial configuration. The comparison checks each result against its own original procedure.
 - UPF, XML parsing and XClib now share byte search while preserving the original handling of trailing blanks.
 - Batch inspection reports unmapped procedures, ambiguous names and reuse candidates. The comparison runner can schedule independent drivers concurrently and records elapsed time for each step.

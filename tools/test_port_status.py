@@ -31,6 +31,16 @@ class SourceSelection(unittest.TestCase):
             counts["Compared"] = count
             self.assertEqual(port_status.bar(counts, 2), expected)
 
+    def test_group_counts_include_unmapped_paths_and_merge_partial_states(self):
+        mapped = dict(self.mapped)
+        mapped["EPW/z.f90"] = dict(status="partially_validated")
+        mapped["EPW/sub/a.f90"] = dict(status="partially_numerically_validated")
+        mapped["external/wannier90/w.F90"] = dict(status="numerically_validated")
+        totals = port_status.groups(self.files, mapped)
+        self.assertEqual(totals["EPW"], {"total": 3, "Partial checks": 2, "Mapped only": 1})
+        self.assertEqual(totals["external/wannier90"], {"total": 1, "Compared": 1})
+        self.assertEqual(totals["external/wannier90-other"], {"total": 1})
+
     def test_pending_uses_exact_group_and_sorted_paths(self):
         self.assertEqual(self.query("--pending", "EPW"), (0, [
             {"source_path": "EPW/sub/a.f90", "source_blob": "b"},

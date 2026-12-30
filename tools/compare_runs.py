@@ -7,6 +7,7 @@ from pathlib import Path
 
 import oracle
 import verify
+from port2rust_pin import core
 
 
 OBSERVATIONS = ("passed", "all_bits_equal", "comparisons", "runs", "summary", "undefined_domains",
@@ -34,8 +35,9 @@ def check_diagnostics(name, report):
         default = report["comparisons"]
         extra = report["explicit_frontend_comparisons"]
         flags = "fortran_flags"
-        expected = Counter((r["rust_profile"], r[flags][0]) for r in default)
-        if (Counter((r["rust_profile"], r[flags][0]) for r in extra) != expected
+        expected = (verify.build_pair(row, flags) for row in default)
+        observed = (verify.build_pair(row, flags) for row in extra)
+        if (not core.case_coverage(expected, observed)["complete"]
                 or any(r["cases"] != report["cases"] or "-ffrontend-optimize" not in r[flags]
                        or r["configuration"] != "frontend-" + r[flags][0][1:] for r in extra)
                 or report["original_fortran_O0_vs_O3"]["cases"] != report["cases"]

@@ -5,17 +5,17 @@ import hashlib
 import json
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from functools import partial
+from functools import lru_cache, partial
 import math
 import os
 from pathlib import Path
 import platform
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 
+from port2rust_pin import PIN, core
 from reference_inventory import COMMIT as REFERENCE_COMMIT, PROJECT, pinned_blob, pinned_blobs, pinned_commits
 
 
@@ -80,22 +80,19 @@ def run(command, cwd, input_text=None, env=None, *, check=True, text=True):
     return result
 
 
-def float_bits(value):
-    return struct.unpack(">Q", struct.pack(">d", value))[0]
+float_bits = core.encode_f64
+bits_float = core.decode_f64
 
 
-def bits_float(value):
-    return struct.unpack(">d", struct.pack(">Q", value))[0]
+@lru_cache(typed=True)
+def _scaled_rule(tolerance):
+    return core.Rule("scaled", tolerance=tolerance)
 
 
 def finite_match(left, right, tolerance, *, exact_zero=False):
     """Compare binary64 words relative to one plus the reference magnitude."""
-    a, b = bits_float(left), bits_float(right)
-    error = abs(a - b)
-    ok = math.isfinite(error) and error <= tolerance * (1 + abs(a))
-    if exact_zero and (a == 0 or b == 0):
-        ok = left == right
-    return ok, error
+    result = core.compare_f64(left, right, rule=_scaled_rule(tolerance), exact_zero=exact_zero)
+    return result.passed, result.error
 
 
 def is_nan_bits(value):
@@ -189,7 +186,10 @@ def metadata(compiler, env, validator, rust_files, *, env_key="rust_build_enviro
         "reference_commit": REFERENCE_COMMIT, "reference_repository": "pinned Git objects",
         "source_sha256": {}, "rust_source_sha256": source_hashes(rust_files),
         "validator_sha256": sha(Path(validator).read_bytes()),
-        "comparison_tools_sha256": source_hashes(("tools/oracle.py", "tools/reference_inventory.py")),
+        "comparison_tools_sha256": {
+            **source_hashes(("tools/oracle.py", "tools/reference_inventory.py", "tools/port2rust_pin.py")),
+            "port2rust": PIN,
+        },
         "platform": {"system": platform.system(), "release": platform.release(), "machine": platform.machine()},
         "rustc": run(["rustc", "--version"], PROJECT, env=env).stdout.strip(),
         "cargo": run(["cargo", "--version"], PROJECT, env=env).stdout.strip(),

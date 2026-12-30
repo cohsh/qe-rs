@@ -5,6 +5,8 @@ description: Trace a QE 7.6 calculation across programs and pinned libraries. Ch
 
 # Plan a porting step
 
+Use the [Port2Rust tool environment and shared guide](../../README.md#port2rust-development-dependency) with these project-specific checks.
+
 Use only this public distribution, the [pinned upstream sources](../../reference/upstream-lock.json) and material cleared for publication. Apply this boundary to searches, test cases, design choices and delegated work. Check [attribution](../../NOTICE) before reusing any material. Keep private work and machine details out of public artifacts.
 
 ## Locate the gap

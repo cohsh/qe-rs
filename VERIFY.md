@@ -1,5 +1,7 @@
 # Verification
 
+Use the [pinned Port2Rust environment](README.md#port2rust-development-dependency) for the Python porting and verification tools.
+
 Run commands from the root of the Rust project. Keep the original source checkout and the results in separate directories. Use the same compiler, floating-point settings and input data when repeating a comparison.
 
 ## Source identity

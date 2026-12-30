@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Check a pinned QE checkout and run independent numerical comparisons."""
 import argparse
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
@@ -13,12 +12,17 @@ from time import monotonic
 from oracle import (BUILT_PROBES, COMPILERS, DEFAULT_JOBS, PROBES, PROJECT, REFERENCE_COMMIT,
                     THREAD_COUNTS, VECTOR_WIDTHS, WORKERS, add_compiler, add_workers, build_group, job_count,
                     pinned_commits, sha, source_hashes)
+from port2rust_pin import core
 
 DRIVERS = tuple(PROBES)
 
 
 def language(name):
     return "c" if name == "pbecor" else "fortran"
+
+
+def build_pair(row, flag_key):
+    return row["rust_profile"], row[flag_key][0]
 
 
 def report_counts(name, report, *, details=None, require_pass=True):
@@ -28,6 +32,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
     dependency = {"blas_vector": "lapack", "rgen": "lapack", "w90_utility": "wannier90"}.get(name)
     if dependency and report[f"{dependency}_commit"] != pinned_commits()[f"external/{dependency}"]:
         raise ValueError("dependency revision mismatch")
+    flag_key = language(name) + "_flags"
     pairs = [(profile, flag) for profile in ("debug", "release") for flag in ("-O0", "-O3")]
     if name == "upf":
         rows = report["runs"]
@@ -44,7 +49,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
                 failed_records += 1
                 continue
             if row["reference_domain"] == "defined" and row.get("real_values", 0) > 0:
-                numerical.add((row["rust_profile"], row["fortran_flags"][0]))
+                numerical.add(build_pair(row, flag_key))
         if numerical != set(pairs):
             raise ValueError("missing defined numerical reader comparisons")
         undefined = sum(row["reference_domain"] != "defined" for row in rows)
@@ -77,12 +82,10 @@ def report_counts(name, report, *, details=None, require_pass=True):
         if any(row.get(count) != scale * report["cases"] for row in rows):
             raise ValueError("incomplete numerical comparison")
         failed_records = sum(row.get(failed) != 0 for row in rows)
-    flag_key = language(name) + "_flags"
-    observed = Counter((row.get("reader"), row.get("case"), row["rust_profile"],
-                        row[flag_key][0]) for row in rows)
-    expected = Counter((*item, *pair) for item in inputs for pair in pairs)
+    observed = ((row.get("reader"), row.get("case"), *build_pair(row, flag_key)) for row in rows)
+    expected = ((*item, *pair) for item in inputs for pair in pairs)
     cases = len(report["inputs"]) if name == "upf" else report["cases"]
-    if type(cases) is not int or cases < 1 or not rows or observed != expected:
+    if type(cases) is not int or cases < 1 or not core.case_coverage(expected, observed)["complete"]:
         raise ValueError("empty, repeated or incomplete comparison matrix")
     counts = {"inputs": cases, "comparison_records": len(rows), "undefined_records": undefined,
               "failed_records": failed_records,

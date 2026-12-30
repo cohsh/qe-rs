@@ -5,6 +5,8 @@ description: Maintain the qe-rs source map, update the README and chart, or expl
 
 # Maintain the source map
 
+Use the [Port2Rust tool environment and shared guide](../../README.md#port2rust-development-dependency) with these project-specific checks.
+
 Use [the pinned inventory](../../reference/inventory.json) and [the source map](../../reference/port-map.json). Work from the project root. Look up the source first with `python3 -IB tools/port_status.py --find recips`, substituting the relevant original name or path.
 
 Keep one entry per upstream path, including when multiple Rust modules implement parts of that file. Record the upstream blob, Rust paths and actual translated declarations. Preserve explicit pending module lists. For a new mapping, update the procedure count and the independently reviewed declaration counts in [upstream-names.json](../../reference/upstream-names.json).
