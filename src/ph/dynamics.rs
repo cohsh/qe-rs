@@ -20,7 +20,7 @@ use super::geometry::{
 use crate::constants::eps6;
 use crate::diagnostics::QeError;
 use crate::fortran::{ArrayError, Complex64, FArray, extent, workspace};
-use crate::precision::{complex_product, complex_sum, real_complex_product};
+use crate::precision::complex_product;
 use crate::smearing::w0gauss;
 use std::ops::RangeInclusive;
 
@@ -229,22 +229,7 @@ pub fn generate_dynamical_matrix(
     require(size, &[r#dyn.len()])?;
     let mut irreducible_dyn = workspace(size, ArrayError::AllocationFailure)?;
     scompact_dyn(nat, r#dyn, &mut irreducible_dyn)?;
-    let transform = |blocks: &mut [Complex64], iflg| -> Result {
-        for na in 0..n {
-            if iflg < 0 && has_equivalent[na] != 0 {
-                continue;
-            }
-            for nb in 0..n {
-                let first = block(n, na, nb);
-                let work = (&mut blocks[first..first + 9])
-                    .try_into()
-                    .expect("complete atom block");
-                trntnsc(work, at, bg, iflg)?;
-            }
-        }
-        Ok(())
-    };
-    transform(&mut irreducible_dyn, -1)?;
+    transform_blocks(n, &mut irreducible_dyn, at, bg, -1, Some(has_equivalent))?;
     let mut done = workspace::<bool, _>(size, ArrayError::AllocationFailure)?;
     r#dyn[..size].fill(Complex64::default());
     require(extent(nsym), &[48])?;
@@ -275,8 +260,31 @@ pub fn generate_dynamical_matrix(
         }
     }
     scompact_dyn(nat, r#dyn, &mut irreducible_dyn)?;
-    transform(&mut irreducible_dyn, 1)?;
+    transform_blocks(n, &mut irreducible_dyn, at, bg, 1, None)?;
     compact_dyn(nat, r#dyn, &irreducible_dyn)
+}
+
+pub(super) fn transform_blocks(
+    n: usize,
+    blocks: &mut [Complex64],
+    at: &Tensor,
+    bg: &Tensor,
+    iflg: i32,
+    skip: Option<&[i32]>,
+) -> Result {
+    for na in 0..n {
+        if skip.is_some_and(|flags| flags[na] != 0) {
+            continue;
+        }
+        for nb in 0..n {
+            let first = block(n, na, nb);
+            let work = (&mut blocks[first..first + 9])
+                .try_into()
+                .expect("complete atom block");
+            trntnsc(work, at, bg, iflg)?;
+        }
+    }
+    Ok(())
 }
 
 pub use super::rigid::{Splitting, nonanal, nonanal_ifc, remove_dyn_interaction};
@@ -435,8 +443,8 @@ pub fn trasl(
             for na1 in 0..n {
                 for na2 in 0..n {
                     let entry = phiq[start + block(n, na1, na2) + j1 + 3 * j2];
-                    let other = phiq[start + block(n, na2, na1) + j2 + 3 * j1].conj();
-                    let value = real_complex_product(0.5, complex_sum(entry, other));
+                    let other = phiq[start + block(n, na2, na1) + j2 + 3 * j1];
+                    let value = super::geometry::hermitian_average(entry, other);
                     let index = phid.rebase([
                         m1,
                         m2,

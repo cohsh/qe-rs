@@ -87,7 +87,7 @@ impl Default for ReadPs {
     }
 }
 
-fn filename_path(filename: &[u8]) -> Result<PathBuf, ReadPsError> {
+pub(crate) fn filename_path(filename: &[u8]) -> Result<PathBuf, ReadPsError> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStringExt;

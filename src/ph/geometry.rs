@@ -30,6 +30,7 @@ pub enum GeometryError {
     Matrix(MatrixError),
     Vector(VectorError),
     Qe(crate::diagnostics::QeError),
+    Pw(crate::pw::PwKernelError),
 }
 }
 
@@ -45,7 +46,7 @@ pub(super) type Result<T = ()> = std::result::Result<T, GeometryError>;
 pub(super) type Cartesian = [f64; 3];
 pub(super) type Tensor = [Cartesian; 3];
 pub(super) type Image = [i32; 48];
-type Translations = [Cartesian; 48];
+pub(super) type Translations = [Cartesian; 48];
 
 pub(super) fn require(required: usize, lengths: &[usize]) -> Result {
     if let Some(&actual) = lengths.iter().find(|&&len| len < required) {
@@ -81,11 +82,11 @@ pub(super) fn square_size(n: usize) -> Result<usize> {
     n.checked_mul(n).ok_or(ArrayError::SizeOverflow.into())
 }
 
-fn difference(left: Cartesian, right: Cartesian) -> Cartesian {
+pub(super) fn difference(left: Cartesian, right: Cartesian) -> Cartesian {
     std::array::from_fn(|i| left[i] - right[i])
 }
 
-fn translation_phase(xq: Cartesian, shift: Cartesian, conjugate: bool) -> Complex64 {
+pub(crate) fn translation_phase(xq: Cartesian, shift: Cartesian, conjugate: bool) -> Complex64 {
     let arg = dot(xq, shift) * tpi;
     let phase = Complex64 {
         re: arg.cos(),
@@ -213,13 +214,23 @@ fn tensor_sum(
 }
 
 pub(super) fn tensor_entry(term: impl Fn(usize, usize) -> Result<Complex64>) -> Result<Complex64> {
-    let mut work = Complex64::default();
+    accumulate_tensor_entry(Complex64::default(), term)
+}
+
+pub(super) fn accumulate_tensor_entry(
+    mut work: Complex64,
+    term: impl Fn(usize, usize) -> Result<Complex64>,
+) -> Result<Complex64> {
     for k in 0..3 {
         for l in 0..3 {
             work = complex_sum(work, term(k, l)?);
         }
     }
     Ok(work)
+}
+
+pub(super) fn hermitian_average(entry: Complex64, other: Complex64) -> Complex64 {
+    real_complex_product(0.5, complex_sum(entry, other.conj()))
 }
 
 pub(super) fn rotated_term(

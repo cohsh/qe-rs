@@ -133,7 +133,7 @@ fn es24(value: f64) -> Vec<u8> {
         [vec![b' '; 24 - text.len()], text.into_bytes()].concat()
     }
 }
-fn list_field(value: f64) -> Vec<u8> {
+pub(crate) fn list_field(value: f64) -> Vec<u8> {
     let text = r2c(value);
     if value.is_finite() && !text.contains(&b'E') {
         [vec![b' '; 21 - text.len()], text, vec![b' '; 5]].concat()

@@ -4,9 +4,11 @@
 //!   Rust translation of `dos_ef`, 2026-12-30.
 
 pub mod dynamics;
+pub mod fqha;
 pub mod geometry;
 pub mod ifconstants;
 pub mod rigid;
+pub mod symmetry;
 
 use crate::epw::utilities::{DosError, dos_ef_seq};
 use crate::fortran::FArray;
