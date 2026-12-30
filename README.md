@@ -70,7 +70,7 @@ The port includes [EPW](https://gitlab.com/QEF/q-e/-/tree/qe-7.6/EPW) and the [p
 
 [EPW interpolation](src/epw/interpolation.rs) covers fine-grid indexing, degeneracy weights and selected Wannier-to-Bloch transformations without long-range corrections. [PHonon](src/ph/dynamics.rs) includes atom selection, nonanalytic corrections, projected phonon DOS and [acoustic sum rules](src/ph/ifconstants.rs). The self-energy calculation, Wannier localisation and program interfaces remain open.
 
-The [strict comparison notes](VERIFY.md#interpreting-a-strict-failure) describe unresolved differences in `rgen`, the full legacy UPF reader and the vectorized Wannier90 Gaussian derivative. The separate UPF section check covers complete records only.
+The [strict comparison notes](VERIFY.md#interpreting-a-strict-failure) describe unresolved differences in `rgen`, the full legacy UPF reader and the Wannier90 matrix rotation and vectorized Gaussian derivative. The separate UPF section check covers complete records only.
 
 ## Build and test
 

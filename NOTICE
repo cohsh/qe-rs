@@ -13,12 +13,15 @@ in src/xc/glibc_random.rs adapts the TYPE_3 path in GNU libc 2.39.
 See licenses/glibc-random-NOTICES.txt and reference/glibc-random-source-lock.json
 for its LGPL and Berkeley notices. No system library binaries are included.
 
-The UPF inputs are separate, unchanged test fixtures. The file
+The six upstream UPF inputs are separate, unchanged test fixtures. The file
 tests/fixtures/upf/Ar_ONCV_PBE-1.0.upf credits Martin Schlipf and Francois
 Gygi, Copyright 2015 The Regents of the University of California.
 It retains its Creative Commons Attribution-ShareAlike 4.0 International
 license (https://creativecommons.org/licenses/by-sa/4.0/). See the file
 headers and reference/upf-fixtures.json for all six sources and hashes.
+The additional text fixture tests/fixtures/upf/synthetic-v1-nc.txt is
+the small synthetic record from tests/upf_v1.rs, shared with the section
+comparison. It contains no upstream pseudopotential data.
 
 qe-rs is an incomplete Rust translation project based on Quantum ESPRESSO 7.6.
 
