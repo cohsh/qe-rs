@@ -1,6 +1,6 @@
 //! Incomplete Rust port of Quantum ESPRESSO 7.6.
 //!
-//! This crate does not yet implement a QE executable or a DFT calculation.
+//! Includes a serial norm-conserving diagnostic and the phonon free-energy utility.
 
 #![forbid(unsafe_code)]
 
@@ -13,6 +13,7 @@ pub mod diagnostics;
 #[doc(alias = "Electron-Phonon Wannier")]
 pub mod epw;
 pub mod fortran;
+pub mod fouriermod;
 pub mod lapack;
 pub mod lattice;
 pub mod math;
@@ -24,8 +25,15 @@ pub mod pw;
 pub mod smearing;
 pub mod sort;
 pub mod upf;
+pub mod w90_boltzwann;
+pub mod w90_dos;
+pub mod w90_get_oper;
+pub mod w90_kmesh;
 #[doc(alias = "Wannier90")]
 pub mod w90_matrix;
 pub mod w90_operations;
+pub mod w90_postw90_common;
+pub mod w90_spin;
 pub mod w90_utility;
+pub mod w90_wan_ham;
 pub mod xc;

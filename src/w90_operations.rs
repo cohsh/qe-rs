@@ -47,7 +47,7 @@ impl std::fmt::Display for OperationError {
 }
 impl std::error::Error for OperationError {}
 
-fn square_matrices(matrices: &[&Matrix], dim: i32) -> Result<(), OperationError> {
+pub(crate) fn square_matrices(matrices: &[&Matrix], dim: i32) -> Result<(), OperationError> {
     let expected = [extent(dim); 2];
     for matrix in matrices {
         let actual = matrix.shape();

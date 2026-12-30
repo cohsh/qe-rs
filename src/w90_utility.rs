@@ -1,14 +1,17 @@
-//! Coordinate routines from Wannier90 `src/utility.F90` at
+//! Coordinate routines and diagonalization from Wannier90 `src/utility.F90` at
 //! `1d6b187374a2d50b509e5e79e2cab01a79ff7ce1`.
 //! Copyright (c) 1996-2020 The Wannier90 Developer Group and individual
 //! contributors. GPL-2.0-or-later. Rust translation, 2026-12-29.
-//! Determinant, reciprocal lattice and metrics added 2026-12-30.
+//! Determinant, reciprocal lattice, metrics and diagonalization added 2026-12-30.
 //!
 //! Each row stores one lattice vector. Reciprocal vectors include 2π.
 
 use crate::cell::{cartesian_component, cross_row, dot};
 use crate::constants::tpi as twopi;
-use crate::fortran::integer_conversion;
+use crate::fortran::{ArrayError, integer_conversion, workspace};
+use crate::lapack::{aux_matrix::ZLACPY, hermitian::ZHEEV};
+use crate::w90_matrix::Matrix;
+use crate::w90_operations::{OperationError, square_matrices};
 
 /// Lattice vectors, stored by row.
 pub type Lattice = [[f64; 3]; 3];
@@ -96,6 +99,27 @@ pub fn utility_cart_to_frac(cart: &[f64; 3], frac: &mut [f64; 3], recip_lat: &La
     for component in frac {
         *component /= twopi;
     }
+}
+
+/// Full spectrum and column eigenvectors from the upper triangle. The
+/// Rust path uses the dense Hermitian reduction and QR iteration for small
+/// matrices. The pinned caller uses packed ZHPEVX and has a fallback on
+/// nonconvergence, which is reported as an error here.
+pub fn utility_diagonalize(mat: &Matrix, dim: i32) -> Result<(Vec<f64>, Matrix), OperationError> {
+    square_matrices(&[mat], dim)?;
+    let n = mat.shape()[0];
+    let mut eig = workspace(n, ArrayError::AllocationFailure)?;
+    let mut data = workspace(mat.len(), ArrayError::AllocationFailure)?;
+    let error = OperationError::Io("Error in utility_diagonalize");
+    if n > 0 {
+        ZLACPY(b'U', dim, dim, mat.as_defined_slice()?, dim, &mut data, dim)
+            .map_err(|_| error.clone())?;
+        let info = ZHEEV(n, &mut data, &mut eig).map_err(|_| error.clone())?;
+        if info != 0 {
+            return Err(error);
+        }
+    }
+    Ok((eig, Matrix::from_vec([n, n], [1; 2], data)?))
 }
 
 /// A translation exceeds the range of the reference default INTEGER.
