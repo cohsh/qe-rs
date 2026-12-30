@@ -25,6 +25,7 @@ COLUMNS = tuple(dict.fromkeys(STATES.values()))
 TARGETS = {
     "pw.x": "PW/src/pwscf.f90",
     "ph.x": "PHonon/PH/phonon.f90",
+    "fqha.x": "PHonon/PH/fqha.f90",
     "pp.x": "PP/src/postproc.f90",
     "pw2wannier90.x": "PP/src/pw2wannier90.f90",
     "epw.x": "EPW/src/epw.f90",

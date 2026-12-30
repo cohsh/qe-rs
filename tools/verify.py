@@ -16,12 +16,15 @@ from oracle import (BUILT_PROBES, COMPILERS, DEFAULT_JOBS, PROBES, PROJECT, REFE
 from port2rust_pin import core
 
 DRIVERS = tuple(PROBES)
-ROUTINE_BATCHES = ("norms", "storage_norms", "other_norms", "division", "structured_blas",
+ROUTINE_BATCHES = ("linear", "triangle_solve", "equilibration", "tridiagonal",
+                   "davidson", "projectors", "electrons", "scf", "factor_ops", "ph_symmetry", "cholesky",
+                   "w90_interpolation",
+                   "norms", "storage_norms", "other_norms", "division", "structured_blas",
                    "complex_vector", "real_matrix", "orthogonal", "ph_dynamics", "epw_interpolation")
 DEPENDENCIES = {
     "lapack": (*ROUTINE_BATCHES, "blas_vector", "rgen", "rotations", "aux_matrix", "ph_geometry",
                "w90_operations"),
-    "wannier90": ("w90_utility", "w90_matrix", "w90_operations"),
+    "wannier90": ("w90_utility", "w90_matrix", "w90_operations", "w90_interpolation"),
 }
 
 
@@ -81,6 +84,19 @@ def report_counts(name, report, *, details=None, require_pass=True):
             if (not core.case_coverage(ROUTINES, report["routines"])["complete"]
                     or any(row.get("real_values") != REAL_VALUES or row.get("explicit_skip_lines", 0) != 0 for row in rows)):
                 raise ValueError("incomplete defined UPF sections")
+        if name == "fqha":
+            from validate_fqha import corpus
+            required = [case[0] for case in corpus()]
+            if (report["cases"] != len(required) or not core.case_coverage(required, report["case_names"])["complete"]
+                    or any(row["output_files"] <= 0 or row["free_energy_rows"] <= 0
+                           or (row["output_files"], row["free_energy_rows"])
+                           != (rows[0]["output_files"], rows[0]["free_energy_rows"]) for row in rows)):
+                raise ValueError("incomplete phonon free-energy comparison")
+        if name in ("wannier_projection", "w90_interpolation"):
+            sizes = import_module("validate_" + name).SIZES
+            if any(row["stage_values"] != {key: n*report["cases"] for key,n in sizes.items()}
+                   or row["output_values"] != sum(sizes.values())*report["cases"] for row in rows):
+                raise ValueError("incomplete projection or interpolation observables")
         if name == "pw_action":
             stages = ("basis", "real_space", "round_trip", "local", "hpsi")
             for row in rows:
@@ -95,11 +111,15 @@ def report_counts(name, report, *, details=None, require_pass=True):
             words = sum(output_width(int(n)) * count for n, count in counts.items())
             if any(row["output_values"] != words for row in rows):
                 raise ValueError("incomplete EPW output")
-        if name == "ph_geometry":
-            from validate_ph_geometry import WIDTH
-            if any(row["output_values"] != WIDTH * report["cases"] for row in rows):
-                raise ValueError("incomplete phonon geometry comparison")
-        if name in (*ROUTINE_BATCHES, "ph_asr"):
+        if name in ("ph_geometry", "electrons", "scf"):
+            driver = import_module("validate_" + name)
+            if name != "ph_geometry":
+                fields = {key: size*report["cases"] for key,size in driver.STAGES.items()}
+                if any(row["stage_values"] != fields for row in rows):
+                    raise ValueError("missing electronic state measurements")
+            if any(row["output_values"] != driver.WIDTH * report["cases"] for row in rows):
+                raise ValueError(f"incomplete {name} comparison")
+        if name in (*ROUTINE_BATCHES, "ph_asr", "wannier_projection"):
             required = import_module("validate_" + name).ROUTINES
             if not core.case_coverage(required, report["routines"])["complete"]:
                 raise ValueError("incomplete matrix or vector routine coverage")
@@ -111,6 +131,10 @@ def report_counts(name, report, *, details=None, require_pass=True):
             if any(row["output_values"] != WIDTH * report["cases"] or row["retained_values"] <= 0
                    for row in rows):
                 raise ValueError("incomplete BLAS rotation coverage")
+        if name == "cholesky":
+            from validate_cholesky import coverage
+            if not coverage(report):
+                raise ValueError("incomplete Cholesky shapes or output")
         if name == "fermi":
             from validate_fermi import coverage
             if not coverage(report):
@@ -130,11 +154,12 @@ def report_counts(name, report, *, details=None, require_pass=True):
         undefined = len(report.get("undefined_domains", []))
         count, scale, failed = {
             **{driver: ("output_values", width, "failures") for driver, width in VECTOR_WIDTHS.items()},
+            "cholesky": ("output_values", None, "failures"),
             "quadrature": ("asum_values", 1, "failures"),
             "sort": ("cases_compared", 1, "failed_cases"),
             "ylmr2": ("cases_compared", 1, "failures"),
         }.get(name, ("cases", 1, "failed_cases"))
-        if any(row.get(count) != scale * report["cases"] for row in rows):
+        if scale is not None and any(row.get(count) != scale * report["cases"] for row in rows):
             raise ValueError("incomplete numerical comparison")
         failed_records = sum(row.get(failed) != 0 for row in rows)
     observed = ((row.get("reader"), row.get("case"), *build_pair(row, flag_key)) for row in rows)
@@ -289,15 +314,18 @@ def add_arguments(parser):
                         help="build all selected Rust probes together once per profile")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--case", choices=DRIVERS, action="append", help="repeat to select drivers, default all")
+    selection.add_argument("--electrons-changed", metavar="PATH", action="append",
+                           help="focus on changes in the serial electronic-state graph, repeat for more paths")
     selection.add_argument("--pw-changed", metavar="PATH", action="append",
                            help="focus on changes in the serial PW action graph, repeat for more paths")
 
 
 def selection(parser, args):
-    if args.pw_changed:
+    if args.pw_changed or args.electrons_changed:
         from plan_occupations import plan
+        scope = "pw-action" if args.pw_changed else "electrons"
         try:
-            return plan(args.pw_changed, scope="pw-action")["suggested_cases"]
+            return plan(args.pw_changed or args.electrons_changed, scope=scope)["suggested_cases"]
         except (OSError, ValueError, KeyError, TypeError) as exc:
             parser.error(str(exc))
     return list(dict.fromkeys(args.case or DRIVERS))

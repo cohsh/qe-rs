@@ -2,35 +2,36 @@
 
 An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/tree/qe-7.6). The library implements parts of the plane-wave startup sequence, lattice calculations, pseudopotential readers, exchange and correlation, the PHonon second density derivative of the exchange-correlation potential, occupations, the serial Fermi energy search and band weights, linear algebra, and selected EPW and Wannier90 routines.
 
-**Early development.** The Rust library and its test probes are available. The port cannot yet run a complete density functional theory calculation or replace a Quantum ESPRESSO executable.
+**Early development.** The library includes a restricted one-atom electronic calculation and a phonon free-energy utility. General PWscf input, restart files, parallel execution and the coupled QE workflows remain open.
 
 ## Porting status
 
 <!-- port-status:start -->
 
-**407 / 9,988 source files (4.07%)** have Rust mappings covering 812 routines.
+**658 / 9,988 source files (6.59%)** have Rust mappings covering 1,124 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `█▏··················` | 18 / 325 | 5.54% | 10 | 5 | 3 |
-| `PHonon` | `▉···················` | 12 / 260 | 4.62% | 12 | 0 | 0 |
-| `PP` | `····················` | 0 / 150 | 0.00% | 0 | 0 | 0 |
-| `EPW` | `▊···················` | 5 / 142 | 3.52% | 3 | 2 | 0 |
-| `external/wannier90` | `▏···················` | 1 / 129 | 0.78% | 0 | 1 | 0 |
+| `PW` | `██··················` | 33 / 325 | 10.15% | 10 | 5 | 18 |
+| `PHonon` | `█▋··················` | 21 / 260 | 8.08% | 12 | 0 | 9 |
+| `PP` | `▏···················` | 1 / 150 | 0.67% | 1 | 0 | 0 |
+| `EPW` | `█···················` | 7 / 142 | 4.93% | 5 | 2 | 0 |
+| `external/wannier90` | `█▎··················` | 8 / 129 | 6.20% | 0 | 1 | 7 |
 | `CPV` | `····················` | 0 / 122 | 0.00% | 0 | 0 | 0 |
 | `NEB` | `····················` | 0 / 38 | 0.00% | 0 | 0 | 0 |
-| `Modules` | `█▍··················` | 14 / 205 | 6.83% | 10 | 2 | 2 |
-| `FFTXlib` | `███·················` | 7 / 47 | 14.89% | 3 | 1 | 3 |
-| `UtilXlib` | `▉···················` | 4 / 86 | 4.65% | 0 | 4 | 0 |
-| `upflib` | `███████▎············` | 22 / 61 | 36.07% | 9 | 11 | 2 |
+| `Modules` | `█▌··················` | 16 / 205 | 7.80% | 10 | 2 | 4 |
+| `FFTXlib` | `███·················` | 7 / 47 | 14.89% | 1 | 3 | 3 |
+| `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 0 | 4 | 1 |
+| `upflib` | `████████▌···········` | 26 / 61 | 42.62% | 9 | 11 | 6 |
 | `XClib` | `███████████▋········` | 18 / 31 | 58.06% | 8 | 6 | 4 |
-| `external/lapack` | `█···················` | 306 / 6,249 | 4.90% | 306 | 0 | 0 |
-| `Other sources` | `····················` | 0 / 2,143 | 0.00% | 0 | 0 | 0 |
+| `external/lapack` | `█▋··················` | 510 / 6,249 | 8.16% | 444 | 0 | 66 |
+| `Other sources` | `▏···················` | 6 / 2,143 | 0.28% | 0 | 0 | 6 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
 | --- | --- | --- | --- |
 | `pw.x` | `PW/src/pwscf.f90` | No | No |
 | `ph.x` | `PHonon/PH/phonon.f90` | No | No |
+| `fqha.x` | `PHonon/PH/fqha.f90` | Yes | No |
 | `pp.x` | `PP/src/postproc.f90` | No | No |
 | `pw2wannier90.x` | `PP/src/pw2wannier90.f90` | No | No |
 | `epw.x` | `EPW/src/epw.f90` | No | No |
@@ -40,7 +41,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 361 have numerical comparisons for the mapped scope, 32 have partial checks and 14 have implementation records only.
+Of the mapped files, 500 have numerical comparisons for the mapped scope, 34 have partial checks and 124 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -48,19 +49,32 @@ A mapping means that at least part of a source file has a Rust counterpart. The 
 
 Each bar spans zero to 100%. A narrow sliver indicates a nonzero share below the chart resolution. The bars measure coverage of the [source map](reference/port-map.json). A mapped file can contain untranslated branches. Numerical checks cover particular routines, inputs and configurations. The table distinguishes a mapped entry point from a usable workflow. See [all source groups](TARGETS.md), including the pinned dependencies.
 
+## One-atom electronic calculation
+
+The [serial solver](src/pw/electrons.rs) reads a numerical norm-conserving UPF, builds the basis and local and nonlocal operators, solves for occupied bands with Davidson iteration and computes the density on the FFT grid. Try the bundled argon input from the repository root.
+
+```sh
+cargo run --locked --offline --bin qe-nc -- fixed tests/fixtures/upf/Ar_ONCV_PBE-1.0.upf --density
+cargo run --locked --offline --bin qe-nc -- scf tests/fixtures/upf/Ar_ONCV_PBE-1.0.upf
+```
+
+Both commands use a cubic cell of side 8 bohr, one complex k point (1/4, 1/8, 1/16), integer occupations, no magnetization or nonlinear core correction, and an 8 × 8 × 8 grid. The initial columns are deterministic trial vectors. The fixed Hamiltonian uses the ionic potential. The [SCF mode](src/pw/self_consistency.rs) starts from uniform valence density and applies Slater exchange and Perdew–Zunger correlation, explicitly overriding the generator functional in the PBE input. It uses a single previous residual for Broyden mixing. A failed diagonalization or iteration limit returns an error.
+
+This small basis exercises the calculation path. It cannot establish cutoff or k-point convergence. The optional density is in electrons per cubic bohr, first grid index varying fastest. Energies are in Ry. See the [comparison conditions](VERIFY.md#serial-electronic-states). The `qe-nc` command has its own narrow interface and does not accept `pw.x` input.
+
 ## PW local Hamiltonian
 
 The [serial plane-wave operator](src/pw/hamiltonian.rs) takes a reduced k-point list, lattice, cutoffs and an unpadded FFT grid. It constructs the G vectors, selects the plane waves at each k point and applies the kinetic and local potential terms to complex bands. The potential is supplied in Ry on a real-space grid. [Wave transforms](src/pw/fft_wave.rs) use a native Rust radix-two FFT along each axis.
 
-The current path assumes a single spin component and zero nonlocal projectors. It does not compute the potential self-consistently. See the [component checks](VERIFY.md#pw-local-hamiltonian) for the supported grids and observables.
+This component also accepts a supplied potential with zero projectors. The electronic solver adds the [separable nonlocal action](src/pw/nonlocal.rs) to this same operator. See the [component checks](VERIFY.md#pw-local-hamiltonian) for the supported grids and observables.
 
 ## PW band weights
 
-Given band energies, k-point weights and an electron count, the serial [PW solver](src/pw/efermig.rs) finds the Fermi energy. The [weight routines](src/pw/gweights.rs) use either the solution or a mixture with a previous energy. The [occupation plan](PORTING.md#follow-a-change-through-the-serial-occupations) follows the shared dependencies into PW, PHonon and EPW. The [integer path](src/pw/iweights.rs) fills the selected spin columns and finds the highest occupied energy. The [mesh generator](src/pw/geometry.rs) reduces k points by supplied symmetries and time reversal and normalizes the weights. The self-consistent PW calculation and distributed k-point reductions remain open.
+Given band energies, k-point weights and an electron count, the serial [PW solver](src/pw/efermig.rs) finds the Fermi energy. The [weight routines](src/pw/gweights.rs) use either the solution or a mixture with a previous energy. The [occupation plan](PORTING.md#follow-a-change-through-the-serial-occupations) follows the shared dependencies into PW, PHonon and EPW. The [integer path](src/pw/iweights.rs) fills the selected spin columns and finds the highest occupied energy. The [mesh generator](src/pw/geometry.rs) reduces k points by supplied symmetries and time reversal and normalizes the weights. Distributed k-point reductions and multi-k self-consistency remain open.
 
 ## Numerical libraries
 
-[BLAS](src/blas.rs) covers single, double and mixed precision vectors, plane rotations and selected real and complex matrix operations. [LAPACK](src/lapack.rs) includes matrix setup, scaling, precision conversion, row swaps and norms for dense, band and packed storage, plane rotations, elementary reflectors and small eigenproblems. The [comparison guide](VERIFY.md#serial-geometry-bands-and-matrix-kernels) specifies which outputs each probe checks.
+[BLAS](src/blas.rs) covers single, double and mixed precision vectors, plane rotations and selected real and complex matrix operations. [LAPACK](src/lapack.rs) includes matrix setup, scaling, precision conversion, row swaps and norms for dense, band and packed storage, plane rotations, elementary reflectors and small eigenproblems. It also implements rectangular full packed conversions, matrix equilibration, several triangular and tridiagonal solves and positive-definite factorizations. The [comparison guide](VERIFY.md#serial-geometry-bands-and-matrix-kernels) specifies which outputs each probe checks.
 
 ## EPW and Wannier90
 
@@ -68,9 +82,11 @@ The port includes [EPW](https://gitlab.com/QEF/q-e/-/tree/qe-7.6/EPW) and the [p
 
 [EPW utilities](src/epw/utilities.rs) implement the Fermi occupation and the serial density of states at a supplied Fermi energy. EPW also provides linear gap mixing and Padé continuation. [PHonon](src/ph/mod.rs) shares the serial density-of-states sum. Its [geometry routines](src/ph/geometry.rs) rotate modes and transform dynamical matrices. The occupation is used in [EPW self-energies](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/src/selfen.f90). [Wannier90 coordinate routines](src/w90_utility.rs) compute the determinant, reciprocal lattice, cell volume and both metric tensors. They also convert Cartesian and fractional vectors and translate centres into the home unit cell. The [matrix utilities](src/w90_matrix.rs) compute adjugates, diagonals and traces. [Wannier90 operations](src/w90_operations.rs) include weighted matrix products, rotations and occupations.
 
-[EPW interpolation](src/epw/interpolation.rs) covers fine-grid indexing, degeneracy weights and selected Wannier-to-Bloch transformations without long-range corrections. [PHonon](src/ph/dynamics.rs) includes atom selection, nonanalytic corrections, projected phonon DOS and [acoustic sum rules](src/ph/ifconstants.rs). The self-energy calculation, Wannier localisation and program interfaces remain open.
+[EPW interpolation](src/epw/interpolation.rs) covers fine-grid indexing, degeneracy weights and selected Wannier-to-Bloch transformations without long-range corrections. [PHonon](src/ph/dynamics.rs) includes atom selection, nonanalytic corrections, projected phonon DOS and [acoustic sum rules](src/ph/ifconstants.rs). The [q-point symmetry routines](src/ph/symmetry.rs) handle stars, modes and effective charges. The [EPW projection functions](src/epw/pw2wan.rs) handle guiding orbitals and spinors. [Wannier interpolation](src/w90_postw90_common.rs) uses preloaded operators to obtain band derivatives, spin and distribution functions. The self-energy calculation, Wannier localization and program interfaces remain open.
 
-The [strict comparison notes](VERIFY.md#interpreting-a-strict-failure) describe unresolved differences in `rgen`, the full legacy UPF reader and the Wannier90 matrix rotation and vectorized Gaussian derivative. The separate UPF section check covers complete records only.
+The [phonon free-energy utility](src/ph/fqha.rs) reads a phonon DOS file with frequencies in inverse centimetres, an output filename and successive temperatures in K from standard input. Run `cargo run --locked --offline --bin fqha`. A blank output filename selects `fqha.out`. A negative temperature ends input. Use an evenly spaced DOS, since the original program integrates with the last spacing.
+
+The [strict comparison notes](VERIFY.md#interpreting-a-strict-failure) describe unresolved differences in `rgen`, the full legacy UPF reader and the Wannier90 matrix rotation and vectorized Gaussian derivative. A separate UPF section check isolates the defined records without supplying missing values.
 
 ## Build and test
 

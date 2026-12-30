@@ -115,6 +115,23 @@ The reference builds the original `ggen`, `gk_sort`, `n_plane_waves`, `g2_kin`, 
 
 Require exact bits for the k-point weight, reciprocal basis, one-based maps, kinetic diagonal and Hamiltonian padding. Compare every real and imaginary component of the inverse transform, the round trip, the projected local term and the final Hamiltonian action. The fixed bound is 256 binary64 epsilons times one plus the absolute reference component. The independent FFT implementation may factor a line differently. Validate all stages at all four build pairs. Neither self-consistent energies nor the special Gamma-only packing follow from these checks.
 
+## Serial electronic states
+
+Use a pinned QE 7.6 checkout with the LAPACK dependency initialized. The reference uses the bundled FFT sources, GNU Fortran with preprocessing, and OpenBLAS for reduced LAPACK calls. The default linker flag is `-l:libopenblas.so.0`. Set `QE_RS_DAVIDSON_LAPACK=lapack` for `-llapack -lblas` before the run if using separate reference libraries. Rust uses its own kernels.
+
+```sh
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
+  --case pw_action --case projectors --case davidson --case electrons --case scf \
+  --batch-build --jobs 5 --workers-per-case 2
+```
+
+- [Projectors](tools/validate_projectors.py) uses the pinned Ar ONCV input independently in both languages. The reference selects the NC channel initialization through the nonlocal coefficients. Later augmentation records are outside this branch. Test the radial tables, angular channel indices, translated phases, projection and dense nonlocal action, and the identity overlap. Require exact copies and padding.
+- [Davidson](tools/validate_davidson.py) supplies independent dense Hermitian operators and exercises subspace restarts, the diagonal preconditioner, occupied and empty states and the two rotation settings. Test residuals, normalization and mutual orthogonality. Compare the projector onto the target subspace to remove arbitrary phases.
+- [Fixed field](tools/validate_electrons.py) supplies the same UPF, k point, atom coordinates and four trial columns to each calculation. The two k points and two translations give four independent cells. The original QE routines generate the basis, radial projectors, local field, preconditioner, first Hamiltonian action, occupied eigenpairs, integer weights, band sum and both density representations. The comparison host supplies serial state and selects active branches. It bypasses input parsing and parallel setup. Trial columns have no prior subspace rotation. Require convergence of every band within six solver calls.
+- [SCF](tools/validate_scf.py) uses a uniform initial density, explicit Slater/PZ LDA, one Broyden history vector and mixing coefficient 0.3. The reference connects original XClib, Hartree, Ewald, FFT, potential addition and diagonalization routines. It uses the scalar reductions from QE and a serial host for the iteration and the one-dimensional mixing system. Compare all eight energy and residual entries at every step, the stopping iteration, final potential and electronic state. Both calculations must cross the strict `dr2 < 1e-10` bound at exactly the reported step. Unused iteration storage must remain zero.
+
+For the fixed calculation, require bitwise basis indices, coupling coefficients, overlap diagonal and occupations. Use the Port2Rust scaled bound with 2e-12 for the initial action and other continuous operator data, 5e-10 for eigenvalues and band energies and 1e-7 for density components. Check the charge against eight electrons and against its counterpart with 2e-10. Both electronic checks use 2e-10 for normalization and orthogonality, and 2e-6 for the occupied projector and residual norms. The SCF trajectory uses 1e-7 for continuous energy and density fields and 2e-6 for the potential. The comparison is for a small serial calculation with no point symmetry reduction, augmentation or core density. It does not qualify the general PWscf executable.
+
 ## Serial geometry, bands and matrix kernels
 
 The following selection exercises the related kernels in a single Cargo build per profile. Use the full suite for changes in shared arithmetic or storage.
@@ -130,6 +147,12 @@ Each driver compares the two Rust profiles with both Fortran optimization levels
 
 | Driver | Observations and acceptance |
 | --- | --- |
+| [linear](tools/validate_linear.py) and [triangle_solve](tools/validate_triangle_solve.py) | Compare stored triangles across layouts, in-place permutations, solve results, status and unused storage. |
+| [equilibration](tools/validate_equilibration.py) and [factor_ops](tools/validate_factor_ops.py) | Check scaling decisions, factors, inverses, reciprocal condition estimates and repeated solves. |
+| [tridiagonal](tools/validate_tridiagonal.py) and [cholesky](tools/validate_cholesky.py) | Compare pivots, factor updates, right-hand sides and all padding for real and complex inputs. Require both dense and band blocked cases as well as small orders. |
+| [ph_symmetry](tools/validate_ph_symmetry.py) | Compare stars, reciprocal shifts, mode transformations, acoustic corrections and effective charges. |
+| [fqha](tools/validate_fqha.py) | Run both programs in separate directories. Compare exits, both standard streams, output names and complete file bytes. |
+| [wannier_projection](tools/validate_wannier_projection.py) and [w90_interpolation](tools/validate_w90_interpolation.py) | Compare EPW guiding orbitals, PP symmetry stars, Wannier gauge overlaps, Hamiltonian derivatives, spin, DOS and transport distributions. |
 | [rotations](tools/validate_rotations.py) | The two vectors, scalars, modified rotation parameters and result occupy 42 words. Check untouched positions bitwise. Complex rotation generators allow 64 epsilons of their own precision. Other arithmetic requires exact words or matching NaN classification. The report splits accepted bit differences into NaN encodings, zero signs and finite rounding. |
 | [complex_vector](tools/validate_complex_vector.py) | Run 22 complex Level 1 operations on the same pair of finite, padded vectors and require all 406 output words to agree, including signed zeros. |
 | [real_matrix](tools/validate_real_matrix.py) | Compare 44 real BLAS routines with unit and nonunit diagonals, full, band and packed matrices, products and solves. All 376 words must match bitwise. |
@@ -170,7 +193,7 @@ The [Wannier90 operation comparison](tools/validate_w90_operations.py) checks al
 
 For the legacy reader, the distributed `C.UPF` and `Rh.pbe-rrkjus_lb.UPF` lack part of the projector record. An original read error leaves a cutoff undefined. The strict Rust reader can reject the undefined element before producing a dump. The missing dump fails the comparison. Inspect the defined and undefined subsets independently. The optional recovery routine is a separate API.
 
-The [section check](tools/validate_upf_sections.py) uses a complete synthetic norm-conserving input shared with the Rust regression tests. It calls the two tag scanners and six original section readers without the file-wide EOF scan. It requires all 23 array records, 43 real values and no skipped or undefined entries. It cannot qualify the full legacy reader.
+The [section check](tools/validate_upf_sections.py) keeps the complete synthetic norm-conserving input and checks defined sections of the two real inputs independently. Separate PP_INFO observations cannot supply the missing BETA radii. Require the expected array lengths and numerical counts, no skipped records and the original undefined mask in the Rust reader. The full legacy comparison remains separate.
 
 ## Verify two revisions in one allocation
 

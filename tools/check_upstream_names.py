@@ -59,8 +59,8 @@ def beef_rng_macro_declarations(original_bytes, helper):
     """Name the three original callable macros; do not evaluate their bodies."""
     assert sha(original_bytes) == BEEF_HEADER_SHA, "RNG macro source changed"
     lines = {}
-    for token in helper.lex(original_bytes):
-        lines.setdefault(token.logical_line, []).append(token)
+    for lexeme in helper.lex(original_bytes):
+        lines.setdefault(lexeme.logical_line, []).append(lexeme)
     declarations = []
     for tokens in lines.values():
         words = helper.words(tokens)
@@ -124,6 +124,7 @@ def main():
     assert port["upstream_commit"] == inventory.COMMIT
     entries = port["entries"]
     rows, module_rows, type_rows, constant_rows, candidates, source_hashes = [], [], [], [], [], {}
+    program_rows = []
     module_parent_hashes, module_reads_consistent = {}, True
     generated_reports = {}
     interface_reports = {}
@@ -155,6 +156,16 @@ def main():
         source_hashes[source_path] = {"sha256": sha(original_bytes), "rust": {p: sha(b) for p, b in rust.items()}}
         rust_functions = [dict(r, path=p) for p, b in rust.items() for r in parse_rust(b)]
         is_fortran = source.suffix.lower() in {".f", ".f90"}
+        if "translated_program" in entry:
+            assert is_fortran, source_path
+            name = entry["translated_program"]
+            statements = lexer.fortran_lines(original, lexer.fixed_form(source_path))
+            declarations = [match[1] for _, line in statements
+                            if (match := re.fullmatch(r"PROGRAM\s+(\w+)", lexer.unlabeled(line), re.I))]
+            owners = [r["path"] for r in rust_functions if r["name"] == name]
+            bins = [r["path"] for r in rust_functions if r["name"] == "main" and r["path"].startswith("src/bin/")]
+            program_rows.append(dict(source=source_path, declared_name=name, definitions=owners, binaries=bins,
+                                     passed=declarations == [name] and len(owners) == len(bins) == 1))
         if source_path == BEEF_INTERFACE_SOURCE:
             assert is_fortran and rust_paths == ["src/xc/beef_interface.rs"]
             report = beef_interface.inspect_source(original_bytes, source_path, lexer, lexer_bytes)
@@ -268,6 +279,7 @@ def main():
         "naming_policy_sha256": sha(naming_bytes),
         "scope": "Finite implemented source subset; exact procedure/module/type/constant declaration spelling. Local omissions are review candidates, not a completeness proof.",
         "procedures": rows,
+        "programs": program_rows,
         "modules": module_rows,
         "derived_types": type_rows,
         "constants": constant_rows,
@@ -290,11 +302,13 @@ def main():
         "whole_project_complete": False,
     }
     actual_counts = {"artifacts": len(entries), "procedures": len(rows), "modules": len(module_rows), "derived_types": len(type_rows), "constants": len(constant_rows)}
+    if program_rows:
+        actual_counts["programs"] = len(program_rows)
     result["coverage"] = {"expected": expected_counts, "actual": actual_counts, "passed": actual_counts == expected_counts and all(n > 0 for n in actual_counts.values()) and len(rows) == port["standalone_translated_routine_count"]}
     result["source_identity_retained"] = module_reads_consistent and all(sha((ROOT / p).read_bytes()) == digest for p, digest in module_parent_hashes.items()) and all(sha((ROOT / p).read_bytes()) == digest for row in source_hashes.values() for p, digest in row["rust"].items()) and (ROOT / "reference/port-map.json").read_bytes() == port_bytes and (ROOT / "reference/upstream-names.json").read_bytes() == naming_bytes and BEEF_GENERATED_HELPER.read_bytes() == beef_helper_bytes and all(sha((reference / p).read_bytes()) == report["source_sha256"] for p, report in generated_reports.items()) and BEEF_INTERFACE_HELPER.read_bytes() == interface_helper_bytes and sha(LEXER.read_bytes()) == LEXER_SHA and all(sha((reference / p).read_bytes()) == report["source_sha256"] for p, report in interface_reports.items())
     result["source_identity_retained"] &= sha(INVENTORY.read_bytes()) == INVENTORY_SHA
     result["source_identity_retained"] &= C_HELPER.read_bytes() == c_bytes
-    result["passed"] = result["coverage"]["passed"] and result["source_identity_retained"] and all(r["passed"] for group in [rows, module_rows, type_rows, constant_rows] for r in group)
+    result["passed"] = result["coverage"]["passed"] and result["source_identity_retained"] and all(r["passed"] for group in [rows, module_rows, type_rows, constant_rows, program_rows] for r in group)
     (args.output / "report.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({"passed": result["passed"], "procedures": len(rows), "modules": len(module_rows), "derived_types": len(type_rows), "constants": len(constant_rows)}))
     return 0 if result["passed"] else 1

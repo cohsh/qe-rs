@@ -485,3 +485,68 @@ required-features = ["oracle-probe"]
 name = "ph-asr-probe"
 path = "tools/ph_asr_probe.rs"
 required-features = ["oracle-probe"]
+
+[[bin]]
+name = "linear-probe"
+path = "tools/linear_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "triangle-solve-probe"
+path = "tools/triangle_solve_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "equilibration-probe"
+path = "tools/equilibration_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "davidson-probe"
+path = "tools/davidson_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "projectors-probe"
+path = "tools/projectors_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "tridiagonal-probe"
+path = "tools/tridiagonal_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "factor-ops-probe"
+path = "tools/factor_ops_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "electrons-probe"
+path = "tools/electrons_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "wannier-projection-probe"
+path = "tools/wannier_projection_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "ph-symmetry-probe"
+path = "tools/ph_symmetry_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "cholesky-probe"
+path = "tools/cholesky_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "w90-interpolation-probe"
+path = "tools/w90_interpolation_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "scf-probe"
+path = "tools/scf_probe.rs"
+required-features = ["oracle-probe"]

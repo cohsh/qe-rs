@@ -133,7 +133,7 @@ def corpus(seed, random_cases):
 
 
 def check_norms(description, file, seed, routines, cases, driver, extra=(), dependencies=(), helpers=(),
-                install=(), scope="Serial binary32 and binary64, positive increments, initialized storage and finite work guards"):
+                install=(), blas=(), batch=harness.vector_batch, scope="Serial binary32 and binary64, positive increments, initialized storage and finite work guards"):
     args, source, compiler, env = harness.prepare(
         harness.comparison_parser(description, seed=seed, random_cases=192), serial=True)
     files = ("src/lapack/norms.rs", "src/lapack/aux_matrix.rs", "src/lapack.rs",
@@ -142,13 +142,13 @@ def check_norms(description, file, seed, routines, cases, driver, extra=(), depe
     report = harness.metadata(compiler, env, file, files)
     if file != __file__:
         report["comparison_tools_sha256"].update(harness.source_hashes(("tools/validate_norms.py", *helpers)))
-    sources = ["external/lapack/BLAS/SRC/lsame.f",
+    sources = [*("external/lapack/BLAS/SRC/" + name + ".f" for name in ("lsame", *blas)),
                *("external/lapack/INSTALL/" + name + ".f" for name in install),
                *("external/lapack/SRC/" + name + ".f" for name in (*routines, *dependencies))]
     report.update(lapack_commit=harness.LAPACK_COMMIT, routines=routines,
                   acceptance="Exact non-NaN words and NaN classification, including all workspace entries",
                   scope=scope)
-    return harness.vector_batch(args, source, compiler, env, report, validator=file,
+    return batch(args, source, compiler, env, report, validator=file,
                                 sources=sources, driver=driver, cases=list(cases(args.seed, args.random_cases)),
                                 nan_policy="classification",
                                 flags=("-ffree-line-length-none", *harness.FP_FLAGS, "-fcheck=bounds"))

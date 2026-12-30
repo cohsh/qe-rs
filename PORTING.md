@@ -66,6 +66,20 @@ python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
 
 The connected batch reads each selected source once. The plan groups direct dependencies and preserves common source identities. An unknown change is an error. This focused selection excludes callers outside the listed PW groups. Run the complete suite for shared numerical libraries and release checks.
 
+## Select an electronic calculation
+
+Use the electronic-state graph to follow a change from a radial table, the reduced eigenproblem or a wave transform into the density and SCF checks. Give every changed input or Rust owner. All three commands use the same Port2Rust plan.
+
+```sh
+python3 -B tools/plan_occupations.py --scope electrons --changed src/pw/beta_mod.rs
+python3 -B tools/translation.py --source "$QE_REFERENCE" --batch --drafts \
+  --connected electrons src/pw/beta_mod.rs
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
+  --electrons-changed src/pw/beta_mod.rs --batch-build --jobs 3
+```
+
+This selection reaches the projector, fixed-field and SCF checks. A change to the shared reduced Hermitian solver also selects Wannier interpolation. The graph only covers listed callers. Include the full comparison suite for a shared numerical dependency, changes outside this graph and stable releases.
+
 ## Complete a group in one verification run
 
 1. Trace the paths to a common result. For example, Wannier90 computes reciprocal vectors and then passes them with the direct lattice to the metric calculation. Exercise the two routines in order with one reference driver.

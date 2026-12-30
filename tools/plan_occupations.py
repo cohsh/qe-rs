@@ -1,4 +1,4 @@
-"""Plan focused checks for serial occupations and the local PW Hamiltonian."""
+"""Plan focused checks for occupations, the PW operator and serial electronic states."""
 
 import argparse
 import json
@@ -46,7 +46,42 @@ ACTION = {
     "hamiltonian": ("src/pw/hamiltonian.rs", ("vloc_psi_k_acc", "h_psi_", "h_psi"),
                     ("geometry", "index", "kinetic", "wave"), ("pw_action",)),
 }
-SCOPES = {"occupations": GROUPS, "pw-action": ACTION}
+# The integrated path owns its extra FFT entry points in the same group as
+# the wave transforms. Keep a single owner even for shared original files.
+def electronic_groups():
+    groups = dict(ACTION)
+    groups.update({name: GROUPS[name] for name in ("smearing", "sumkg", "iweights")})
+    paths, procedures, depends, checks = groups["wave"]
+    groups["wave"] = (paths, (*procedures, "cfft3d", "fftx_oned2threed", "fftx_threed2oned"), depends, checks)
+    groups.update({
+        "rho": ("src/pw/fft_rho.rs", ("rho_r2g_1spin", "rho_g2r_1spin"), ("wave",), ("electrons",)),
+        "radial": (("src/pw/beta_mod.rs", "src/pw/vloc_mod.rs"),
+                   ("init_tab_beta", "interp_beta", "init_tab_vloc", "interp_vloc", "vloc_of_g"),
+                   (), ("projectors",)),
+        "overlap": ("src/pw/becmod.rs", ("calbec_k", "calbec_bec_type"), (), ("projectors",)),
+        "projectors": (("src/pw/nonlocal.rs", "src/pw/dfunct.rs", "src/pw/uspp_init.rs"),
+                       ("struc_fact", "init_us_1", "newd_nous", "init_us_2", "init_us_2_acc",
+                        "add_vuspsi", "add_vuspsi_k", "s_psi", "s_psi_"),
+                       ("radial", "overlap"), ("projectors",)),
+        "cholesky": ("src/lapack/cholesky.rs", ("ZPOTRF2",), (), ("cholesky",)),
+        "reduced": (("src/lapack/hermitian.rs", "src/lapack/selected_eigen.rs"),
+                    ("ZHEGV", "ZHEGVX", "ZHEEV", "ZHEEVX", "ZSTEQR", "ZSTEIN", "DSTEBZ"),
+                    ("cholesky",), ("davidson", "w90_interpolation")),
+        "davidson": ("src/pw/davidson.rs", ("cegterg", "g_psi", "MYDDOT_VECTOR_GPU", "laxlib_cdiaghg"),
+                     ("reduced",), ("davidson",)),
+        "electrons": ("src/pw/electrons.rs", ("setlocal", "usnldiag", "diag_bands_k", "get_rho_k",
+                                              "sum_band_k", "e_band"),
+                      ("rho", "hamiltonian", "projectors", "davidson", "iweights"), ("electrons",)),
+        "mix": ("src/pw/mix.rs", ("mix_rho", "rho_ddot", "mix_type_AXPY"), ("electrons",), ("scf",)),
+        "rgen": ("src/lattice/rgen.rs", ("rgen",), ("sort",), ("rgen",)),
+        "scf": ("src/pw/self_consistency.rs", ("electrons_scf", "v_of_rho", "v_h", "v_xc",
+                                                "ewald", "set_vrs", "delta_e", "delta_escf"),
+                ("mix", "rgen"), ("scf",)),
+    })
+    return groups
+
+
+SCOPES = {"occupations": GROUPS, "pw-action": ACTION, "electrons": electronic_groups()}
 
 
 def project_for(scope, mapped):

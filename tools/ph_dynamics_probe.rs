@@ -1,4 +1,5 @@
 //! Compare mode selection and the defined matrix and force-constant results.
+mod ph_probe_data;
 pub mod probe_values;
 
 use probe_values::{
@@ -9,18 +10,13 @@ use qe_rs::ph::dynamics::*;
 use qe_rs::ph::geometry::find_equiv_sites;
 
 fn main() -> probe_values::ProbeResult {
-    let mut irt = [[0; 48]; 2];
-    irt[0][..4].copy_from_slice(&[1, 2, 1, 2]);
-    irt[1][..4].copy_from_slice(&[2, 1, 2, 1]);
+    let (irt, invs) = ph_probe_data::permutations();
     let mut s = [[[0; 3]; 3]; 48];
     s[0] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
     s[1] = [[0, 1, 0], [1, 0, 0], [0, 0, -1]];
     s[2] = [[-1, 0, 0], [0, -1, 0], [0, 0, 1]];
     s[3] = [[0, -1, 0], [-1, 0, 0], [0, 0, -1]];
-    let mut invs = [0; 48];
-    invs[..4].copy_from_slice(&[1, 2, 3, 4]);
-    let at = [[1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 2.0]];
-    let bg = [[1.0, 0.0, 0.0], [-1.0, 1.0, 0.0], [0.0, 0.0, 0.5]];
+    let (at, bg) = (ph_probe_data::AT, ph_probe_data::BG);
     let ind_v = [[1, 2], [2, 1], [1, 2], [1, 3], [3, 2], [2, 1], [1, 2]];
     let shape = [2, 2, 2, 3, 3, 2, 2];
     probe_values::records(|line, _, output| {

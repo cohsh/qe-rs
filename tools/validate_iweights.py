@@ -1,5 +1,4 @@
 """Compare PW integer occupations and Fermi energies in the serial insulator branches."""
-from functools import partial
 import math
 
 import oracle as harness
@@ -102,9 +101,9 @@ def main():
                   corpus_sha256=harness.sha(inputs.encode()), acceptance="Exact binary64 words including signed zeros",
                   scope="Serial insulator branches, four k points and three bands. Each selected column is observed "
                         "before the next INTENT(OUT) call. Communication and other branches are excluded.")
-    harness.compare_batches(args, source, compiler, env, report, name=harness.probe_name(__file__),
+    harness.fixed_observations(args, source, compiler, env, report, validator=__file__, width=WIDTH,
                             sources=SOURCES, driver=driver, cases=cases, inputs=inputs,
-                            parse_output=partial(harness.parse_hex_records, width=WIDTH), compare=compare,
+                             compare=compare,
                             flags=("-cpp", *harness.FORTRAN_FLAGS, *harness.SECTION_FLAGS))
     return harness.finish(args, report, failures="failures", values="output_values")
 

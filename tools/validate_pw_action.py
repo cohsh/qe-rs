@@ -239,10 +239,7 @@ end subroutine
 """
 
 
-def reference_driver(source, report):
-    igk = selected(source, report, "PW/src/pwcom.f90", "index_lines", "init_igk")
-    grid = selected(source, report, "PW/src/kpoint_grid.f90", "grid_lines", "kpoint_grid")
-    realus = "".join(f"""  subroutine fwfft_orbital_{kind}(hpsi,ibnd,m,add_to_orbital)
+REALUS = "".join(f"""  subroutine fwfft_orbital_{kind}(hpsi,ibnd,m,add_to_orbital)
     use kinds, only: dp
     complex(dp) :: hpsi(*)
     integer :: ibnd,m
@@ -250,22 +247,27 @@ def reference_driver(source, report):
     error stop 'unexpected real-space projector'
   end subroutine
 """ for kind in ("gamma", "k"))
-    guards = "".join(f"subroutine {name}()\n  error stop 'unexpected {name}'\nend subroutine\n"
-                     for name in DISABLED)
-    clocks = "".join(f"subroutine {name}(label)\n  character(*) :: label\nend subroutine\n"
+CLOCKS = "".join(f"subroutine {name}(label)\n  character(*) :: label\nend subroutine\n"
                      for name in ("start_clock", "stop_clock"))
-    return STATE.replace("@IGK@", igk).replace("@REALUS@", realus) + DRIVER + grid + clocks + guards + ERROR_DRIVER
 
 
-def build(compiler, work, files, env, options, executable):
+def reference_driver(source, report, *, state=STATE, program=DRIVER, disabled=DISABLED):
+    igk = selected(source, report, "PW/src/pwcom.f90", "index_lines", "init_igk")
+    grid = selected(source, report, "PW/src/kpoint_grid.f90", "grid_lines", "kpoint_grid")
+    guards = "".join(f"subroutine {name}()\n  error stop 'unexpected {name}'\nend subroutine\n"
+                     for name in disabled)
+    return state.replace("@IGK@", igk).replace("@REALUS@", REALUS) + program + grid + CLOCKS + guards + ERROR_DRIVER
+
+
+def build(compiler, work, files, env, options, executable, *, configure=None):
     # Insert declarations before compiling their consumers. The numerical
     # translation units and the original FFT implementation stay unmodified.
     path = work / "driver.f90"
     state, body = path.read_text().split("program local_action\n", 1)
     (work / "state.f90").write_text(state)
     path.write_text("program local_action\n" + body)
-    units = [p for p in files if not p.endswith(".h")]
-    units.insert(len(CORE), "state.f90")
+    units = configure(work, files) if configure else [p for p in files if not p.endswith(".h")]
+    units.insert(units.index("fft_wave.f90"), "state.f90")
     harness.compile_program(compiler, work, units, env, options, executable)
 
 
@@ -307,15 +309,27 @@ def parse_output(output, cases):
 
 
 def compare(cases, expected, actual):
+    def layout(case, wanted, result):
+        sizes, ref = wanted
+        observed, got = result
+        if sizes != observed:
+            raise ValueError("different number of plane waves")
+        return sizes, ref, got, int(harness.bits_float(ref[2])), case[0][8]
+
+    return compare_stages(cases, expected, actual, tol=TOL, exact_stages={"basis"},
+                          padded={"hpsi"}, layout_for=layout)
+
+
+def compare_stages(cases, expected, actual, *, tol, exact_stages, padded, layout_for):
+    """Check ordered PW arrays and retain strict comparisons for copies and padding."""
     totals = Counter()
     maxima = Counter()
     failures = exact = 0
     examples = []
-    for i, ((header, _), (sizes, ref), (observed, got)) in enumerate(zip(cases, expected, actual, strict=True)):
-        if sizes != observed:
-            raise ValueError(f"different number of plane waves in case {i}")
-        n = int(harness.bits_float(ref[2]))
-        lda = header[8]
+    for i, item in enumerate(zip(cases, expected, actual, strict=True)):
+        sizes, ref, got, n, lda = layout_for(*item)
+        if sum(sizes.values()) != len(ref) or len(ref) != len(got):
+            raise ValueError(f"wrong output extent in case {i}")
         offset = 0
         failed = False
         for stage, length in sizes.items():
@@ -323,10 +337,10 @@ def compare(cases, expected, actual):
             for j in range(length):
                 left, right = ref[offset + j], got[offset + j]
                 exact += left == right
-                if stage == "basis" or (stage == "hpsi" and (j // 2) % lda >= n):
+                if stage in exact_stages or (stage in padded and (j // 2) % lda >= n):
                     ok = left == right
                 else:
-                    ok, error = harness.finite_match(left, right, TOL)
+                    ok, error = harness.finite_match(left, right, tol)
                     if math.isfinite(error):
                         maxima[stage] = max(maxima[stage], error)
                 if not ok:

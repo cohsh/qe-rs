@@ -273,11 +273,12 @@ end program scalar_probe
 
 
 def main(argv=None):
+    from plan_occupations import SCOPES, plan
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("path", nargs="+", help="path relative to the pinned QE tree")
     parser.add_argument("--batch", action="store_true", help="summarize gaps and same-name candidates across files")
-    parser.add_argument("--connected", choices=("occupations", "pw-action"),
+    parser.add_argument("--connected", choices=SCOPES,
                         help="expand changed paths using the selected Port2Rust graph before batch inspection")
     parser.add_argument("--drafts", action="store_true", help="include signature drafts or review reasons for unmapped definitions")
     parser.add_argument("--routine", help="one direct definition")
@@ -317,7 +318,6 @@ def main(argv=None):
             if args.batch:
                 paths = dict.fromkeys(args.path)
                 if args.connected:
-                    from plan_occupations import plan
                     selection = plan(paths, scope=args.connected, mapped=mapped)
                     paths = selection["source_paths"]
                 sources = (load(path) for path in paths)

@@ -45,6 +45,14 @@ module partial_calls
 contains
 """
 
+IMAGES = """  irt=0
+  irt(:4,1)=[1,2,1,2]
+  irt(:4,2)=[2,1,2,1]"""
+LATTICE = """  invs=0
+  invs(1:4)=[1,2,3,4]
+  at=reshape([1,1,0,0,1,0,0,0,2],[3,3])
+  bg=reshape([1,0,0,-1,1,0,0,0,0],[3,3])
+  bg(3,3)=0.5_dp"""
 DRIVER = f"""program phonon_dynamics
   use kinds, only: dp, i8b
   use iso_fortran_env, only: input_unit, output_unit, iostat_end
@@ -67,19 +75,13 @@ DRIVER = f"""program phonon_dynamics
   real(dp), external :: dos_broad
   complex(dp) :: modes(6,6),generated(6,6),d(3,3,2,2),split(3,3,2,2),unchanged(3,3,2,2)
   complex(dp) :: f_of_q(3,3,2,2),removed(3,3,2,2),phiq(3,3,2,2,48),phid(2,2,2,3,3,2,2)
-  irt=0
-  irt(:4,1)=[1,2,1,2]
-  irt(:4,2)=[2,1,2,1]
+{IMAGES}
   s=0
   s(:,:,1)=reshape([1,0,0,0,1,0,0,0,1],[3,3])
   s(:,:,2)=reshape([0,1,0,1,0,0,0,0,-1],[3,3])
   s(:,:,3)=reshape([-1,0,0,0,-1,0,0,0,1],[3,3])
   s(:,:,4)=matmul(s(:,:,2),s(:,:,3))
-  invs=0
-  invs(1:4)=[1,2,3,4]
-  at=reshape([1,1,0,0,1,0,0,0,2],[3,3])
-  bg=reshape([1,0,0,-1,1,0,0,0,0],[3,3])
-  bg(3,3)=0.5_dp
+{LATTICE}
   npert=[2,1,3,0,0,0]
   ind_v=reshape([1,2,2,1,1,2,1,3,3,2,2,1,1,2],[2,7])
   do
@@ -179,7 +181,7 @@ def corpus(seed, random_cases):
 def main():
     parser = harness.comparison_parser(__doc__, seed=0x50484459, random_cases=64)
     args, source, compiler, env = harness.prepare(parser, serial=True)
-    report = harness.metadata(compiler, env, __file__, FILES)
+    report = harness.metadata(compiler, env, __file__, (*FILES,"tools/ph_probe_data.rs"))
     report["comparison_tools_sha256"].update(harness.source_hashes(("tools/validate_smearing.py",)))
 
     def bodies(file, *names):

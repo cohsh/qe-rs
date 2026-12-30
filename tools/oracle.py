@@ -62,6 +62,20 @@ PROBES = {
     "orthogonal": ("orthogonal-probe",),
     "upf_sections": ("upf-sections-probe",),
     "ph_asr": ("ph-asr-probe",),
+    "fqha": ("fqha",),
+    "linear": ("linear-probe",),
+    "triangle_solve": ("triangle-solve-probe",),
+    "equilibration": ("equilibration-probe",),
+    "davidson": ("davidson-probe",),
+    "projectors": ("projectors-probe",),
+    "tridiagonal": ("tridiagonal-probe",),
+    "factor_ops": ("factor-ops-probe",),
+    "electrons": ("electrons-probe",),
+    "wannier_projection": ("wannier-projection-probe",),
+    "ph_symmetry": ("ph-symmetry-probe",),
+    "cholesky": ("cholesky-probe",),
+    "w90_interpolation": ("w90-interpolation-probe",),
+    "scf": ("scf-probe",),
     "upf": ("upf-probe", "upf-v1-probe"),
     "smearing": ("smearing-probe",),
     "fermi": ("fermi-probe",),
@@ -327,6 +341,13 @@ def parse_hex_records(output, cases, *, width):
 
 # Each probe and the evidence checker must agree on complete output records.
 VECTOR_WIDTHS = {
+    "linear": 1632,
+    "projectors": 2334,
+    "tridiagonal": 720,
+    "factor_ops": 356,
+    "ph_symmetry": 783,
+    "triangle_solve": 806,
+    "equilibration": 1218,
     "aux_matrix": 210,
     "complex_vector": 406,
     "iweights": 32,
@@ -454,19 +475,25 @@ def compare_batches(args, source, compiler, env, report, *, name, sources, drive
             compare_profile(report, profile, compiled, cases, expected, actual, compare, language=language)
 
 
+def fixed_observations(*args, validator, width, **kwargs):
+    """Require an entire binary64 record before checking a structured observation."""
+    compare_batches(*args, name=probe_name(validator),
+                    parse_output=partial(parse_hex_records, width=width), **kwargs)
+
+
 def vector_batch(args, source, compiler, env, report, *, validator, sources, driver,
-                 cases, nan_policy="bitwise", flags=FORTRAN_FLAGS, diagnose_vectorization=False):
+                 cases, nan_policy="bitwise", flags=FORTRAN_FLAGS, diagnose_vectorization=False,
+                 compare=None, parse_output=None):
     """Compare all binary64 output words for every input record."""
     name = probe_name(validator)
-    width = VECTOR_WIDTHS[driver_id(validator)]
     inputs = "".join(" ".join(f"{word:016x}" for word in bits) + "\n" for _, _, bits in cases)
     report.update(seed=args.seed, cases=len(cases), comparisons=[], nan_policy=nan_policy,
                   case_categories=dict(Counter(category for _, category, _ in cases)),
                   oracle_driver_sha256=sha(driver.encode()), corpus_sha256=sha(inputs.encode("ascii")))
     compare_batches(args, source, compiler, env, report, name=name, sources=sources,
                     driver=driver, flags=flags, cases=cases, inputs=inputs,
-                    parse_output=partial(parse_hex_records, width=width),
-                    compare=partial(compare_words, nan_policy=nan_policy),
+                    parse_output=parse_output or partial(parse_hex_records, width=VECTOR_WIDTHS[driver_id(validator)]),
+                    compare=compare or partial(compare_words, nan_policy=nan_policy),
                     diagnose_vectorization=diagnose_vectorization)
     return finish(args, report, failures="failures", values="output_values")
 

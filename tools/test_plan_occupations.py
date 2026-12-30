@@ -93,3 +93,19 @@ class PlaneWavePlan(unittest.TestCase):
         self.assertEqual(plan["suggested_cases"], ["pw_action", "pw_geometry"])
         with self.assertRaises(ValueError):
             occupations.plan(["src/pw/geometry.rs", "src/pw/not_mapped.rs"], scope="pw-action")
+
+    def test_electronic_state_changes_reach_only_dependent_checks(self):
+        plan = occupations.plan(["src/lapack/cholesky.rs", "PW/src/init_us_2.f90"], scope="electrons")
+        self.assertEqual(plan["suggested_cases"],
+                         ["cholesky", "davidson", "electrons", "projectors", "scf", "w90_interpolation"])
+        self.assertEqual(plan["waves"][-1], ["scf"])
+        self.assertNotIn("rho", plan["groups"])
+        self.assertIn("PW/src/mix_rho.f90", plan["source_paths"])
+        self.assertEqual(occupations.plan(["src/pw/mix.rs"], scope="electrons")["suggested_cases"], ["scf"])
+
+    def test_density_wave_and_hamiltonian_share_the_fft_change(self):
+        plan = occupations.plan(["FFTXlib/src/fft_scalar.FFTW.f90"], scope="electrons")
+        self.assertEqual(plan["suggested_cases"], ["electrons", "pw_action", "scf"])
+        self.assertIn("rho", plan["groups"])
+        self.assertIn("hamiltonian", plan["groups"])
+        self.assertEqual(plan["waves"][0], ["wave"])

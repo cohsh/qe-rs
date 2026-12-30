@@ -18,6 +18,8 @@ Read `summary.json` alongside the individual reports. Use [compare_runs.py](../.
 
 Report the exact scope that passed and any untested paths. A matching probe covers the routine exercised by that probe. Require independent execution through the integrated program before changing the executable status.
 
+For [electronic states](../../VERIFY.md#serial-electronic-states), compare the operator before diagonalization. Check the full occupied projector, residual, charge, density and stopping decision. Account for eigenvector phases and degeneracies in the observable. Keep discrete counts and padding checks exact.
+
 ## Decide what the comparison establishes
 
 Use the [planning guide](../qe-rs-plan/SKILL.md) for eligible reference inputs. Compare the same input in separate processes. Pin all submodule revisions even when a case needs only a subset. Keep build products, temporary files and reports outside both trees. Record the exact candidate and distinguish source changes from compiler or provider changes.
