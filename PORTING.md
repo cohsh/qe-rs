@@ -93,6 +93,8 @@ python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
   --batch-build --jobs 4
 ```
 
+A change to the shared Hermitian eigensolver also selects the Wannier90 localization check.
+
 The example selects `indefinite`, `structured_refine`, `scf` and `crystal`. Prepare both [PW builds](VERIFY.md#direct-pwscf-comparison) once when repeating checks. Do a complete run for changes to the common harness, uncovered callers and release candidates.
 
 ## Complete a group in one verification run

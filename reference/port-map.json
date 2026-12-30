@@ -4468,7 +4468,8 @@
       "source_path": "EPW/src/utilities/kfold.f90",
       "status": "numerically_validated",
       "translated_routines": [
-        "backtoBZ"
+        "backtoBZ",
+        "createkmap2"
       ],
       "whole_source_implemented": false
     },
@@ -7858,7 +7859,8 @@
       "translated_routines": [
         "set_u_matrix",
         "ylm_wannier",
-        "orient_gf_spinor"
+        "orient_gf_spinor",
+        "write_filukk"
       ],
       "whole_source_implemented": false
     },
@@ -17928,6 +17930,25 @@
     },
     {
       "rust_paths": [
+        "src/w90_wannierise.rs"
+      ],
+      "source_blob": "c21b2b8b6486a2ef97b173513c605b02b227e4ba",
+      "source_path": "external/wannier90/src/wannierise.F90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "wann_main",
+        "internal_search_direction",
+        "internal_new_u_and_m",
+        "internal_optimal_step",
+        "internal_test_convergence",
+        "wann_omega",
+        "wann_domega",
+        "wann_check_unitarity"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
         "src/pw/electrons.rs"
       ],
       "source_blob": "268b5282a8b20319ea550ea7d42fa14990b92282",
@@ -19801,11 +19822,39 @@
         "compute_umn_f"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/epw/io.rs"
+      ],
+      "source_blob": "73fb24ecbf4b690c460006ec354d0b9a7772a044",
+      "source_path": "EPW/src/io/io.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "loadumat"
+      ],
+      "unimplemented_local_types": {
+        "vector": "set_asr2"
+      },
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/epw/bloch2wannier.rs"
+      ],
+      "source_blob": "66905128d9f1b04896d49f34d73ffbf46194fa70",
+      "source_path": "EPW/src/bloch2wannier.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "hambloch2wan",
+        "dmebloch2wan"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 2222,
+  "standalone_translated_routine_count": 2235,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",

@@ -8,15 +8,15 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**1,596 / 9,988 source files (15.98%)** have Rust mappings covering 2,222 routines.
+**1,599 / 9,988 source files (16.01%)** have Rust mappings covering 2,235 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | `PW` | `████▏···············` | 68 / 325 | 20.92% | 52 | 14 | 2 |
 | `PHonon` | `█▊··················` | 23 / 260 | 8.85% | 23 | 0 | 0 |
 | `PP` | `▌···················` | 4 / 150 | 2.67% | 4 | 0 | 0 |
-| `EPW` | `██▍·················` | 17 / 142 | 11.97% | 15 | 2 | 0 |
-| `external/wannier90` | `█▌··················` | 10 / 129 | 7.75% | 9 | 1 | 0 |
+| `EPW` | `██▋·················` | 19 / 142 | 13.38% | 17 | 2 | 0 |
+| `external/wannier90` | `█▊··················` | 11 / 129 | 8.53% | 9 | 2 | 0 |
 | `CPV` | `██··················` | 12 / 122 | 9.84% | 12 | 0 | 0 |
 | `NEB` | `██████▍·············` | 12 / 38 | 31.58% | 12 | 0 | 0 |
 | `Modules` | `███▍················` | 35 / 205 | 17.07% | 23 | 9 | 3 |
@@ -53,7 +53,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 1509 have numerical comparisons for the mapped scope, 72 have partial checks and 15 have implementation records only.
+Of the mapped files, 1511 have numerical comparisons for the mapped scope, 73 have partial checks and 15 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -181,6 +181,8 @@ The port includes [EPW](https://gitlab.com/QEF/q-e/-/tree/qe-7.6/EPW) and the [p
 [EPW utilities](src/epw/utilities.rs) implement the Fermi occupation and the serial density of states at a supplied Fermi energy. EPW also provides linear gap mixing and Padé continuation. [PHonon](src/ph/mod.rs) shares the serial density-of-states sum. Its [geometry routines](src/ph/geometry.rs) rotate modes and transform dynamical matrices. The occupation is used in [EPW self-energies](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/src/selfen.f90). [Wannier90 coordinate routines](src/w90_utility.rs) compute the determinant, reciprocal lattice, cell volume and both metric tensors. They also convert Cartesian and fractional vectors and translate centres into the home unit cell. The [matrix utilities](src/w90_matrix.rs) compute adjugates, diagonals and traces. [Wannier90 operations](src/w90_operations.rs) include weighted matrix products, rotations and occupations.
 
 [EPW interpolation](src/epw/interpolation.rs) covers fine-grid indexing, degeneracy weights and selected Wannier-to-Bloch transformations without long-range corrections. [PHonon](src/ph/dynamics.rs) includes atom selection, nonanalytic corrections, projected phonon DOS and [acoustic sum rules](src/ph/ifconstants.rs). The [q-point symmetry routines](src/ph/symmetry.rs) handle stars, modes and effective charges. The [EPW projection functions](src/epw/pw2wan.rs) handle guiding orbitals and spinors. [Wannier interpolation](src/w90_postw90_common.rs) uses preloaded operators to obtain band derivatives, spin and distribution functions. [EPW self-energy routines](src/epw/selfen.rs) accept a fixed Fermi level, temperature and broadening. The [Wigner–Seitz distance routines](src/w90_ws_distance.rs) share lattice enumeration with EPW. The [isotropic EPW kernels](src/epw/supercond_iso.rs) evaluate frequency sums and analytic continuation on supplied data. Full program workflows remain open.
+
+The experimental [Wannier90 minimizer](src/w90_wannierise.rs) starts from supplied isolated-band overlaps. It supports serial fixed and parabolic steps. The [EPW bridge](tools/validate_epw_bridge.py) passes the resulting gauge through rotation-file I/O, a k+q map and the real-space Hamiltonian and dipole transforms. The bridge passed 105 fixed-step cases. In the independent localization check, one of 106 cases exceeds the gauge tolerance with system BLAS. The [provider comparison](VERIFY.md#wannier90-localization-and-epw-transfer) keeps both results visible. Disentanglement, selective localization and complete executable workflows remain open.
 
 The [linear response kernels](src/ph/response_operators.rs) evaluate serial preconditioners, perturbations and first and second wavefunction derivatives on supplied inputs. The [cell](src/cpv/cell_base.rs) and [ionic](src/cpv/ions_positions.rs) modules advance the cell and atomic coordinates, including thermostat steps. The [NEB kernels](src/neb/mod.rs) use supplied energies and forces for tangents, path gradients, interpolation and image updates. [CPV routines](src/cpv/mod.rs) cover electronic masses, thermostat updates, entropy, phases and orbital motion. These kernels do not run the full molecular dynamics or transition-path programs.
 

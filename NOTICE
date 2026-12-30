@@ -467,3 +467,8 @@ EPW additions (2026-12-30):
   Real- and imaginary-axis kernels, long-range matrix elements and
   low-level utilities retain the EPW-Collaboration and individual
   contributor notices in the Rust files. The QE license above applies.
+
+Wannier90 localization and EPW rotation files (2026-12-30):
+  The pinned Wannier90 and EPW notices above apply. The new translations
+  retain the original notices for wannierise, pw2wan, kfold, io and
+  bloch2wannier. The original Fortran is compiled independently for tests.

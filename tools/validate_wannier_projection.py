@@ -128,10 +128,19 @@ def corpus(seed, random_cases):
 
 def check_batch(description, file, seed, generate, files, sources, routines, reference, sizes,
                 tolerance, scope, *, exact=(), padded=(), layout=(0, 0), build=harness.compile_program,
-                provenance=None, options=()):
+                provenance=None, options=(), required_references=None, diagnostics=None):
     """Run fixed-width operator batches with an independent original and named output sections."""
-    args, source, compiler, env = harness.prepare(
-        harness.comparison_parser(description, seed=seed, random_cases=96), serial=True)
+    parser = harness.comparison_parser(description, seed=seed, random_cases=96)
+    if diagnostics:
+        parser.add_argument("--diagnose-providers", action="store_true",
+                            help="also compare each optional numerical provider separately")
+    args, source, compiler, env = harness.prepare(parser, serial=True)
+    required = dict(required_references or {})
+    variants = dict(required)
+    if diagnostics and args.diagnose_providers:
+        if required.keys() & diagnostics.keys():
+            raise ValueError("diagnostic label conflicts with a required reference")
+        variants.update(diagnostics)
     report = harness.metadata(compiler, env, file, files)
     helpers = ["tools/validate_smearing.py", "tools/validate_pw_action.py"]
     if file != __file__:
@@ -149,8 +158,15 @@ def check_batch(description, file, seed, generate, files, sources, routines, ref
     harness.compare_batches(args, source, compiler, env, report, name=harness.probe_name(file),
                             sources=sources, driver=driver, cases=cases, inputs=inputs, build=build,
                             parse_output=partial(harness.parse_hex_records, width=sum(sizes.values())),
-                            compare=compare, flags=(*options, "-ffree-line-length-none", *harness.FP_FLAGS, *harness.SECTION_FLAGS))
-    return harness.finish(args, report, values="output_values")
+                            compare=compare, flags=(*options, "-ffree-line-length-none", *harness.FP_FLAGS, *harness.SECTION_FLAGS),
+                            reference_variants=variants)
+    for label, variant in report.get("reference_variants", {}).items():
+        rows = variant["comparisons"]
+        variant["required"] = label in required
+        variant["passed"] = (len(rows) == 2 * len(args.profiles)
+                             and all(row["cases"] == len(cases) and row["failed_cases"] == 0 for row in rows))
+    passed = all(report["reference_variants"][label]["passed"] for label in required)
+    return harness.finish(args, report, values="output_values", diagnostics=passed)
 
 
 def main():

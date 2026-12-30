@@ -10,7 +10,7 @@ import verify
 from port2rust_pin import core
 
 
-OBSERVATIONS = ("reference_vectorization", "passed", "all_bits_equal", "comparisons", "runs", "summary", "undefined_domains",
+OBSERVATIONS = ("reference_variants", "reference_vectorization", "passed", "all_bits_equal", "comparisons", "runs", "summary", "undefined_domains",
                 "fatal_diagnostics", "explicit_frontend_comparisons", "explicit_frontend_passed",
                 "original_fortran_O0_vs_O3", "fortran_matmul_lowering")
 RGEN_DETAILS = ("default_agreement", "matmul_diagnostics")

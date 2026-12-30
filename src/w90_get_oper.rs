@@ -18,6 +18,17 @@ pub fn fourier_q_to_R(
     kpt_latt: &[[f64; 3]],
     irvec: &[[i32; 3]],
 ) -> Result<Vec<Matrix>> {
+    fourier_sum(op_q, kpt_latt, irvec, false)
+}
+
+/// EPW normalises each phase before accumulation, while postw90 divides
+/// only the final result. Preserve this rounding boundary at each call.
+pub(crate) fn fourier_sum(
+    op_q: &[Matrix],
+    kpt_latt: &[[f64; 3]],
+    irvec: &[[i32; 3]],
+    normalize_phase: bool,
+) -> Result<Vec<Matrix>> {
     let shape = operator_shape(op_q, kpt_latt.len())?;
     let num_kpts = f64::from(dimension(op_q.len())?);
     irvec
@@ -26,13 +37,20 @@ pub fn fourier_q_to_R(
             let mut op_R = zero_matrix(shape)?;
             let out = op_R.defined_prefix_mut(op_R.len())?;
             for (&q, op) in kpt_latt.iter().zip(op_q) {
-                let phase_fac = translation_phase(q, ir.map(f64::from), true);
+                let phase = translation_phase(q, ir.map(f64::from), true);
+                let phase_fac = if normalize_phase {
+                    divide(phase, num_kpts)
+                } else {
+                    phase
+                };
                 for (target, &entry) in out.iter_mut().zip(op.as_defined_slice()?) {
                     *target = complex_sum(*target, complex_product(phase_fac, entry));
                 }
             }
-            for value in out {
-                *value = divide(*value, num_kpts);
+            if !normalize_phase {
+                for value in out {
+                    *value = divide(*value, num_kpts);
+                }
             }
             Ok(op_R)
         })

@@ -140,7 +140,7 @@ def crystal_groups():
     extend("radial", ("dvloc_of_g", "interp_dvloc"))
     extend("projectors", ("gen_us_dj", "gen_us_dy", "gen_us_dj_base", "gen_us_dy_base", "dylmr2"))
     extend("forces", ("force_cc",))
-    extend("reduced", ("ZHPEVX",), ("transforms",))
+    extend("reduced", ("ZHPEVX",), ("transforms",), ("w90_localisation",))
     extend("davidson", ("rotate_wfc_k",))
     extend("electrons", ("setup", "init_wfc", "rotate_wfc", "non_scf", "c_bands_nscf"),
            ("cards", "random", "spin", "gweights"))

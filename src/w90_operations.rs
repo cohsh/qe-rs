@@ -151,22 +151,32 @@ pub fn utility_zgemmm(
 
 // Intrinsic MATMUL uses dot products without the additional unit-alpha
 // multiplications of ZGEMM. Preserve the nested products of utility_rotate.
-fn matmul(a: &Matrix, b: &Matrix, dim: i32, adjoint: bool) -> Result<Matrix, OperationError> {
+pub(crate) fn matmul(
+    a: &Matrix,
+    b: &Matrix,
+    dim: i32,
+    adjoint: bool,
+) -> Result<Matrix, OperationError> {
     let left = a.as_defined_slice()?;
     let right = b.as_defined_slice()?;
     let n = extent(dim);
+    let rows = a.shape()[0];
+    if a.shape()[1] != n || b.shape() != [n, n] || (adjoint && rows != n) {
+        return Err(OperationError::Io("invalid complex matrix product"));
+    }
+    let lda = dimension(rows)?;
     let mut result = workspace(a.len(), ArrayError::AllocationFailure)?;
     for j in 0..n {
         let column = &right[j * n..];
-        for i in 0..n {
-            result[i + j * n] = if adjoint {
+        for i in 0..rows {
+            result[i + j * rows] = if adjoint {
                 ZDOTC(dim, &left[i * n..], 1, column, 1)?
             } else {
-                ZDOTU(dim, &left[i..], dim, column, 1)?
+                ZDOTU(dim, &left[i..], lda, column, 1)?
             };
         }
     }
-    Ok(Matrix::from_vec([n; 2], [1; 2], result)?)
+    Ok(Matrix::from_vec([rows, n], [1; 2], result)?)
 }
 
 pub fn utility_rotate(mat: &Matrix, rot: &Matrix, dim: i32) -> Result<Matrix, OperationError> {

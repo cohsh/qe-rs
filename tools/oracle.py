@@ -33,6 +33,7 @@ DEFAULT_JOBS = 1
 
 # One registry for suite selection, grouped Cargo builds and standalone probes.
 PROBES = {
+    "epw_bridge": ("epw-bridge-probe",),
     "epw_kernels": ("epw-kernels-probe",),
     "rz_panels": ("rz-panels-probe",),
     "rz": ("rz-probe",),
@@ -42,6 +43,7 @@ PROBES = {
     "spectrum": ("spectrum-probe",),
     "amv": ("amv-probe",),
     "growth": ("growth-probe",),
+    "w90_localisation": ("w90-localisation-probe",),
     "ph_response": ("ph-response-probe",),
     "lapacke_factor": ("lapacke-factor-probe",),
     "lapacke_solve": ("lapacke-solve-probe",),
@@ -517,7 +519,7 @@ def compare_profile(report, profile, compiled, cases, expected, actual, compare,
 
 def compare_batches(args, source, compiler, env, report, *, name, sources, driver,
                     cases, inputs, parse_output, compare, flags=FORTRAN_FLAGS, language="fortran",
-                    build=compile_program, diagnose_vectorization=False, audit=None):
+                    build=compile_program, diagnose_vectorization=False, audit=None, reference_variants=None):
     """Build and run drivers that consume the same batch in each process."""
     with tempfile.TemporaryDirectory(prefix=f"qe-rs-{name}-") as temporary:
         temp = Path(temporary)
@@ -551,10 +553,28 @@ def compare_batches(args, source, compiler, env, report, *, name, sources, drive
                 "O0_vs_O3": compare(cases, expected["-O0"], expected["-O3"]),
                 "O0_vs_scalar_O3": compare(cases, expected["-O0"], scalar),
             }
+        # Link extra pinned objects in isolated compiler directories. Never
+        # replace the normal reference or re-run a profile for each variant.
+        targets = [(report, compiled, expected)]
+        if reference_variants:
+            extras = tuple(dict.fromkeys(path for paths in reference_variants.values() for path in paths))
+            staged = dict(zip(extras, stage_sources(source, temp, extras, report), strict=True))
+            variants = report["reference_variants"] = {}
+            for index, (label, paths) in enumerate(reference_variants.items()):
+                if not paths:
+                    raise ValueError("empty additional reference")
+                sources_for_variant = [*units, *(staged[path] for path in paths)]
+                builds = compile_oracles(compiler, temp, sources_for_variant, env, flags,
+                                         prefix=f"variant-{index}-", build=build)
+                observations = dict(map_cases(reference, builds.items(), env))
+                variants[label] = dict(added_sources=paths, comparisons=[], versus_default={
+                    opt: compare(cases, expected[opt], observations[opt]) for opt in builds})
+                targets.append((variants[label], builds, observations))
         for profile in args.profiles:
             executable = build_rust(PROJECT, profile, name, env)
             actual = parse_output(run([executable], PROJECT, inputs, env).stdout, cases)
-            compare_profile(report, profile, compiled, cases, expected, actual, compare, language=language)
+            for target, builds, observations in targets:
+                compare_profile(target, profile, builds, cases, observations, actual, compare, language=language)
 
 
 def fixed_observations(*args, validator, width, **kwargs):

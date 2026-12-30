@@ -172,6 +172,103 @@ pub fn orient_gf_spinor(
     Ok(gf_spinor)
 }
 
+/// Inputs for EPW's formatted rotation records. For isolated manifolds
+/// use an identity subspace matrix at each k point. An external optimal
+/// subspace may instead supply more rows than the Wannier dimension.
+pub struct BandWindow<'a> {
+    pub u_mat_opt: &'a [FArray<Complex64, 2>],
+    pub lwindow: &'a [Vec<bool>],
+    pub excluded_band: &'a [bool],
+    pub ibndkept: &'a [i32],
+    pub nbndskip: i32,
+    pub lsda: bool,
+}
+
+pub fn write_filukk(
+    out: &mut impl std::io::Write,
+    u_mat: &[FArray<Complex64, 2>],
+    wann_centers: &[[f64; 3]],
+    window: &mut BandWindow<'_>,
+    alat: f64,
+) -> crate::basic_algebra_routines::Result<()> {
+    use crate::{
+        constants::BOHR_RADIUS_SI,
+        fortran::{format::Format, stream::record},
+        upf::xmltools::r2c,
+        w90_matrix::dimension,
+        w90_operations::matmul,
+    };
+    let nbndep = window.ibndkept.len();
+    let n = wann_centers.len();
+    let nk = u_mat.len();
+    if n == 0
+        || nk == 0
+        || n > nbndep
+        || window.u_mat_opt.len() != nk
+        || window.lwindow.len() != nk
+        || window
+            .excluded_band
+            .iter()
+            .filter(|&&excluded| !excluded)
+            .count()
+            != nbndep
+        || !alat.is_finite()
+        || alat <= 0.
+    {
+        return Err("inconsistent EPW windows".into());
+    }
+    if window.lsda && window.ibndkept[0] <= window.nbndskip {
+        window.nbndskip = window.ibndkept[0]
+            .checked_sub(1)
+            .ok_or("invalid kept band")?;
+    }
+    writeln!(out, "{nbndep:12}{:12}", window.nbndskip)?;
+    for &index in window.ibndkept {
+        writeln!(out, "{index:12}")?;
+    }
+    for (ik, rotation) in u_mat.iter().enumerate() {
+        let ndimwin = window.lwindow[ik].iter().filter(|&&x| x).count();
+        let a = &window.u_mat_opt[ik];
+        if window.lwindow[ik].len() != nbndep
+            || ndimwin < n
+            || a.shape()[0] < ndimwin
+            || a.shape()[1] != n
+        {
+            return Err("invalid optimal subspace".into());
+        }
+        let compact = a
+            .as_defined_slice()?
+            .chunks_exact(a.shape()[0])
+            .flat_map(|column| column[..ndimwin].iter().copied())
+            .collect();
+        let opt = FArray::from_vec([ndimwin, n], [1; 2], compact)?;
+        let u_kc = matmul(&opt, rotation, dimension(n)?, false)?;
+        for ibnd in 0..nbndep {
+            for iw in 0..n {
+                let z = if ibnd < ndimwin {
+                    u_kc.data()[ibnd + ndimwin * iw]
+                } else {
+                    Complex64::default()
+                };
+                if !z.re.is_finite() || !z.im.is_finite() {
+                    return Err("nonfinite EPW rotation".into());
+                }
+                let field = |x| String::from_utf8(r2c(x));
+                writeln!(out, " ({},{})", field(z.re)?, field(z.im)?)?;
+            }
+        }
+    }
+    for &value in window.lwindow.iter().flatten().chain(window.excluded_band) {
+        writeln!(out, " {}", if value { 'T' } else { 'F' })?;
+    }
+    let bohr = BOHR_RADIUS_SI * 1e10;
+    let format = Format::parse(b"(3E22.12)")?;
+    for centre in wann_centers {
+        record(out, &format, &centre.map(|x| x / alat / bohr))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

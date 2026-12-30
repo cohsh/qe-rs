@@ -337,3 +337,28 @@ and padding bitwise after widening each native component to binary64.
   comparing the entire input and output records by raw word. A mismatch
   still goes through the indexed comparison, including NaN payloads,
   signed zeros and the original per-driver acceptance policy.
+
+## Wannier90 localization and EPW transfer
+
+The localization driver runs the pinned serial `wann_main` with supplied
+two-band overlaps and a prescribed starting gauge. Compare termination,
+spread decomposition, centers, rotated overlaps and the final gauge.
+Both system BLAS and the additional pinned BLAS configuration must pass.
+For diagnostics, add `--diagnose-providers` to
+`tools/validate_w90_localisation.py` to link the pinned ZGEMM and ZDOTC
+separately. The diagnostics reuse the four normal comparison pairs and
+cannot replace either required provider.
+
+The fixed and parabolic corpus contains 106 cases. With the tested system
+BLAS, case 44 has a maximum absolute gauge difference of 1.93e-11 or less,
+above the per-value bound of 16384 binary64 epsilons times one plus the
+reference magnitude. The pinned BLAS comparisons pass. Linking only
+the pinned ZGEMM also removes the discrepancy, while changing only ZDOTC
+leaves it in place. The system result still fails the driver.
+
+The independent `epw_bridge` driver runs two fixed localization steps,
+writes and reloads the EPW rotation, remaps k+q and constructs real-space
+Hamiltonian and dipole matrices for 105 inputs. Compare indices, masks and
+transferred records exactly, with the same numerical rule for the remaining
+fields. This checks the serial transfer from supplied overlaps and windows.
+It does not certify a complete electron-phonon workflow.

@@ -1,6 +1,8 @@
 //! Selected EPW routines from the pinned QE distribution.
+pub mod bloch2wannier;
 pub mod bzgrid;
 pub mod interpolation;
+pub mod io;
 pub mod kfold;
 pub mod longrange;
 pub mod low_lvl;

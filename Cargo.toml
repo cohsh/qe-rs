@@ -662,6 +662,11 @@ path = "tools/ph_response_probe.rs"
 required-features = ["oracle-probe"]
 
 [[bin]]
+name = "w90-localisation-probe"
+path = "tools/w90_localisation_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
 name = "growth-probe"
 path = "tools/growth_probe.rs"
 required-features = ["oracle-probe"]
@@ -704,4 +709,9 @@ required-features = ["oracle-probe"]
 [[bin]]
 name = "epw-kernels-probe"
 path = "tools/epw_kernels_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "epw-bridge-probe"
+path = "tools/epw_bridge_probe.rs"
 required-features = ["oracle-probe"]

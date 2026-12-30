@@ -45,5 +45,6 @@ pub mod w90_postw90_common;
 pub mod w90_spin;
 pub mod w90_utility;
 pub mod w90_wan_ham;
+pub mod w90_wannierise;
 pub mod w90_ws_distance;
 pub mod xc;

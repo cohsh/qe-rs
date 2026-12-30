@@ -81,3 +81,10 @@ and RQ, RZ, constrained least squares, complete pivoting, reciprocal growth,
 error bounds and spectral routines. Extended the serial EPW library with
 isotropic frequency kernels, Coulomb and overlap operations. Extended
 dependency planning and the verification of full matrix records.
+
+## 2026-12-30 — Experimental Wannier90 localization and EPW transfer
+
+Added the serial isolated-band minimizer, EPW rotation-file reader and
+writer, k+q mapping and two real-space transforms. Compare the full
+localization trajectory outputs with both system and pinned BLAS. Retain
+the provider-dependent gauge discrepancy as a failed comparison.

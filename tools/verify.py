@@ -22,8 +22,8 @@ FILE_PROGRAMS = (
 )
 STAGE_BATCHES = (
     "wannier_projection", "w90_interpolation", "cp_dynamics", "path_dynamics", "wigner_cells",
-    "cubic_symmetry", "cp_cell", "cp_ions", "epw_kernels", "ph_response",
-    "epw_transport",
+    "cubic_symmetry", "cp_cell", "cp_ions", "epw_kernels", "epw_bridge", "ph_response",
+    "w90_localisation", "epw_transport",
 )
 ROUTINE_BATCHES = (
     "rz_panels",
@@ -46,7 +46,7 @@ ROUTINE_BATCHES = (
 DEPENDENCIES = {
     "lapack": (*ROUTINE_BATCHES, "blas_vector", "rgen", "rotations", "aux_matrix", "ph_geometry",
                "w90_operations"),
-    "wannier90": ("w90_utility", "w90_matrix", "w90_operations", "w90_interpolation", "wigner_cells"),
+    "wannier90": ("w90_utility", "w90_matrix", "w90_operations", "w90_interpolation", "wigner_cells", "w90_localisation", "epw_bridge"),
 }
 
 
@@ -217,7 +217,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
                 reached = (record["case"] for record in row["converged_states"])
                 if not core.case_coverage(range(report["cases"]), reached)["complete"]:
                     raise ValueError("missing SCF convergence record")
-        if name in ("cholesky", "lu_panel", "inverse_panels"):
+        if name in ("cholesky", "lu_panel", "inverse_panels", "w90_localisation"):
             if not import_module("validate_"+name).coverage(report):
                 raise ValueError(f"incomplete {name} shapes or output")
         if name == "fermi":
