@@ -123,6 +123,11 @@ def report_counts(name, report, *, details=None, require_pass=True):
             required = import_module("validate_" + name).ROUTINES
             if not core.case_coverage(required, report["routines"])["complete"]:
                 raise ValueError("incomplete matrix or vector routine coverage")
+        if "call_arity" in report:
+            audit = report["call_arity"]
+            if (type(audit["checked"]) is not int or audit["checked"] < max(1, len(report["routines"]))
+                    or audit["mismatches"] != []):
+                raise ValueError("invalid call-arity audit")
         if name in ("rotations", "blas_vector", "aux_matrix"):
             required = import_module("validate_" + name).ROUTINES
             check_counts(required, report["cases_by_routine"], report["cases"], name + " routine coverage")
@@ -131,6 +136,11 @@ def report_counts(name, report, *, details=None, require_pass=True):
             if any(row["output_values"] != WIDTH * report["cases"] or row["retained_values"] <= 0
                    for row in rows):
                 raise ValueError("incomplete BLAS rotation coverage")
+        if name == "scf":
+            for row in rows:
+                reached = (record["case"] for record in row["converged_states"])
+                if not core.case_coverage(range(report["cases"]), reached)["complete"]:
+                    raise ValueError("missing SCF convergence record")
         if name == "cholesky":
             from validate_cholesky import coverage
             if not coverage(report):

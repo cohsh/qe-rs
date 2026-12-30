@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Check the full history of a restricted one-atom Slater/PZ SCF against QE 7.6."""
-from functools import partial
 import math
 
 import oracle as harness
@@ -213,8 +212,22 @@ def converged(record):
     return not any(record[1+8*int(steps):801])
 
 
+def final_state(record):
+    steps = int(harness.bits_float(record[0]))
+    return dict(steps=steps, total_energy=f"{record[8*steps-1]:016x}", dr2=f"{record[8*steps]:016x}")
+
+
+def compare(cases, expected, actual):
+    result = fixed.compare(cases, expected, actual, stages=STAGES, tol=TOL, exact=EXACT, validate=converged)
+    result["converged_states"] = [
+        dict(case=i, reference=final_state(ref), rust=final_state(got))
+        for i, (ref, got) in enumerate(zip(expected, actual, strict=True))
+        if converged(ref) and converged(got)
+    ]
+    return result
+
+
 def main():
-    compare = partial(fixed.compare, stages=STAGES, tol=TOL, exact=EXACT, validate=converged)
     return fixed.check_state(__doc__, __file__, RUST, SOURCES, WIDTH, ROUTINES, reference_driver,
                              compare, TOL, EXACT, "Slater/PZ LDA override, uniform input, one history, 0.3 mixing, tr2=1e-10")
 

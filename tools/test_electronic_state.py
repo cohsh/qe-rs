@@ -13,6 +13,11 @@ class ElectronicEvidence(unittest.TestCase):
         history[8] = float_bits(scf.TR2)
         history[16] = float_bits(scf.TR2/2)
         self.assertTrue(scf.converged(history))
+        history[15] = float_bits(-3.5)
+        final = scf.final_state(history)
+        self.assertEqual(final["steps"], 2)
+        self.assertEqual(int(final["total_energy"], 16), history[15])
+        self.assertEqual(int(final["dr2"], 16), history[16])
         for index, value in ((0,2.5),(0,0.),(0,101.),(8,0.),(16,-1.),(16,scf.TR2),
                              (16,float("nan")),(24,1.)):
             row = history.copy()

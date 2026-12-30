@@ -17,6 +17,10 @@ RGEN_DETAILS = ("default_agreement", "matmul_diagnostics")
 DATA_ERRORS = (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError)
 
 
+def diagnostic_fields(name):
+    return RGEN_DETAILS if name == "rgen" else ("call_arity",)
+
+
 def load_summary(directory):
     summary = json.loads((directory / "summary.json").read_bytes())
     names = summary["requested"]
@@ -84,10 +88,9 @@ def evidence(directory, summary, name):
     else:
         report.pop("rust_source_sha256")
     records = {key: report.pop(key) for key in OBSERVATIONS if key in report}
-    if name == "rgen":
-        for key in RGEN_DETAILS:
-            if key in report:
-                records[key] = report.pop(key)
+    for key in diagnostic_fields(name):
+        if key in report:
+            records[key] = report.pop(key)
     for key in ("comparisons", "runs", "explicit_frontend_comparisons"):
         if key in records:
             report[key + "_flags"] = [row[language + "_flags"] for row in records[key]]
@@ -106,19 +109,18 @@ def compare_case(roots, summaries, name):
     (before, left, tools, failed), (after, right, current_tools, current_failed) = pair
     result = dict(tooling_changed=tools != current_tools, base_failed_records=failed,
                   current_failed_records=current_failed)
-    if name == "rgen":
-        # Additional diagnostics have their own input records. A difference
-        # between two available records must remain visible. Report newly
-        # added diagnostics separately when reading an older baseline.
-        added = [key for key in RGEN_DETAILS if key in right and key not in left]
-        if added:
-            result["added_diagnostics"] = added
-            for key in added:
-                del right[key]
+    # Additional diagnostics have their own input records. Report new ones
+    # separately when reading a baseline recorded before their introduction.
+    details = diagnostic_fields(name)
+    added = [key for key in details if key in right and key not in left]
+    if added:
+        result["added_diagnostics"] = added
+        for key in added:
+            del right[key]
     if before != after:
         result.update(status="incomparable", reason="comparison conditions differ")
     elif left != right:
-        result.update(status="changed", sections=[k for k in (*OBSERVATIONS, *RGEN_DETAILS) if left.get(k) != right.get(k)])
+        result.update(status="changed", sections=[k for k in (*OBSERVATIONS, *details) if left.get(k) != right.get(k)])
     else:
         result["status"] = "unchanged" if left["passed"] else "unchanged_failure"
     return result

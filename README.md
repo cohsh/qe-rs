@@ -12,20 +12,20 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `██··················` | 33 / 325 | 10.15% | 15 | 5 | 13 |
+| `PW` | `██··················` | 33 / 325 | 10.15% | 25 | 5 | 3 |
 | `PHonon` | `█▋··················` | 21 / 260 | 8.08% | 21 | 0 | 0 |
 | `PP` | `▏···················` | 1 / 150 | 0.67% | 1 | 0 | 0 |
 | `EPW` | `█···················` | 7 / 142 | 4.93% | 5 | 2 | 0 |
-| `external/wannier90` | `█▎··················` | 8 / 129 | 6.20% | 0 | 1 | 7 |
+| `external/wannier90` | `█▎··················` | 8 / 129 | 6.20% | 7 | 1 | 0 |
 | `CPV` | `····················` | 0 / 122 | 0.00% | 0 | 0 | 0 |
 | `NEB` | `····················` | 0 / 38 | 0.00% | 0 | 0 | 0 |
-| `Modules` | `█▌··················` | 16 / 205 | 7.80% | 11 | 2 | 3 |
-| `FFTXlib` | `███·················` | 7 / 47 | 14.89% | 1 | 3 | 3 |
-| `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 0 | 4 | 1 |
-| `upflib` | `████████▌···········` | 26 / 61 | 42.62% | 13 | 11 | 2 |
+| `Modules` | `█▌··················` | 16 / 205 | 7.80% | 12 | 2 | 2 |
+| `FFTXlib` | `███·················` | 7 / 47 | 14.89% | 3 | 1 | 3 |
+| `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 1 | 4 | 0 |
+| `upflib` | `████████▌···········` | 26 / 61 | 42.62% | 13 | 12 | 1 |
 | `XClib` | `███████████▋········` | 18 / 31 | 58.06% | 8 | 6 | 4 |
-| `external/lapack` | `█▋··················` | 514 / 6,249 | 8.23% | 492 | 0 | 22 |
-| `Other sources` | `▏···················` | 6 / 2,143 | 0.28% | 4 | 0 | 2 |
+| `external/lapack` | `█▋··················` | 514 / 6,249 | 8.23% | 492 | 21 | 1 |
+| `Other sources` | `▏···················` | 6 / 2,143 | 0.28% | 6 | 0 | 0 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
 | --- | --- | --- | --- |
@@ -41,7 +41,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 571 have numerical comparisons for the mapped scope, 34 have partial checks and 57 have implementation records only.
+Of the mapped files, 594 have numerical comparisons for the mapped scope, 54 have partial checks and 14 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -61,6 +61,8 @@ cargo run --locked --offline --bin qe-nc -- scf tests/fixtures/upf/Ar_ONCV_PBE-1
 Both commands use a cubic cell of side 8 bohr, one complex k point (1/4, 1/8, 1/16), integer occupations, no magnetization or nonlinear core correction, and an 8 × 8 × 8 grid. The initial columns are deterministic trial vectors. The fixed Hamiltonian uses the ionic potential. The [SCF mode](src/pw/self_consistency.rs) starts from uniform valence density and applies Slater exchange and Perdew–Zunger correlation, explicitly overriding the generator functional in the PBE input. It uses a single previous residual for Broyden mixing. A failed diagonalization or iteration limit returns an error.
 
 This small basis exercises the calculation path. It cannot establish cutoff or k-point convergence. The optional density is in electrons per cubic bohr, first grid index varying fastest. Energies are in Ry. See the [comparison conditions](VERIFY.md#serial-electronic-states). The `qe-nc` command has its own narrow interface and does not accept `pw.x` input.
+
+In the serial diagnostic above the four occupied bands integrate to eight electrons. The SCF example reached the specified residual criterion after 19 steps with a total energy of approximately −32.814442046 Ry. These numbers describe this finite basis and choice of functional. The comparison suite uses independent trial vectors and translated atomic positions.
 
 ## PW local Hamiltonian
 

@@ -117,6 +117,16 @@ class SavedComparisons(unittest.TestCase):
             save_run(self.current, "rgen", explicit_frontend_comparisons=invalid)
             self.compare(2)
 
+    def test_new_call_audit_is_reported_and_later_changes_remain_visible(self):
+        args = dict(routines=["apply"])
+        save_run(self.base, **args)
+        save_run(self.current, call_arity=dict(checked=1, mismatches=[]), **args)
+        self.assertEqual(self.compare(0)["cases"]["cell"]["added_diagnostics"], ["call_arity"])
+        save_run(self.base, call_arity=dict(checked=2, mismatches=[]), **args)
+        self.assertEqual(self.compare(1)["cases"]["cell"]["sections"], ["call_arity"])
+        with self.assertRaisesRegex(ValueError, "call-arity"):
+            save_run(self.current, call_arity=dict(checked=0, mismatches=[]), **args)
+
     def test_reader_output_digests_and_callers(self):
         save_run(self.base, "upf")
         data = report("upf")

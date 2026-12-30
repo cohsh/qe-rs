@@ -1837,7 +1837,7 @@
       "source_blob": "5895ea69970e3031b424cede7fa2184301956a7a",
       "source_path": "upflib/uspp_param.f90",
       "source_sha256": "c043fc6ffb4b865a9cbcff050600a1adac098de0362ad81bf5ff945483a80b62",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "init_uspp_dims"
       ]
@@ -3807,7 +3807,7 @@
       ],
       "source_blob": "c748b4076e313fa30feb4f76b321c3d4bb10a402",
       "source_path": "FFTXlib/src/fft_scalar.FFTW.f90",
-      "status": "partially_numerically_validated",
+      "status": "numerically_validated",
       "translated_routines": [
         "cfft3ds",
         "cfft3d"
@@ -3820,7 +3820,7 @@
       ],
       "source_blob": "10aba89957ea57a22db0bab9316f323a7a622b04",
       "source_path": "FFTXlib/src/fft_helper_subroutines.f90",
-      "status": "partially_numerically_validated",
+      "status": "numerically_validated",
       "translated_routines": [
         "fftx_c2psi_k",
         "fftx_psi2c_k",
@@ -6775,7 +6775,7 @@
       ],
       "source_blob": "aec526353a060f097e1e1572033f101f1055c156",
       "source_path": "external/lapack/SRC/zhegs2.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ZHEGS2"
       ],
@@ -6787,7 +6787,7 @@
       ],
       "source_blob": "6c5b8aae3dd4602faf5be92f8b325b8b81b1d8e3",
       "source_path": "external/lapack/SRC/zhetd2.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ZHETD2"
       ],
@@ -6799,7 +6799,7 @@
       ],
       "source_blob": "f1be80d37bdd56e329efa9304cf1907f8653ba62",
       "source_path": "external/lapack/SRC/zlarf.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ZLARF"
       ],
@@ -6811,7 +6811,7 @@
       ],
       "source_blob": "1a48c4d6bcc44c6aa4c79f91489334d0c31d0494",
       "source_path": "external/lapack/SRC/zung2l.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ZUNG2L"
       ],
@@ -6823,7 +6823,7 @@
       ],
       "source_blob": "728854332f2aedeb2b84d0163268ffa4755fccc9",
       "source_path": "external/lapack/SRC/zungtr.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ZUNGTR"
       ],
@@ -6835,7 +6835,7 @@
       ],
       "source_blob": "ac47890685db9e93e80bfff546ebfb1327c18500",
       "source_path": "external/lapack/SRC/zsteqr.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ZSTEQR"
       ],
@@ -6847,7 +6847,7 @@
       ],
       "source_blob": "3e87778740750dab190b8180cfe12b92c245c964",
       "source_path": "external/lapack/SRC/zheev.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ZHEEV"
       ],
@@ -6859,7 +6859,7 @@
       ],
       "source_blob": "761b5d0f246fd1b6bb93423d1a00cd1d6cf67352",
       "source_path": "external/lapack/SRC/zhegv.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ZHEGV"
       ],
@@ -6871,7 +6871,7 @@
       ],
       "source_blob": "3f127cf8ad2e8dc8d5d94695f089f62d9173bfe2",
       "source_path": "KS_Solvers/Davidson/cegterg.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "cegterg"
       ],
@@ -6883,7 +6883,7 @@
       ],
       "source_blob": "1ec786e8bdbbdc4c05be79382d9ee4d458b04625",
       "source_path": "LAXlib/cdiaghg.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "laxlib_cdiaghg"
       ],
@@ -6895,7 +6895,7 @@
       ],
       "source_blob": "37b6b359fa6bd46a8bc6d03044f7c20df079bfe7",
       "source_path": "UtilXlib/device_helper.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "MYDDOT_VECTOR_GPU"
       ],
@@ -6907,7 +6907,7 @@
       ],
       "source_blob": "b5072f736a855888ca91bef1aedd5d452badc341",
       "source_path": "PW/src/g_psi.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "g_psi"
       ],
@@ -8007,7 +8007,7 @@
       ],
       "source_blob": "f1abb1fe3b2f08ee620d181221630d48f2186254",
       "source_path": "Modules/fft_rho.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "rho_g2r_1spin",
         "rho_r2g_1spin"
@@ -8020,7 +8020,7 @@
       ],
       "source_blob": "9a05fbf6624fdbaff0dffdb75bcc53c811d4d22e",
       "source_path": "PW/src/sum_band.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "e_band",
         "get_rho_k",
@@ -8034,7 +8034,7 @@
       ],
       "source_blob": "15fc2a12a599f2cc1a7671c2aab65b29ea15e8f3",
       "source_path": "PW/src/usnldiag.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "usnldiag",
         "usnldiag_k"
@@ -8047,7 +8047,7 @@
       ],
       "source_blob": "d61b9a92d3753bc4cc6d86721922150a46fefc78",
       "source_path": "PW/src/c_bands.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "diag_bands_k"
       ],
@@ -8059,7 +8059,7 @@
       ],
       "source_blob": "75d2bf0dd94b26d1744d37807aa6b4de63110337",
       "source_path": "PW/src/setlocal.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "setlocal"
       ],
@@ -8071,7 +8071,7 @@
       ],
       "source_blob": "66c2d4e5de149ab0484b5733bcbcf974a8a4970f",
       "source_path": "PW/src/mix_rho.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "mix_rho",
         "mix_type_AXPY",
@@ -8085,7 +8085,7 @@
       ],
       "source_blob": "439986195eb018bf3e38464adc81341c23c87a7e",
       "source_path": "PW/src/v_of_rho.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "v_of_rho",
         "v_h",
@@ -8099,7 +8099,7 @@
       ],
       "source_blob": "a5c2ec6850d48ba17ae41838e204a615b735d399",
       "source_path": "PW/src/set_vrs.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "set_vrs"
       ],
@@ -8111,7 +8111,7 @@
       ],
       "source_blob": "97849f6c0b4f88455b9ddd177d3a94e1dc4f30ef",
       "source_path": "PW/src/ewald.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "ewald"
       ],
@@ -8123,7 +8123,7 @@
       ],
       "source_blob": "9ea27fcd38f1ab182a6202835c8a17f0daf4ba94",
       "source_path": "PW/src/electrons.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "electrons_scf",
         "delta_e",
@@ -8137,7 +8137,7 @@
       ],
       "source_blob": "011995be1999d879d3fdcea26255133ec6b5a90d",
       "source_path": "external/wannier90/src/kmesh.F90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "internal_maxloc",
         "kmesh_supercell_sort",
@@ -8151,7 +8151,7 @@
       ],
       "source_blob": "9d591130a4d4b310c6e5c560d7ba38cd7fd26f97",
       "source_path": "external/wannier90/src/postw90/postw90_common.F90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "pw90common_get_occ",
         "kmesh_spacing_singleinteger",
@@ -8168,7 +8168,7 @@
       ],
       "source_blob": "8230135b9fe8828d67736e3d5c35eb650f9661e3",
       "source_path": "external/wannier90/src/postw90/get_oper.F90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "fourier_q_to_R",
         "get_win_min",
@@ -8182,7 +8182,7 @@
       ],
       "source_blob": "dca7f87e7a01c439316596fa5ace259113ab4eff",
       "source_path": "external/wannier90/src/postw90/wan_ham.F90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "wham_get_D_h_a",
         "wham_get_D_h",
@@ -8198,7 +8198,7 @@
       ],
       "source_blob": "0f4c3606f5f90e0a01d66f296c255ce0e1c88844",
       "source_path": "external/wannier90/src/postw90/spin.F90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "spin_get_S",
         "spin_get_nk"
@@ -8211,7 +8211,7 @@
       ],
       "source_blob": "bc5cfff9d342a48b8e84c9538fcc4678764fb8b5",
       "source_path": "external/wannier90/src/postw90/dos.F90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "dos_get_levelspacing",
         "dos_get_k"
@@ -8224,7 +8224,7 @@
       ],
       "source_blob": "750a3277dd26c6a64db00762d74f26ea4e567f6a",
       "source_path": "external/wannier90/src/postw90/boltzwann.F90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "MinusFermiDerivative",
         "TDF_kpt"
@@ -8237,7 +8237,7 @@
       ],
       "source_blob": "f36a82c59fc4675a3f1ff87e0ab480cd76ddf973",
       "source_path": "external/lapack/SRC/dlaebz.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "DLAEBZ"
       ],
@@ -8249,7 +8249,7 @@
       ],
       "source_blob": "e41279e5420eae2f19afe5bad404e95a37aa2abc",
       "source_path": "external/lapack/SRC/dstebz.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "DSTEBZ"
       ],
@@ -8261,7 +8261,7 @@
       ],
       "source_blob": "a903c186cb55f61ec9a70360496f24293e52541a",
       "source_path": "external/lapack/SRC/dlaruv.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "DLARUV"
       ],
@@ -8273,7 +8273,7 @@
       ],
       "source_blob": "02e62bc6ff1004f65c2bca32e45ad609b89eca72",
       "source_path": "external/lapack/SRC/dlarnv.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "DLARNV"
       ],
@@ -8285,7 +8285,7 @@
       ],
       "source_blob": "b92c84f39fc5e4c03383965ce1d1793fdd020f7c",
       "source_path": "external/lapack/SRC/dlagtf.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "DLAGTF"
       ],
@@ -8297,7 +8297,7 @@
       ],
       "source_blob": "cbd35ae14f5f7bdca5d272d83759c5dece87440f",
       "source_path": "external/lapack/SRC/dlagts.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "DLAGTS"
       ],
@@ -8309,7 +8309,7 @@
       ],
       "source_blob": "ff8384ad4b983d08cff280cdace061a69c5e26b8",
       "source_path": "external/lapack/SRC/zstein.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ZSTEIN"
       ],
@@ -8321,7 +8321,7 @@
       ],
       "source_blob": "7e9a5cb710009406026c2a84ace5b557b93f2792",
       "source_path": "external/lapack/SRC/zunm2l.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ZUNM2L"
       ],
@@ -8333,7 +8333,7 @@
       ],
       "source_blob": "3e11875db6c04a1aa5670a2085f2a2a9369e5591",
       "source_path": "external/lapack/SRC/zheevx.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ZHEEVX"
       ],
@@ -8345,7 +8345,7 @@
       ],
       "source_blob": "268a8226dc08a2e203654b3e3376d23f9a0335af",
       "source_path": "external/lapack/SRC/zhegvx.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ZHEGVX"
       ],
@@ -8369,7 +8369,7 @@
       ],
       "source_blob": "a230e3dadcc338dc694b367c6ff458650e4ea148",
       "source_path": "external/lapack/SRC/zhptrd.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ZHPTRD"
       ],
@@ -8381,7 +8381,7 @@
       ],
       "source_blob": "eeff364180fe939501a24a26bf1152407fbf39a6",
       "source_path": "external/lapack/SRC/zupgtr.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ZUPGTR"
       ],
@@ -8393,7 +8393,7 @@
       ],
       "source_blob": "7e32a3728c4e855ab480ca4cf0a6f464ccf81910",
       "source_path": "external/lapack/SRC/zhpevx.f",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ZHPEVX"
       ],
