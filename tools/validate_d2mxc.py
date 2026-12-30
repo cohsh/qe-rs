@@ -6,12 +6,14 @@ import sys
 
 import oracle as harness
 import translation
+from port2rust_pin import core
 
 
 SOURCE = "PHonon/PH/d2mxc.f90"
 # Allow for the real exponent, integer power chains and the six-term polynomial.
 # A relative bound keeps very small responses distinguishable from zero.
 TOL = 64 * sys.float_info.epsilon
+RESIDUAL = core.Rule("absolute_relative", atol=TOL, rtol=0.0)
 
 
 def corpus(seed, random_cases):
@@ -38,10 +40,14 @@ def compare(cases, expected, actual):
     for density, (left,), (right,) in zip(cases, expected, actual, strict=True):
         a, b = map(harness.bits_float, (left, right))
         exact += left == right
-        error = abs((a - b) / a) if a > 0 and math.isfinite(a) else math.inf
+        # The observable is the dimensionless residual. Divide before
+        # comparing to zero to preserve rounding at the relative boundary.
+        residual = (a - b) / a if a > 0 and math.isfinite(a) else math.inf
+        check = core.compare_f64(0, harness.float_bits(residual), rule=RESIDUAL, exact_zero=False)
+        error = check.error
         if math.isfinite(error):
             maximum = max(maximum, error)
-        if not math.isfinite(error) or error > TOL:
+        if not check.passed:
             failures += 1
             if len(examples) < 8:
                 examples.append(dict(rho_bits=density, reference_bits=left, rust_bits=right))
