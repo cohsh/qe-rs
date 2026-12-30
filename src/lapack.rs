@@ -13,25 +13,44 @@
 use crate::fortran::FChar;
 use std::fmt;
 
+// Matrix storage and reduction primitives.
 pub mod aux_matrix;
-pub mod cholesky;
+pub mod auxiliary;
 pub mod complex_division;
-pub mod equilibration;
-pub mod factor_ops;
-pub mod hermitian;
-pub mod inverse;
 pub mod linear;
+pub mod norms;
+pub mod other_norms;
+pub mod storage_norms;
 
 pub use complex_division::{CLADIV, DLADIV, DLADIV1, DLADIV2, SLADIV, SLADIV1, SLADIV2, ZLADIV};
 
+// Factorizations, refinement and condition estimates.
+pub mod band_lu;
+pub mod cholesky;
+pub mod equilibration;
+pub mod factor_ops;
+/// Bunch-Kaufman factorization and symmetric solves.
+#[doc(alias = "Bunch-Kaufman")]
+pub mod indefinite;
+pub mod inverse;
 pub mod lu;
-pub mod norms;
-pub mod orthogonal;
-pub mod other_norms;
-pub mod selected_eigen;
-pub mod storage_norms;
+pub mod positive_tridiagonal;
+pub use positive_tridiagonal::{DPTSV, DPTTRF, DPTTRS, DPTTS2};
 pub mod triangle_solve;
 pub mod tridiagonal;
+pub mod estimates;
+pub mod gt_refine;
+pub mod general_refine;
+pub mod structured_refine;
+
+// Orthogonal and unitary transforms and eigenproblems.
+pub mod block_reflector;
+pub mod hermitian;
+pub mod orthogonal;
+pub mod reduction_q;
+pub mod reflector;
+pub mod selected_eigen;
+pub mod unitary;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct XerblaOutput {
@@ -120,18 +139,6 @@ fn storage(array: &'static str, actual: usize, required: usize) -> Result<(), La
         Ok(())
     }
 }
-fn dimensions(n: i32, nrhs: i32, ldb: i32, routine: &[u8]) -> Result<(), LapackError> {
-    if n < 0 {
-        return Err(illegal(routine, -1));
-    }
-    if nrhs < 0 {
-        return Err(illegal(routine, -2));
-    }
-    if ldb < 1.max(n) {
-        return Err(illegal(routine, -6));
-    }
-    Ok(())
-}
 pub(crate) fn matrix_storage_for(
     array: &'static str,
     n: i32,
@@ -151,143 +158,6 @@ pub(crate) fn matrix_storage_for(
     storage(array, actual, last)
 }
 
-/// Solve an SPD tridiagonal system; positive INFO preserves the incomplete
-/// factorization and leaves B unchanged. NRHS=0 still factors D/E.
-pub fn DPTSV(
-    N: i32,
-    NRHS: i32,
-    D: &mut [f64],
-    E: &mut [f64],
-    B: &mut [f64],
-    LDB: i32,
-) -> Result<i32, LapackError> {
-    dimensions(N, NRHS, LDB, b"DPTSV ")?;
-    storage("d", D.len(), N as usize)?;
-    storage("e", E.len(), (N - 1).max(0) as usize)?;
-    let INFO = DPTTRF(N, D, E)?;
-    if INFO == 0 {
-        DPTTRS(N, NRHS, D, E, B, LDB)
-    } else {
-        Ok(INFO)
-    }
-}
-
-/// L*D*L**T factorization, retaining the original four-step unrolling and all
-/// pivot checks. NaN is not rejected by the original D(i)<=0 comparisons.
-pub fn DPTTRF(N: i32, D: &mut [f64], E: &mut [f64]) -> Result<i32, LapackError> {
-    if N < 0 {
-        return Err(illegal(b"DPTTRF", -1));
-    }
-    if N == 0 {
-        return Ok(0);
-    }
-    storage("d", D.len(), N as usize)?;
-    storage("e", E.len(), (N - 1) as usize)?;
-    let N = N as usize;
-    let I4 = (N - 1) % 4;
-    for I in 0..I4 {
-        if D[I] <= 0.0 {
-            return Ok(I as i32 + 1);
-        }
-        let EI = E[I];
-        E[I] = EI / D[I];
-        D[I + 1] -= E[I] * EI;
-    }
-    for base in (I4..N.saturating_sub(4)).step_by(4) {
-        for I in base..base + 4 {
-            if D[I] <= 0.0 {
-                return Ok(I as i32 + 1);
-            }
-            let EI = E[I];
-            E[I] = EI / D[I];
-            D[I + 1] -= E[I] * EI;
-        }
-    }
-    Ok(if D[N - 1] <= 0.0 { N as i32 } else { 0 })
-}
-
-/// Solve from factors, using the pinned ILAENV block-size selection.
-pub fn DPTTRS(
-    N: i32,
-    NRHS: i32,
-    D: &[f64],
-    E: &[f64],
-    B: &mut [f64],
-    LDB: i32,
-) -> Result<i32, LapackError> {
-    dimensions(N, NRHS, LDB, b"DPTTRS")?;
-    if N == 0 || NRHS == 0 {
-        return Ok(0);
-    }
-    storage("d", D.len(), N as usize)?;
-    storage("e", E.len(), (N - 1) as usize)?;
-    matrix_storage_for("b", N, NRHS, LDB, B.len())?;
-    let NB = if NRHS == 1 {
-        1
-    } else {
-        1.max(ILAENV(1, b"DPTTRS", b" ", N, NRHS, -1, -1)?)
-    };
-    if NB >= NRHS {
-        DPTTS2(N, NRHS, D, E, B, LDB)?;
-    } else {
-        let mut J = 0;
-        while J < NRHS {
-            let JB = (NRHS - J).min(NB);
-            let offset = (J as usize)
-                .checked_mul(LDB as usize)
-                .ok_or(LapackError::IntegerOverflow)?;
-            DPTTS2(N, JB, D, E, &mut B[offset..], LDB)?;
-            J = J.checked_add(NB).ok_or(LapackError::IntegerOverflow)?;
-        }
-    }
-    Ok(0)
-}
-
-/// Unchecked-by-Fortran computational kernel. Safe storage constraints are
-/// checked here separately; N<=0 has the original immediate return.
-pub fn DPTTS2(
-    N: i32,
-    NRHS: i32,
-    D: &[f64],
-    E: &[f64],
-    B: &mut [f64],
-    LDB: i32,
-) -> Result<(), LapackError> {
-    if N <= 0 {
-        return Ok(());
-    }
-    if N == 1 {
-        storage("d", D.len(), 1)?;
-        // This reciprocal must be formed before DSCAL's own quick return.
-        crate::blas::DSCAL(NRHS, 1.0 / D[0], B, LDB)?;
-        return Ok(());
-    }
-    if NRHS <= 0 {
-        return Ok(());
-    }
-    storage("d", D.len(), N as usize)?;
-    if LDB < N {
-        return Err(LapackError::InsufficientStorage {
-            array: "leading dimension",
-            required: N as usize,
-            actual: LDB.max(0) as usize,
-        });
-    }
-    storage("e", E.len(), (N - 1) as usize)?;
-    matrix_storage_for("b", N, NRHS, LDB, B.len())?;
-    let N = N as usize;
-    for J in 0..NRHS as usize {
-        let column = J * LDB as usize;
-        for I in 1..N {
-            B[column + I] -= B[column + I - 1] * E[I - 1];
-        }
-        B[column + N - 1] /= D[N - 1];
-        for I in (0..N - 1).rev() {
-            B[column + I] = B[column + I] / D[I] - B[column + I + 1] * E[I];
-        }
-    }
-    Ok(())
-}
 
 fn checked_int(value: f32) -> Result<i32, LapackError> {
     if !value.is_finite()

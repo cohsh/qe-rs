@@ -20,15 +20,14 @@ use super::lu::DLAMCH;
 use super::norms::{DLANST, DLAPY2, ZLANHE};
 use super::orthogonal::{DLAEV2, DLARTG, ZLARFG, ZLASR};
 use super::other_norms::ZLANHP;
+use super::reduction_q::{ZUNGTR, shift_upper};
+use super::reflector::ZUNG2L;
 use super::selected_eigen::{ZHEEVX, ZUPMTR, inverse_iteration};
 use super::storage_norms::packed_size;
 use super::{LapackError, storage};
-use crate::blas::{
-    DSCAL, ZAXPY, ZDOTC, ZDSCAL, ZGEMV, ZGERC, ZHEMV, ZHER2, ZHPMV, ZHPR2, ZSCAL, ZSWAP, ZTRSM,
-    ZTRSV,
-};
+use crate::blas::{DSCAL, ZAXPY, ZDOTC, ZDSCAL, ZHEMV, ZHER2, ZHPMV, ZHPR2, ZSWAP, ZTRSM, ZTRSV};
 use crate::fortran::{Complex64 as Z, workspace};
-use crate::precision::{complex_difference, complex_product, square};
+use crate::precision::{complex_product, square};
 use std::cell::Cell;
 
 type Result<T = ()> = std::result::Result<T, LapackError>;
@@ -151,56 +150,12 @@ fn tridiagonalize(
     Ok(())
 }
 
-// Left reflector with unit stride and the last component set to one.
-pub(super) fn ZLARF(V: &[Z], TAU: Z, C: &mut [Z], LDC: usize, WORK: &mut [Z]) -> Result {
-    if TAU == ZERO || C.is_empty() {
-        return Ok(());
-    }
-    let LASTV = V.len();
-    let LASTC = C
-        .chunks_exact(LDC)
-        .rposition(|col| col[..LASTV].iter().any(|&x| x != ZERO))
-        .map_or(0, |j| j + 1);
-    let (m, n, ld) = (LASTV as i32, LASTC as i32, LDC as i32);
-    ZGEMV(b'C', m, n, ONE, C, ld, V, 1, ZERO, WORK, 1)?;
-    ZGERC(m, n, TAU.negative(), V, 1, WORK, 1, C, ld)?;
-    Ok(())
-}
-
-fn ZUNG2L(N: usize, A: &mut [Z], LDA: usize, TAU: &[Z]) -> Result {
-    let mut work = workspace(N, LapackError::AllocationFailure)?;
-    for I in 0..N {
-        let (preceding, column) = A.split_at_mut(I * LDA);
-        column[I] = ONE;
-        ZLARF(&column[..=I], TAU[I], preceding, LDA, &mut work)?;
-        ZSCAL(I as i32, &Cell::new(TAU[I].negative()), cells(column), 1)?;
-        column[I] = complex_difference(ONE, TAU[I]);
-        column[I + 1..N].fill(ZERO);
-    }
-    Ok(())
-}
-
-fn ZUNGTR(N: usize, A: &mut [Z], TAU: &[Z]) -> Result {
-    generate_upper(N, None, TAU, A)
-}
-
 fn ZUPGTR(N: usize, AP: &[Z], TAU: &[Z], Q: &mut [Z]) -> Result {
-    generate_upper(N, Some(AP), TAU, Q)
-}
-
-fn generate_upper(N: usize, packed: Option<&[Z]>, TAU: &[Z], A: &mut [Z]) -> Result {
-    for J in 0..N - 1 {
-        if let Some(ap) = packed {
-            let start = Triangle::Packed.position(true, N, 0, J + 1);
-            A[J * N..J * N + J].copy_from_slice(&ap[start..start + J]);
-        } else {
-            A.copy_within((J + 1) * N..(J + 1) * N + J, J * N);
-        }
-        A[(J + 1) * N - 1] = ZERO;
-    }
-    A[(N - 1) * N..N * N - 1].fill(ZERO);
-    A[N * N - 1] = ONE;
-    ZUNG2L(N - 1, A, N, TAU)
+    shift_upper(N, N, Some(AP), Q);
+    let n = N as i32 - 1;
+    let mut work = workspace(N - 1, LapackError::AllocationFailure)?;
+    ZUNG2L(n, n, n, Q, N as i32, TAU, &mut work)?;
+    Ok(())
 }
 
 fn rescale(D: &mut [f64], E: &mut [f64], from: f64, to: f64) -> Result {
@@ -426,7 +381,8 @@ fn ZHEEV(N: usize, A: &mut [Z], W: &mut [f64]) -> Result<usize> {
     let INFO = if selected {
         ZHEEVX(A, &diagonal, &E, &TAU, W)?
     } else {
-        ZUNGTR(N, A, &TAU)?;
+        let mut work = workspace(N, LapackError::AllocationFailure)?;
+        ZUNGTR(b'U', n, A, n, &TAU, &mut work, n)?;
         ZSTEQR(W, &mut E, A)?
     };
     finish(N, W, A, SIGMA, INFO, selected)
@@ -526,7 +482,7 @@ fn generalized(N: usize, M: usize, A: &mut [Z], B: &mut [Z], W: &mut [f64]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::precision::real_complex_product;
+    use crate::precision::{complex_difference, real_complex_product};
 
     #[test]
     fn upper_packed_reflectors_work_with_qr_and_inverse_iteration() {

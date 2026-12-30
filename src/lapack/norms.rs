@@ -465,15 +465,31 @@ pub fn ZLANGE(
 
 // The six stored-triangle entries differ in their element and result
 // types and in whether the imaginary part of a diagonal entry is read.
+pub(super) fn stored_dense<R: Real, T: Entry<R>>(
+    norm: u8,
+    uplo: u8,
+    n: i32,
+    a: &[T],
+    lda: i32,
+    work: &mut [R],
+    hermitian: bool,
+) -> NormResult<R> {
+    if n == 0 {
+        return Ok(R::ZERO);
+    }
+    let region = triangle(uplo)?;
+    let mode = Diagonal::Mirrored {
+        upper: matches!(region, Region::Upper),
+        hermitian,
+        layout: Layout::Dense(lda),
+    };
+    dense_norm(norm, n, n, a, lda, work, region, mode)
+}
+
 macro_rules! stored_norms {
     ($(pub fn $name:ident($norm:ident,$uplo:ident,$n:ident,$a:ident,$lda:ident,$work:ident) {$t:ty,$r:ty,$hermitian:literal})+) => {
         $(pub fn $name($norm:u8,$uplo:u8,$n:i32,$a:&[$t],$lda:i32,$work:&mut [$r]) -> NormResult<$r> {
-            if $n == 0 { return Ok(0.0); }
-            let region = triangle($uplo)?;
-            let mode = Diagonal::Mirrored {
-                upper: matches!(region, Region::Upper), hermitian: $hermitian, layout: Layout::Dense($lda),
-            };
-            dense_norm($norm, $n, $n, $a, $lda, $work, region, mode)
+            stored_dense($norm,$uplo,$n,$a,$lda,$work,$hermitian)
         })+
     };
 }
@@ -488,7 +504,7 @@ stored_norms! {
 
 // GT has independent lower and upper bands. ST and HT supply a single
 // off-diagonal and follow their own scaled Frobenius reduction order.
-fn tridiagonal<R: Real, T: Entry<R>, B: Entry<R>>(
+pub(super) fn tridiagonal<R: Real, T: Entry<R>, B: Entry<R>>(
     NORM: u8,
     N: i32,
     D: &[T],

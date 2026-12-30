@@ -376,15 +376,35 @@ fn lascl<R: Real, T: Copy>(
     matrix_storage_for("a", rows, N, LDA, A.len())?;
     let SMLNUM = lamch(b'S');
     let BIGNUM = R::ONE / SMLNUM;
+    scale_ratio(CFROM, CTO, SMLNUM, BIGNUM, true, |mul| {
+        for (I, J) in part.entries(M as usize, N as usize, false) {
+            let p = I + J * LDA as usize;
+            A[p] = scale(A[p], mul);
+        }
+        Ok(())
+    })?;
+    Ok(0)
+}
+
+// LASCL has extra fixed-point exits for infinities and zero numerators.
+// RSCL starts with one and applies each selected multiplier through BLAS.
+pub(super) fn scale_ratio<R: Real>(
+    CFROM: R,
+    CTO: R,
+    SMLNUM: R,
+    BIGNUM: R,
+    matrix: bool,
+    mut apply: impl FnMut(R) -> Result<(), LapackError>,
+) -> Result<(), LapackError> {
     let mut CFROMC = CFROM;
     let mut CTOC = CTO;
     loop {
         let CFROM1 = CFROMC * SMLNUM;
-        let (MUL, DONE) = if CFROM1 == CFROMC {
+        let (MUL, DONE) = if matrix && CFROM1 == CFROMC {
             (CTOC / CFROMC, true)
         } else {
             let CTO1 = CTOC / BIGNUM;
-            if CTO1 == CTOC {
+            if matrix && CTO1 == CTOC {
                 (CTOC, true)
             } else if CFROM1.abs() > CTOC.abs() && CTOC != R::ZERO {
                 CFROMC = CFROM1;
@@ -396,12 +416,9 @@ fn lascl<R: Real, T: Copy>(
                 (CTOC / CFROMC, true)
             }
         };
-        for (I, J) in part.entries(M as usize, N as usize, false) {
-            let p = I + J * LDA as usize;
-            A[p] = scale(A[p], MUL);
-        }
+        apply(MUL)?;
         if DONE {
-            return Ok(0);
+            return Ok(());
         }
     }
 }

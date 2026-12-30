@@ -20,13 +20,13 @@ use crate::blas::{Scalar, matrix::LSAME};
 use crate::fortran::{Complex32, Complex64};
 use crate::precision::Real;
 
-fn diagonals<T>(n: usize, dl: &[T], d: &[T], du: &[T]) -> Outcome<()> {
+pub(super) fn diagonals<T>(n: usize, dl: &[T], d: &[T], du: &[T]) -> Outcome<()> {
     storage("DL", dl.len(), n.saturating_sub(1))?;
     storage("D", d.len(), n)?;
     storage("DU", du.len(), n.saturating_sub(1))
 }
 
-fn lagtm<T: Field>(
+pub(super) fn lagtm<T: Field>(
     _: &[u8],
     TRANS: u8,
     N: i32,
@@ -217,7 +217,7 @@ fn eliminate<T: Field>(
     Ok(0)
 }
 
-fn gttrf<T: Field>(
+pub(super) fn gttrf<T: Field>(
     name: &[u8],
     N: i32,
     DL: &mut [T],
@@ -359,7 +359,7 @@ fn gtts2<T: Scalar>(
     Ok(())
 }
 
-fn gttrs<T: Field>(
+pub(super) fn gttrs<T: Field>(
     name: &[u8],
     TRANS: u8,
     N: i32,

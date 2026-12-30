@@ -227,6 +227,7 @@ fn matrix_arguments<R: Real>(
 }
 
 // Keep LAPACK's shared-owner entry points independent of the public slice API.
+#[cfg(test)]
 macro_rules! real_matrix_entry {
     ($name:ident, $solve:literal) => {
         pub(crate) fn $name(
@@ -249,7 +250,9 @@ macro_rules! real_matrix_entry {
         }
     };
 }
+#[cfg(test)]
 real_matrix_entry!(dtrmm_in, false);
+#[cfg(test)]
 real_matrix_entry!(dtrsm_in, true);
 
 fn order(length: usize, reverse: bool) -> impl Iterator<Item = usize> {

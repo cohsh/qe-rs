@@ -21,24 +21,30 @@ use crate::fortran::{Complex32, Complex64, workspace};
 use crate::precision::Real;
 
 #[derive(Clone, Copy)]
-struct Layout {
-    upper: bool,
-    ld: usize,
+pub(super) struct Layout {
+    pub(super) upper: bool,
+    pub(super) ld: usize,
 }
 
 impl Layout {
-    fn uplo(self) -> u8 {
+    pub(super) fn uplo(self) -> u8 {
         if self.upper { b'U' } else { b'L' }
     }
-    fn axes(self, a: usize, b: usize) -> (usize, usize) {
+    pub(super) fn axes(self, a: usize, b: usize) -> (usize, usize) {
         if self.upper { (a, b) } else { (b, a) }
     }
-    fn index(self, i: usize, j: usize) -> usize {
+    pub(super) fn index(self, i: usize, j: usize) -> usize {
         let (row, column) = self.axes(i, j);
         row + column * self.ld
     }
 
-    fn panel<T: Factor>(self, a: &[T], m: usize, n: usize, region: Region) -> Outcome<Vec<T>> {
+    pub(super) fn panel<T: Factor>(
+        self,
+        a: &[T],
+        m: usize,
+        n: usize,
+        region: Region,
+    ) -> Outcome<Vec<T>> {
         let (rows, cols) = self.axes(m, n);
         let mut data = workspace(rows * cols, LapackError::AllocationFailure)?;
         copy_matrix(
@@ -54,7 +60,7 @@ impl Layout {
         Ok(data)
     }
 
-    fn install<T: Factor>(
+    pub(super) fn install<T: Factor>(
         self,
         a: &mut [T],
         m: usize,
@@ -101,6 +107,7 @@ impl Layout {
     fn update<T: Factor>(self, n: usize, k: usize, panel: &[T], a: &mut [T]) -> Outcome<()> {
         let trans = if self.upper { adjoint::<T>() } else { b'N' };
         T::rank_k(
+            -T::Kind::ONE,
             (self.uplo(), trans),
             (n as i32, k as i32),
             panel,
@@ -257,6 +264,7 @@ fn band_steps<T: Factor>(layout: Layout, n: usize, kd: usize, a: &mut [T]) -> Ou
             }
             T::rank_one(
                 layout.uplo(),
+                -T::Kind::ONE,
                 &x,
                 &mut a[layout.index(j + 1, j + 1)..],
                 layout.ld as i32,

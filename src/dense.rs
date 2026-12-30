@@ -74,18 +74,6 @@ impl VecView {
             label,
         }
     }
-    pub fn shift(self, offset: usize) -> Result<Self, DenseError> {
-        Ok(Self {
-            base: self
-                .base
-                .checked_add(offset)
-                .ok_or(DenseError::IntegerOverflow)?,
-            ..self
-        })
-    }
-    pub fn sub(self, offset: usize) -> Result<Self, DenseError> {
-        self.shift(offset)
-    }
     pub const fn matrix(self) -> Mat {
         Mat::new(self.buffer, self.base, self.label)
     }
@@ -118,6 +106,7 @@ impl<'a, T: Copy> Storage<'a, T> {
             Buffer::Write(values) => Ok(values),
         }
     }
+    #[cfg(test)]
     pub fn slice(&self, view: VecView) -> Result<&[T], DenseError> {
         let values = self.read_buffer(view.buffer)?;
         values
@@ -128,6 +117,7 @@ impl<'a, T: Copy> Storage<'a, T> {
                 actual: values.len(),
             })
     }
+    #[cfg(test)]
     pub fn slice_mut(&mut self, view: VecView) -> Result<&mut [T], DenseError> {
         let values = self.write_buffer(view)?;
         let actual = values.len();
@@ -200,53 +190,6 @@ pub(crate) fn vector_layout(n: i32, inc: i32) -> Result<(i64, i64), DenseError> 
     Ok((start, step))
 }
 
-/// Existing DSCAL on a single scoped mutable borrow, including quick returns.
-pub(crate) fn dscal_in(
-    s: &mut Storage<'_>,
-    n: i32,
-    da: f64,
-    x: VecView,
-    incx: i32,
-) -> Result<(), DenseError> {
-    if n <= 0 || incx <= 0 {
-        return Ok(());
-    }
-    crate::blas::vector::DSCAL(n, da, s.slice_mut(x)?, incx).map_err(|e| match e {
-        crate::blas::vector::VectorError::IndexOverflow => DenseError::IntegerOverflow,
-        crate::blas::vector::VectorError::InsufficientStorage {
-            array,
-            required,
-            actual,
-        } => DenseError::InsufficientStorage {
-            array,
-            required,
-            actual,
-        },
-    })
-}
-pub(crate) fn dswap_in(
-    s: &mut Storage<'_>,
-    n: i32,
-    x: VecView,
-    incx: i32,
-    y: VecView,
-    incy: i32,
-) -> Result<(), DenseError> {
-    if n <= 0 {
-        return Ok(());
-    }
-    let (sx, dx) = vector_layout(n, incx)?;
-    let (sy, dy) = vector_layout(n, incy)?;
-    for i in 0..i64::from(n) {
-        let (ix, iy) = ((sx + i * dx) as usize, (sy + i * dy) as usize);
-        let temp = s.vget(x, ix)?;
-        let other = s.vget(y, iy)?;
-        s.vset(x, ix, other)?;
-        s.vset(y, iy, temp)?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,22 +222,18 @@ mod tests {
             s.vset(VecView::new(0, 0, "a"), 0, 0.),
             Err(DenseError::ReadOnly { array: "a" })
         );
-        dscal_in(&mut s, 0, 1., missing.vector(), 1).unwrap();
+        crate::blas::vector::DSCAL(0, 1., &mut [], 1).unwrap();
         assert!(s.slice(VecView::new(0, 0, "a")).unwrap().is_empty());
     }
     #[test]
     fn shared_vectors_preserve_bits_and_negative_stride() {
         let mut values = [f64::from_bits(0x7ff8000000000042), -0., 1., 9., 8., 7.];
         let mut s = Storage::new(vec![Buffer::Write(&mut values)]);
-        dswap_in(
-            &mut s,
-            3,
-            VecView::new(0, 0, "x"),
-            -1,
-            VecView::new(0, 3, "y"),
-            1,
-        )
-        .unwrap();
+        let (left, right) = s
+            .slice_mut(VecView::new(0, 0, "xy"))
+            .unwrap()
+            .split_at_mut(3);
+        crate::blas::vector::DSWAP(3, left, -1, right, 1).unwrap();
         assert_eq!(
             s.vget(VecView::new(0, 3, "y"), 2).unwrap().to_bits(),
             0x7ff8000000000042

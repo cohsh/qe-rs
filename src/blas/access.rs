@@ -248,7 +248,7 @@ macro_rules! source_do {
 pub(super) use source_do;
 
 /// Original argument names for safe errors in the two vector precisions.
-pub(super) trait VectorReal: Real {
+pub(crate) trait VectorReal: Real {
     const X: &'static str;
     const Y: &'static str;
 }

@@ -16,26 +16,39 @@ use super::linear::{
     Field, Outcome, Triangle, lapack, leading, nonnegative, operation, packed_factor, upper, width,
 };
 use super::lu::laswp;
+use super::reflector::Householder;
 use super::triangle_solve::{Factor, adjoint};
 use super::{LapackError, illegal, matrix_storage_for, storage};
 use crate::blas::{IDAMAX, ISAMAX, VectorError, matrix::LSAME};
 use crate::fortran::{Complex32, Complex64};
 use crate::precision::Real;
 
-fn tptri<T: Factor>(name: &[u8], UPLO: u8, DIAG: u8, N: i32, AP: &mut [T]) -> Outcome<i32> {
+fn tptri<T: Householder>(name: &[u8], UPLO: u8, DIAG: u8, N: i32, AP: &mut [T]) -> Outcome<i32> {
+    let (upper, nounit, n) = triangular_arguments(name, UPLO, DIAG, N)?;
+    invert_triangle(upper, n, nounit, AP)
+}
+
+pub(super) fn triangular_arguments(
+    name: &[u8],
+    UPLO: u8,
+    DIAG: u8,
+    N: i32,
+) -> Outcome<(bool, bool, usize)> {
     let upper = upper(name, UPLO, 1)?;
     let nounit = LSAME(DIAG, b'N');
     if !nounit && !LSAME(DIAG, b'U') {
         return Err(illegal(name, -2));
     }
-    let n = nonnegative(name, N, 3)?;
-    invert_triangle(upper, n, nounit, AP)
+    Ok((upper, nounit, nonnegative(name, N, 3)?))
 }
 
-fn invert_triangle<T: Factor>(upper: bool, n: usize, nounit: bool, AP: &mut [T]) -> Outcome<i32> {
+fn invert_triangle<T: Householder>(
+    upper: bool,
+    n: usize,
+    nounit: bool,
+    AP: &mut [T],
+) -> Outcome<i32> {
     let N = n as i32;
-    let UPLO = if upper { b'U' } else { b'L' };
-    let DIAG = if nounit { b'N' } else { b'U' };
     if nounit && let Some(info) = Triangle::Packed.singular(upper, N, AP)? {
         return Ok(info);
     }
@@ -43,10 +56,49 @@ fn invert_triangle<T: Factor>(upper: bool, n: usize, nounit: bool, AP: &mut [T])
         N.checked_mul(width(N)?)
             .ok_or(LapackError::IntegerOverflow)?;
     }
-    Triangle::Packed.extent(N, AP.len())?;
+    inverse_columns(Triangle::Packed, upper, n, nounit, AP)
+}
+
+pub(super) fn triangle_product<T: Householder>(
+    form: Triangle,
+    uplo: u8,
+    trans: u8,
+    diag: u8,
+    matrix: &[T],
+    column: &mut [T],
+) -> Outcome<()> {
+    match form {
+        Triangle::Dense(ld) => (T::TRMV)(
+            uplo,
+            trans,
+            diag,
+            column.len() as i32,
+            matrix,
+            ld,
+            column,
+            1,
+        )?,
+        Triangle::Packed => T::packed_product(uplo, trans, diag, matrix, column)?,
+        Triangle::Band(..) => unreachable!(),
+    }
+    Ok(())
+}
+
+// TRTI2 and TPTRI apply the same column recurrence. Full storage takes
+// the next triangular view at the leading dimension instead of the column end.
+pub(super) fn inverse_columns<T: Householder>(
+    form: Triangle,
+    upper: bool,
+    n: usize,
+    nounit: bool,
+    AP: &mut [T],
+) -> Outcome<i32> {
+    let UPLO = if upper { b'U' } else { b'L' };
+    let DIAG = if nounit { b'N' } else { b'U' };
+    form.extent(n as i32, AP.len())?;
     for k in 0..n {
         let j = if upper { k } else { n - 1 - k };
-        let d = Triangle::Packed.position(upper, n, j, j);
+        let d = form.position(upper, n, j, j);
         let ajj = if nounit {
             AP[d] = T::one().over(AP[d]);
             AP[d].negative()
@@ -58,17 +110,18 @@ fn invert_triangle<T: Factor>(upper: bool, n: usize, nounit: bool, AP: &mut [T])
                 let (matrix, tail) = AP.split_at_mut(d - k);
                 (&*matrix, &mut tail[..k])
             } else {
-                let (head, matrix) = AP.split_at_mut(d + 1 + k);
-                (&*matrix, &mut head[d + 1..])
+                let next = form.position(upper, n, j + 1, j + 1);
+                let (head, matrix) = AP.split_at_mut(next);
+                (&*matrix, &mut head[d + 1..d + 1 + k])
             };
-            T::packed_product(UPLO, b'N', DIAG, matrix, column)?;
+            triangle_product(form, UPLO, b'N', DIAG, matrix, column)?;
             T::full_scale(column, ajj)?;
         }
     }
     Ok(0)
 }
 
-fn pptri<T: Factor>(upper: bool, n: usize, AP: &mut [T]) -> Outcome<i32> {
+fn pptri<T: Householder>(upper: bool, n: usize, AP: &mut [T]) -> Outcome<i32> {
     let info = invert_triangle(upper, n, true, AP)?;
     if info != 0 {
         return Ok(info);
@@ -95,9 +148,9 @@ fn pptri<T: Factor>(upper: bool, n: usize, AP: &mut [T]) -> Outcome<i32> {
     Ok(0)
 }
 
-type MaxIndex<R> = fn(i32, &[R], i32) -> Result<i32, VectorError>;
+pub(super) type MaxIndex<R> = fn(i32, &[R], i32) -> Result<i32, VectorError>;
 
-fn ptcon<T: Field>(
+pub(super) fn ptcon<T: Field>(
     name: &[u8],
     iamax: MaxIndex<T::Kind>,
     N: i32,
@@ -125,6 +178,21 @@ fn ptcon<T: Field>(
     }
     storage("E", E.len(), n - 1)?;
     storage(if T::COMPLEX { "RWORK" } else { "WORK" }, WORK.len(), n)?;
+    let ainvnm = inverse_norm(iamax, N, D, E, WORK)?;
+    if ainvnm != T::Kind::ZERO {
+        *RCOND = (T::Kind::ONE / ainvnm) / ANORM;
+    }
+    Ok(0)
+}
+
+pub(super) fn inverse_norm<T: Field>(
+    iamax: MaxIndex<T::Kind>,
+    N: i32,
+    D: &[T::Kind],
+    E: &[T],
+    WORK: &mut [T::Kind],
+) -> Outcome<T::Kind> {
+    let n = N as usize;
     WORK[0] = T::Kind::ONE;
     for i in 1..n {
         WORK[i] = T::Kind::ONE + WORK[i - 1] * E[i - 1].magnitude();
@@ -135,13 +203,10 @@ fn ptcon<T: Field>(
     }
     let ix = iamax(N, WORK, 1)? as usize;
     let ainvnm = WORK[ix - 1].abs();
-    if ainvnm != T::Kind::ZERO {
-        *RCOND = (T::Kind::ONE / ainvnm) / ANORM;
-    }
-    Ok(0)
+    Ok(ainvnm)
 }
 
-fn getrs<T: Factor>(
+pub(super) fn getrs<T: Factor>(
     name: &[u8],
     TRANS: u8,
     N: i32,

@@ -14,9 +14,10 @@
 )]
 
 use super::LapackError;
-use super::hermitian::ZLARF;
 use super::linear::{Outcome, Triangle};
 use super::lu::DLAMCH;
+use super::reduction_q::ZUNMTR;
+use super::reflector::ZLARF;
 use super::tridiagonal::{forward, pivot, substitute_with};
 use crate::blas::{DNRM2, DSCAL, IDAMAX};
 use crate::fortran::{Complex64 as Z, workspace};
@@ -474,31 +475,24 @@ fn ZSTEIN(d: &[f64], e: &[f64], roots: &[Root], z: &mut [Z]) -> Outcome<usize> {
     Ok(info)
 }
 
-// ZUNMTR uses ZUNMQL on rows 1:N-1. Its unblocked left, no-transpose
-// path applies the stored reflectors in ascending order.
-fn ZUNM2L(n: usize, m: usize, a: &mut [Z], tau: &[Z], z: &mut [Z]) -> Outcome<()> {
-    apply_upper(Triangle::Dense(n as i32), n, m, a, tau, z)
-}
-
 /// The packed fallback applies N-1 reflectors to all N columns from the left.
 pub(super) fn ZUPMTR(n: usize, ap: &mut [Z], tau: &[Z], z: &mut [Z]) -> Outcome<()> {
-    apply_upper(Triangle::Packed, n, n, ap, tau, z)
-}
-
-fn apply_upper(
-    layout: Triangle,
-    n: usize,
-    m: usize,
-    a: &mut [Z],
-    tau: &[Z],
-    z: &mut [Z],
-) -> Outcome<()> {
-    let mut work = workspace(m, LapackError::AllocationFailure)?;
+    let mut work = workspace(n, LapackError::AllocationFailure)?;
     for (i, &taui) in tau.iter().enumerate() {
-        let start = layout.position(true, n, 0, i + 1);
-        let v = &mut a[start..][..=i];
+        let start = Triangle::Packed.position(true, n, 0, i + 1);
+        let v = &mut ap[start..][..=i];
         let aii = std::mem::replace(&mut v[i], Z::from_real(1.));
-        let result = ZLARF(v, taui, z, n, &mut work);
+        let result = ZLARF(
+            b'L',
+            i as i32 + 1,
+            n as i32,
+            v,
+            1,
+            taui,
+            z,
+            n as i32,
+            &mut work,
+        );
         v[i] = aii;
         result?;
     }
@@ -531,7 +525,11 @@ pub(super) fn ZHEEVX(
     let (n, m) = (d.len(), w.len());
     let mut z = workspace(n * m, LapackError::AllocationFailure)?;
     let info = inverse_iteration(d, e, w, &mut z)?;
-    ZUNM2L(n, m, a, tau, &mut z)?;
+    let ld = n as i32;
+    let mut work = workspace(m, LapackError::AllocationFailure)?;
+    ZUNMTR(
+        b'L', b'U', b'N', ld, m as i32, a, ld, tau, &mut z, ld, &mut work, m as i32,
+    )?;
     a[..z.len()].copy_from_slice(&z);
     Ok(info)
 }

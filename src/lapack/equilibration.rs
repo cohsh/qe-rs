@@ -98,14 +98,20 @@ fn positive<T: Field>(
 }
 
 #[derive(Clone, Copy)]
-struct General {
+pub(super) struct General {
     m: usize,
     n: usize,
     ld: usize,
     band: Option<(usize, usize)>,
 }
 impl General {
-    fn new(name: &[u8], M: i32, N: i32, band: Option<(i32, i32)>, LD: i32) -> Outcome<Self> {
+    pub(super) fn new(
+        name: &[u8],
+        M: i32,
+        N: i32,
+        band: Option<(i32, i32)>,
+        LD: i32,
+    ) -> Outcome<Self> {
         let m = nonnegative(name, M, 1)?;
         let n = nonnegative(name, N, 2)?;
         if let Some((kl, ku)) = band {
@@ -128,7 +134,7 @@ impl General {
             })
         }
     }
-    fn check(self, len: usize) -> Outcome<()> {
+    pub(super) fn check(self, len: usize) -> Outcome<()> {
         let (label, rows) = if let Some((kl, ku)) = self.band {
             if self.n + kl > i32::MAX as usize || self.m + ku + 1 > i32::MAX as usize {
                 return Err(LapackError::IntegerOverflow);
@@ -139,13 +145,13 @@ impl General {
         };
         matrix_storage_for(label, rows as i32, self.n as i32, self.ld as i32, len)
     }
-    fn rows(self, j: usize) -> Range<usize> {
+    pub(super) fn rows(self, j: usize) -> Range<usize> {
         match self.band {
             Some((kl, ku)) => j.saturating_sub(ku)..self.m.min(j + kl + 1),
             None => 0..self.m,
         }
     }
-    fn index(self, i: usize, j: usize) -> usize {
+    pub(super) fn index(self, i: usize, j: usize) -> usize {
         j * self.ld
             + match self.band {
                 Some((_, ku)) => ku + i - j,

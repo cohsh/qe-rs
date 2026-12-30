@@ -24,7 +24,7 @@ pub fn SCABS1(Z: &Complex32) -> f32 {
 
 // SCASUM adds the two components directly to STEMP. DZASUM rounds
 // their sum in DCABS1 before adding it to STEMP.
-fn asum<R: VectorReal>(
+pub(crate) fn asum<R: VectorReal>(
     N: i32,
     ZX: &[Complex<R>],
     INCX: i32,
@@ -46,7 +46,12 @@ pub fn SCASUM(N: i32, CX: &[Complex32], INCX: i32) -> VectorResult<f32> {
     asum(N, CX, INCX, |STEMP, z| STEMP + z.re.abs() + z.im.abs())
 }
 
-fn iamax<R: VectorReal>(N: i32, ZX: &[Complex<R>], INCX: i32) -> VectorResult<i32> {
+pub(crate) fn iamax<R: VectorReal>(
+    N: i32,
+    ZX: &[Complex<R>],
+    INCX: i32,
+    magnitude: impl Fn(&Complex<R>) -> R,
+) -> VectorResult<i32> {
     if N < 1 || INCX <= 0 {
         return Ok(0);
     }
@@ -54,11 +59,11 @@ fn iamax<R: VectorReal>(N: i32, ZX: &[Complex<R>], INCX: i32) -> VectorResult<i3
         return Ok(1);
     }
     let mut IZAMAX = 1;
-    let mut DMAX = abs1(complex_at(ZX, 1, R::X)?);
+    let mut DMAX = magnitude(complex_at(ZX, 1, R::X)?);
     let mut IX = 1_i32.checked_add(INCX).ok_or(VectorError::IndexOverflow)?;
     let mut I = 2;
     while I <= N {
-        let value = abs1(complex_at(ZX, IX, R::X)?);
+        let value = magnitude(complex_at(ZX, IX, R::X)?);
         if value > DMAX {
             IZAMAX = I;
             DMAX = value;
@@ -70,10 +75,10 @@ fn iamax<R: VectorReal>(N: i32, ZX: &[Complex<R>], INCX: i32) -> VectorResult<i3
 }
 
 pub fn IZAMAX(N: i32, ZX: &[Complex64], INCX: i32) -> VectorResult<i32> {
-    iamax(N, ZX, INCX)
+    iamax(N, ZX, INCX, abs1)
 }
 pub fn ICAMAX(N: i32, CX: &[Complex32], INCX: i32) -> VectorResult<i32> {
-    iamax(N, CX, INCX)
+    iamax(N, CX, INCX, abs1)
 }
 
 fn nrm2<R: Real>(N: i32, X: &[Complex<R>], INCX: i32) -> VectorResult<R> {

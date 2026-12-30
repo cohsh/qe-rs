@@ -12,7 +12,7 @@ use super::vector::{VectorResult, pairs};
 use crate::fortran::{Complex, Complex32, Complex64};
 use crate::precision::{Real, complex_product, scale_parts, square};
 
-fn rotate<T: Copy, R: Real>(
+pub(crate) fn rotate<T: Copy, R: Copy>(
     N: i32,
     X: &mut [T],
     INCX: i32,

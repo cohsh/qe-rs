@@ -27,6 +27,7 @@ macro_rules! lapack {
     (@kind Complex64) => { f64 };
     (@kind $r:ident) => { $r };
     (@type $t:ident,$a:ident,read) => { &[$t] };
+    (@type $t:ident,$a:ident,flag) => { &mut i32 };
     (@type $t:ident,$a:ident,indices) => { &[i32] };
     (@type $t:ident,$a:ident,pivots) => { &mut [i32] };
     (@type $t:ident,$a:ident,factors) => { &[lapack!(@kind $t)] };
@@ -50,10 +51,14 @@ pub(super) use lapack;
 pub(super) trait Field: Scalar + Entry<<Self as Scalar>::Kind> {
     fn from_real(value: Self::Kind) -> Self;
     fn negative(self) -> Self;
+    fn divide_real(self, x: Self::Kind) -> Self;
     fn abs1(self) -> Self::Kind;
 }
 
 impl<R: Real> Field for R {
+    fn divide_real(self, x: R) -> Self {
+        self / x
+    }
     fn negative(self) -> Self {
         -self
     }
@@ -66,6 +71,9 @@ impl<R: Real> Field for R {
 }
 
 impl<R: Real> Field for Complex<R> {
+    fn divide_real(self, x: R) -> Self {
+        crate::blas::rotations::divide(self, x)
+    }
     fn negative(self) -> Self {
         Self {
             re: -self.re,
@@ -133,6 +141,24 @@ pub(super) enum Triangle {
 }
 
 impl Triangle {
+    pub(super) fn system_shape(
+        self,
+        name: &[u8],
+        N: i32,
+        NRHS: i32,
+        n_arg: i32,
+    ) -> Outcome<(usize, i32)> {
+        let n = nonnegative(name, N, n_arg)?;
+        let rhs_arg = if let Self::Band(k, _) = self {
+            nonnegative(name, k, n_arg + 1)?;
+            n_arg + 2
+        } else {
+            n_arg + 1
+        };
+        nonnegative(name, NRHS, rhs_arg)?;
+        self.check(name, N, rhs_arg + 2)?;
+        Ok((n, rhs_arg))
+    }
     pub(super) fn check(self, name: &[u8], N: i32, ld_arg: i32) -> Outcome<()> {
         match self {
             Self::Dense(ld) => {

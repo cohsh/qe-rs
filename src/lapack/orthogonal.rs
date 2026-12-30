@@ -130,7 +130,7 @@ fn hermitian_laev2<T: Real>(A: Complex<T>, B: Complex<T>, C: Complex<T>) -> (T, 
     (RT1, RT2, CS1, complex_real_product(W, S))
 }
 
-fn las2<T: Real>(F: T, G: T, H: T) -> SingularValues<T> {
+pub(super) fn las2<T: Real>(F: T, G: T, H: T) -> SingularValues<T> {
     let (FA, GA, HA) = (F.abs(), G.abs(), H.abs());
     let (FHMN, FHMX) = if FA < HA { (FA, HA) } else { (HA, FA) };
     if FHMN == T::ZERO {
@@ -255,7 +255,7 @@ trait Kernel: Real {
     const GEMM: Gemm<Self>;
 }
 type ComplexScale<T, V> = fn(i32, &Cell<V>, &[Cell<Complex<T>>], i32) -> Result<(), VectorError>;
-type Gemm<T> =
+pub(super) type Gemm<T> =
     fn(u8, u8, i32, i32, i32, T, &[T], i32, &[T], i32, T, &mut [T], i32) -> Result<(), MatrixError>;
 
 macro_rules! kernels {
@@ -566,7 +566,7 @@ impl<R: Kernel> Plane<R> for Complex<R> {
 }
 
 // Each source loop increments the index once more after its final access.
-fn stride(name: &'static str, N: i32, inc: i32, len: usize) -> Outcome<usize> {
+pub(super) fn stride(name: &'static str, N: i32, inc: i32, len: usize) -> Outcome<usize> {
     if N <= 0 {
         return Ok(0);
     }

@@ -9,17 +9,30 @@
 
 #![allow(clippy::too_many_arguments, reason = "Keep LAPACK argument order")]
 
-use super::linear::{
-    Field, Outcome, Triangle, adapter, lapack, leading, nonnegative, packed_factor, upper,
-};
-use super::norms::Entry;
+use super::linear::{Field, Outcome, Triangle, adapter, lapack, leading, packed_factor, upper};
+
 use super::{illegal, matrix_storage_for};
 use crate::blas::{self, Scalar, matrix::LSAME};
 use crate::fortran::{Complex, Complex32, Complex64};
 use crate::precision::Real;
 use std::cell::Cell;
 
+type TriangularSolve<T> = fn(
+    u8,
+    u8,
+    u8,
+    u8,
+    i32,
+    i32,
+    T,
+    &[T],
+    i32,
+    &mut [T],
+    i32,
+) -> Result<(), crate::blas::matrix::MatrixError>;
+
 pub(super) trait Factor: Field {
+    const TRSM: TriangularSolve<Self>;
     fn substitute(
         layout: Triangle,
         uplo: u8,
@@ -31,8 +44,17 @@ pub(super) trait Factor: Field {
         b: &mut [Self],
         ldb: i32,
     ) -> Outcome<()>;
-    fn square_norm(x: &[Self]) -> Outcome<Self::Kind>;
-    fn scale(x: &mut [Self], factor: Self::Kind) -> Outcome<()>;
+    fn dot_stride(n: i32, x: &[Self], incx: i32, y: &[Self], incy: i32) -> Outcome<Self>;
+    fn dot(x: &[Self], y: &[Self]) -> Outcome<Self> {
+        Self::dot_stride(x.len() as i32, x, 1, y, 1)
+    }
+    fn square_norm(x: &[Self]) -> Outcome<Self::Kind> {
+        Ok(Self::dot(x, x)?.real())
+    }
+    fn scale_stride(n: i32, x: &mut [Self], factor: Self::Kind, inc: i32) -> Outcome<()>;
+    fn scale(x: &mut [Self], factor: Self::Kind) -> Outcome<()> {
+        Self::scale_stride(x.len() as i32, x, factor, 1)
+    }
     fn full_scale(x: &mut [Self], factor: Self) -> Outcome<()>;
     fn packed_rank(uplo: u8, x: &[Self], factor: Self::Kind, ap: &mut [Self]) -> Outcome<()>;
     fn packed_product(uplo: u8, trans: u8, diag: u8, ap: &[Self], x: &mut [Self]) -> Outcome<()>;
@@ -47,10 +69,14 @@ pub(super) trait Factor: Field {
         lda: i32,
         b: &mut [Self],
         ldb: i32,
-    ) -> Outcome<()>;
+    ) -> Outcome<()> {
+        (Self::TRSM)(side, uplo, trans, diag, m, n, Self::one(), a, lda, b, ldb)?;
+        Ok(())
+    }
     fn conjugate(x: &mut [Self]) -> Outcome<()>;
-    fn rank_one(uplo: u8, x: &[Self], a: &mut [Self], lda: i32) -> Outcome<()>;
+    fn rank_one(uplo: u8, factor: Self::Kind, x: &[Self], a: &mut [Self], lda: i32) -> Outcome<()>;
     fn rank_k(
+        factor: Self::Kind,
         orientation: (u8, u8),
         dimensions: (i32, i32),
         a: &[Self],
@@ -83,15 +109,16 @@ pub(super) trait Factor: Field {
 }
 
 macro_rules! factors {
-    (@scale real,$scale:ident,$n:ident,$factor:ident,$x:ident)=>{blas::$scale($n,$factor,$x,1)?};
-    (@scale complex,$scale:ident,$n:ident,$factor:ident,$x:ident)=>{
-        blas::$scale($n,&Cell::new($factor),Cell::from_mut($x).as_slice_of_cells(),1)?
+    (@scale real,$scale:ident,$n:ident,$factor:ident,$x:ident,$inc:expr)=>{blas::$scale($n,$factor,$x,$inc)?};
+    (@scale complex,$scale:ident,$n:ident,$factor:ident,$x:ident,$inc:expr)=>{
+        blas::$scale($n,&Cell::new($factor),Cell::from_mut($x).as_slice_of_cells(),$inc)?
     };
     (@conj real,$x:ident)=>{Ok(())};
     (@conj complex,$x:ident)=>{super::aux_matrix::lacgv($x.len() as i32,$x,1)};
     ($ty:ty,$mode:ident,[$trsm:ident,$tpsv:ident,$tbsv:ident,$tpmv:ident],[$dot:ident,$scale:ident,$full:ident,$rank:ident],
         [$rank_one:ident,$rank_k:ident,$gemm:ident,$gemv:ident])=>{
         impl Factor for $ty {
+            const TRSM:TriangularSolve<Self>=blas::$trsm;
             fn substitute(layout:Triangle,uplo:u8,trans:u8,diag:u8,n:i32,nrhs:i32,a:&[Self],b:&mut[Self],ldb:i32)->Outcome<()>{
                 match layout{
                     Triangle::Dense(lda)=>Self::trsm(b'L',uplo,trans,diag,n,nrhs,a,lda,b,ldb)?,
@@ -100,17 +127,16 @@ macro_rules! factors {
                 }
                 Ok(())
             }
-            fn square_norm(x:&[Self])->Outcome<Self::Kind>{
-                Ok(blas::$dot(x.len() as i32,x,1,x,1)?.real())
+            fn dot_stride(n:i32,x:&[Self],incx:i32,y:&[Self],incy:i32)->Outcome<Self>{
+                Ok(blas::$dot(n,x,incx,y,incy)?)
             }
-            fn scale(x:&mut[Self],factor:Self::Kind)->Outcome<()>{
-                let n=x.len() as i32;
-                factors!(@scale $mode,$scale,n,factor,x);
+            fn scale_stride(n:i32,x:&mut[Self],factor:Self::Kind,inc:i32)->Outcome<()>{
+                factors!(@scale $mode,$scale,n,factor,x,inc);
                 Ok(())
             }
             fn full_scale(x:&mut[Self],factor:Self)->Outcome<()>{
                 let n=x.len() as i32;
-                factors!(@scale $mode,$full,n,factor,x);
+                factors!(@scale $mode,$full,n,factor,x,1);
                 Ok(())
             }
             fn packed_rank(uplo:u8,x:&[Self],factor:Self::Kind,ap:&mut[Self])->Outcome<()>{
@@ -121,20 +147,16 @@ macro_rules! factors {
                 blas::$tpmv(uplo,trans,diag,x.len() as i32,ap,x,1)?;
                 Ok(())
             }
-            fn trsm(side:u8,uplo:u8,trans:u8,diag:u8,m:i32,n:i32,a:&[Self],lda:i32,b:&mut[Self],ldb:i32)->Outcome<()>{
-                blas::$trsm(side,uplo,trans,diag,m,n,Self::one(),a,lda,b,ldb)?;
-                Ok(())
-            }
             fn conjugate(x:&mut[Self])->Outcome<()>{
                 let _=&x;
                 factors!(@conj $mode,x)
             }
-            fn rank_one(uplo:u8,x:&[Self],a:&mut[Self],lda:i32)->Outcome<()>{
-                blas::$rank_one(uplo,x.len() as i32,-Self::Kind::ONE,x,1,a,lda)?;
+            fn rank_one(uplo:u8,factor:Self::Kind,x:&[Self],a:&mut[Self],lda:i32)->Outcome<()>{
+                blas::$rank_one(uplo,x.len() as i32,factor,x,1,a,lda)?;
                 Ok(())
             }
-            fn rank_k((uplo,trans):(u8,u8),(n,k):(i32,i32),a:&[Self],lda:i32,c:&mut[Self],ldc:i32)->Outcome<()>{
-                blas::$rank_k(uplo,trans,n,k,-Self::Kind::ONE,a,lda,Self::Kind::ONE,c,ldc)?;
+            fn rank_k(factor:Self::Kind,(uplo,trans):(u8,u8),(n,k):(i32,i32),a:&[Self],lda:i32,c:&mut[Self],ldc:i32)->Outcome<()>{
+                blas::$rank_k(uplo,trans,n,k,factor,a,lda,Self::Kind::ONE,c,ldc)?;
                 Ok(())
             }
             fn gemm(ta:u8,tb:u8,m:i32,n:i32,k:i32,a:&[Self],lda:i32,b:&[Self],ldb:i32,c:&mut[Self],ldc:i32)->Outcome<()>{
@@ -242,15 +264,7 @@ pub(super) fn system(
     } else {
         2
     };
-    nonnegative(name, N, n_arg)?;
-    let rhs_arg = if let Triangle::Band(KD, _) = layout {
-        nonnegative(name, KD, n_arg + 1)?;
-        n_arg + 2
-    } else {
-        n_arg + 1
-    };
-    nonnegative(name, NRHS, rhs_arg)?;
-    layout.check(name, N, rhs_arg + 2)?;
+    let (_, rhs_arg) = layout.system_shape(name, N, NRHS, n_arg)?;
     leading(
         name,
         LDB,
