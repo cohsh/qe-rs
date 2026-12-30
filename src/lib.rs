@@ -4,7 +4,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod basic_algebra_routines;
 pub mod blas;
+pub mod cpv;
 pub mod cell;
 pub mod clib_wrappers;
 pub mod constants;
@@ -17,6 +19,7 @@ pub mod fouriermod;
 pub mod lapack;
 pub mod lattice;
 pub mod math;
+pub mod neb;
 pub mod md5;
 #[doc(alias = "PHonon")]
 pub mod ph;
@@ -24,10 +27,12 @@ mod precision;
 pub mod pw;
 pub mod smearing;
 pub mod sort;
+pub mod sumpdos;
 pub mod upf;
 pub mod w90_boltzwann;
 pub mod w90_dos;
 pub mod w90_get_oper;
+pub mod w90_hamiltonian;
 pub mod w90_kmesh;
 #[doc(alias = "Wannier90")]
 pub mod w90_matrix;
@@ -36,4 +41,5 @@ pub mod w90_postw90_common;
 pub mod w90_spin;
 pub mod w90_utility;
 pub mod w90_wan_ham;
+pub mod w90_ws_distance;
 pub mod xc;

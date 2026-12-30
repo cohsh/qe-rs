@@ -51,45 +51,54 @@ pub struct RemakeOutput {
     pub error: Option<QeError>,
 }
 
-fn real_field(value: f64, width: usize, decimals: usize) -> String {
-    let mut text = if value.is_nan() {
-        "NaN".to_owned()
-    } else if value == f64::INFINITY {
-        "Infinity".to_owned()
-    } else if value == f64::NEG_INFINITY {
-        "-Infinity".to_owned()
-    } else {
-        format!("{value:.decimals$}")
-    };
-    // Fortran F editing can omit the leading zero to fit the field.
-    if text.len() > width && text.starts_with("0.") {
-        text.remove(0);
-    } else if text.len() > width && text.starts_with("-0.") {
-        text.remove(1);
-    }
-    if text.len() > width {
-        "*".repeat(width)
-    } else {
-        format!("{text:>width$}")
-    }
+fn field(bytes: Result<Vec<u8>, crate::fortran::format::FormatError>) -> String {
+    String::from_utf8(bytes.expect("fixed QE cell field width")).expect("numeric fields are ASCII")
 }
 
-fn int_field(value: i32, width: usize) -> String {
-    let text = value.to_string();
-    if text.len() > width {
-        "*".repeat(width)
-    } else {
-        format!("{text:>width$}")
-    }
+pub(super) fn real_field(value: f64, width: usize, decimals: usize) -> String {
+    field(crate::fortran::formatted_write::real_field(
+        value, width, decimals, 0,
+    ))
 }
 
-fn vector_line(vector: [f64; 3], width: usize, decimals: usize) -> String {
+pub(super) fn vector_line(vector: [f64; 3], width: usize, decimals: usize) -> String {
     let mut line: String = vector
         .into_iter()
         .map(|v| real_field(v, width, decimals))
         .collect();
     line.push('\n');
     line
+}
+
+/// Shared cell conversion, parameter report and regeneration sequence of
+/// Modules/latgen.f90 and PW/tools/cell2ibrav.f90.
+pub(super) fn generate_cell(
+    ibrav: i32,
+    alat: f64,
+    original: [[f64; 3]; 3],
+    vectors: &mut [[f64; 3]; 3],
+    events: &mut Vec<CellOutputEvent>,
+) -> Result<[f64; 6], QeError> {
+    let (mut celldm_internal, messages) = at2celldm(ibrav, alat, original);
+    events.extend(messages.into_iter().map(CellOutputEvent::Info));
+    events.push(CellOutputEvent::GlobalStdout(format!(
+        "ibrav = {}\n",
+        field(crate::fortran::formatted_write::integer_field(
+            ibrav, 6, None
+        ))
+    )));
+    for (i, value) in celldm_internal.iter().copied().enumerate() {
+        if i == 0 || value != 0.0 {
+            events.push(CellOutputEvent::GlobalStdout(format!(
+                " celldm({}) = {}\n",
+                i + 1,
+                real_field(value, 15, 8)
+            )));
+        }
+    }
+    let output = latgen(ibrav, &mut celldm_internal, vectors)?;
+    events.extend(output.messages.into_iter().map(CellOutputEvent::Info));
+    Ok(celldm_internal)
 }
 
 /// Reconstruct a QE Bravais cell while recording the original WRITE order.
@@ -107,34 +116,14 @@ pub fn remake_cell(ibrav: i32, alat: f64, vectors: &mut [[f64; 3]; 3]) -> Remake
         ));
         return result;
     }
-    let (mut celldm_internal, messages) = at2celldm(ibrav, alat, *vectors);
-    result
-        .events
-        .extend(messages.into_iter().map(CellOutputEvent::Info));
-    result.events.push(CellOutputEvent::GlobalStdout(format!(
-        "ibrav = {}\n",
-        int_field(ibrav, 6)
-    )));
-    for (i, value) in celldm_internal.iter().copied().enumerate() {
-        if i == 0 || value != 0.0 {
-            result.events.push(CellOutputEvent::GlobalStdout(format!(
-                " celldm({}) = {}\n",
-                i + 1,
-                real_field(value, 15, 8)
-            )));
-        }
-    }
-    let [e1, e2, e3] = *vectors;
-    let original = [e1, e2, e3];
-    match latgen(ibrav, &mut celldm_internal, vectors) {
+    let original = *vectors;
+    let celldm_internal = match generate_cell(ibrav, alat, original, vectors, &mut result.events) {
+        Ok(cell) => cell,
         Err(error) => {
             result.error = Some(error);
             return result;
         }
-        Ok(output) => result
-            .events
-            .extend(output.messages.into_iter().map(CellOutputEvent::Info)),
-    }
+    };
     result.events.push(CellOutputEvent::GlobalStdout(
         "Input lattice vectors:\n".into(),
     ));
@@ -187,4 +176,34 @@ pub fn remake_cell(ibrav: i32, alat: f64, vectors: &mut [[f64; 3]; 3]) -> Remake
     result.discrepancy = Some(discrepancy);
     result.new_alat = Some(celldm_internal[0]);
     result
+}
+
+/// QE tools write the three primitive vectors in consecutive records.
+pub(super) fn write_vectors(
+    output: &mut impl std::io::Write,
+    vectors: [[f64; 3]; 3],
+    scale: f64,
+    width: usize,
+    precision: usize,
+) -> std::io::Result<()> {
+    for vector in vectors {
+        output.write_all(vector_line(vector.map(|x| x / scale), width, precision).as_bytes())?;
+    }
+    Ok(())
+}
+
+pub(super) fn write_info(
+    output: &mut impl std::io::Write,
+    message: InfoMessage,
+) -> std::io::Result<()> {
+    use crate::xc::error::xclib_infomsg;
+    let routine = message.routine.as_bytes();
+    // latgen passes its complete CHARACTER(54) diagnostic field.
+    let text = if message.routine == "latgen" {
+        let field = crate::fortran::FChar::<54>::from(message.message);
+        xclib_infomsg(routine, field.as_bytes())
+    } else {
+        xclib_infomsg(routine, message.message.as_bytes())
+    };
+    output.write_all(&text)
 }

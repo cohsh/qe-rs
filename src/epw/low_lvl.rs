@@ -72,3 +72,42 @@ pub fn fxx2m3y2(cost: f64, phi: f64) -> f64 {
 pub fn fy3x2my2(cost: f64, phi: f64) -> f64 {
     tesseral(3, -3, cost, phi)
 }
+
+use super::utilities::{Lattice, Point};
+use crate::constants::eps6;
+use crate::ph::symmetry::{cartesian, rotate};
+
+pub(super) type Rotation = [[i32; 3]; 3];
+
+/// Label adjacent degenerate runs by the original relative energy criterion.
+pub fn degen_sort(input_array: &[f64]) -> (bool, Vec<i32>) {
+    let difference = |a: f64, b: f64| 0.5 * ((a - b).abs() / (a.abs() + b.abs() + 1.0e-20));
+    let mut repeat_list = vec![0; input_array.len()];
+    let mut label = 0;
+    let mut output = false;
+    for (i, pair) in input_array.windows(2).enumerate() {
+        if difference(pair[0], pair[1]) < eps6 {
+            if i == 0 || difference(pair[0], input_array[i - 1]) > eps6 {
+                label += 1;
+            }
+            repeat_list[i..=i + 1].fill(label);
+            output = true;
+        }
+    }
+    (output, repeat_list)
+}
+
+pub fn eqvect_strict(x: Point, y: Point, accep: f64) -> bool {
+    x.into_iter().zip(y).all(|(a, b)| (a - b).abs() < accep)
+}
+
+pub fn rotate_cart(x: Point, s: &Rotation, at: &Lattice, bg: &Lattice) -> Point {
+    let xcrys = at.map(|column| crate::cell::dot(column, x));
+    cartesian(bg, rotate(s, xcrys, false, false))
+}
+
+/// Both the matrices and the returned symmetry operator store columns.
+pub fn s_crystocart(s: &Rotation, at: &Lattice, bg: &Lattice) -> Lattice {
+    let sb = s.map(|column| cartesian(bg, column.map(f64::from)));
+    std::array::from_fn(|j| cartesian(at, sb.map(|column| column[j])))
+}

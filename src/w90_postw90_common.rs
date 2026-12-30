@@ -10,14 +10,17 @@
 
 use crate::blas::rotations::divide;
 use crate::cell::dot;
+use crate::fortran::ArrayError;
 use crate::fortran::Complex64 as Z;
 use crate::ph::geometry::translation_phase;
 use crate::precision::{
     complex_difference, complex_product, complex_real_product, complex_sum, real_complex_product,
 };
+use crate::w90_hamiltonian::{WignerSeitz, search};
 use crate::w90_matrix::Matrix;
 use crate::w90_operations::OperationError;
 use crate::w90_utility::Lattice;
+use crate::w90_ws_distance::Distances;
 
 pub(crate) type Result<T> = std::result::Result<T, OperationError>;
 pub(crate) fn check(valid: bool, reason: &'static str) -> Result<()> {
@@ -47,11 +50,51 @@ pub fn kmesh_spacing_mesh(recip_lattice: &Lattice, mesh: [i32; 3]) -> f64 {
 }
 
 /// Direct lattice vectors in integer and Cartesian coordinates with their
-/// boundary multiplicities. This path assumes use_ws_distance is false.
+/// boundary multiplicities. Pass this mesh by reference for a common
+/// translation, or attach pair-dependent shortest images with with_distances.
 pub struct RealSpace<'a> {
     pub irvec: &'a [[i32; 3]],
     pub crvec: &'a [[f64; 3]],
     pub ndegen: &'a [i32],
+}
+
+/// postw90 uses a fixed 125-image search and a squared-distance cutoff.
+pub fn wigner_seitz(
+    mp_grid: [i32; 3],
+    real_metric: &Lattice,
+    count_pts: bool,
+) -> Result<WignerSeitz> {
+    search(
+        mp_grid,
+        real_metric,
+        [1; 3],
+        1.0e-7,
+        count_pts,
+        "ERROR in wigner_seitz: error in finding Wigner-Seitz points",
+    )
+}
+
+pub struct FourierMesh<'a> {
+    vectors: &'a RealSpace<'a>,
+    distances: Option<&'a Distances>,
+}
+
+impl<'a> From<&'a RealSpace<'a>> for FourierMesh<'a> {
+    fn from(vectors: &'a RealSpace<'a>) -> Self {
+        Self {
+            vectors,
+            distances: None,
+        }
+    }
+}
+
+impl RealSpace<'_> {
+    pub fn with_distances<'a>(&'a self, distances: &'a Distances) -> FourierMesh<'a> {
+        FourierMesh {
+            vectors: self,
+            distances: Some(distances),
+        }
+    }
 }
 
 pub(crate) fn operator_shape(values: &[Matrix], count: usize) -> Result<[usize; 2]> {
@@ -80,13 +123,20 @@ enum Term {
 }
 
 fn transform(
-    mesh: &RealSpace<'_>,
+    selection: FourierMesh<'_>,
     kpt: [f64; 3],
     OO_R: &[Matrix],
     terms: &[Term],
 ) -> Result<Vec<Matrix>> {
+    let mesh = selection.vectors;
     let nrpts = mesh.irvec.len();
     let shape = operator_shape(OO_R, nrpts)?;
+    if let Some(cache) = selection.distances {
+        check(
+            cache.shape() == (nrpts, shape[0]),
+            "translation cache dimensions",
+        )?;
+    }
     check(
         mesh.crvec.len() == nrpts
             && mesh.ndegen.len() == nrpts
@@ -98,36 +148,61 @@ fn transform(
         .map(|_| zero_matrix(shape))
         .collect::<Result<Vec<_>>>()?;
     let cmplx_i = Z { re: 0., im: 1. };
+    let mut fields = out
+        .iter_mut()
+        .map(|a| a.defined_prefix_mut(a.len()))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
     for (ir, mat) in OO_R.iter().enumerate() {
-        let phase = translation_phase(kpt, mesh.irvec[ir].map(f64::from), false);
-        let phase_fac = divide(phase, f64::from(mesh.ndegen[ir]));
-        let cr = mesh.crvec[ir];
         let input = mat.as_defined_slice()?;
-        for (term, output) in terms.iter().zip(&mut out) {
-            let factor = match *term {
-                Term::Value => phase_fac,
-                Term::First(a) => complex_product(complex_real_product(cmplx_i, cr[a]), phase_fac),
-                Term::Second(a, b) => real_complex_product(cr[a] * cr[b], phase_fac),
+        let mut accumulate =
+            |index: [i32; 3], cr: [f64; 3], weight: i32, range: std::ops::Range<usize>| {
+                let phase = translation_phase(kpt, index.map(f64::from), false);
+                let phase_fac = divide(phase, f64::from(weight));
+                for (term, output) in terms.iter().zip(&mut fields) {
+                    let factor = match *term {
+                        Term::Value => phase_fac,
+                        Term::First(a) => {
+                            complex_product(complex_real_product(cmplx_i, cr[a]), phase_fac)
+                        }
+                        Term::Second(a, b) => real_complex_product(cr[a] * cr[b], phase_fac),
+                    };
+                    for (value, &z) in output[range.clone()].iter_mut().zip(&input[range.clone()]) {
+                        let product = complex_product(factor, z);
+                        *value = if matches!(term, Term::Second(..)) {
+                            complex_difference(*value, product)
+                        } else {
+                            complex_sum(*value, product)
+                        };
+                    }
+                }
             };
-            for (value, &z) in output
-                .defined_prefix_mut(input.len())?
-                .iter_mut()
-                .zip(input)
-            {
-                let product = complex_product(factor, z);
-                *value = if matches!(term, Term::Second(..)) {
-                    complex_difference(*value, product)
-                } else {
-                    complex_sum(*value, product)
-                };
+        if let Some(cache) = selection.distances {
+            for j in 0..shape[1] {
+                for i in 0..shape[0] {
+                    let images = cache.pair(ir, i, j)?;
+                    let weight = mesh.ndegen[ir]
+                        .checked_mul(images.len() as i32)
+                        .ok_or(ArrayError::SizeOverflow)?;
+                    let p = i + j * shape[0];
+                    for entry in images {
+                        accumulate(entry.irdist_ws, entry.crdist_ws, weight, p..p + 1);
+                    }
+                }
             }
+        } else {
+            accumulate(
+                mesh.irvec[ir],
+                mesh.crvec[ir],
+                mesh.ndegen[ir],
+                0..input.len(),
+            );
         }
     }
     Ok(out)
 }
 
-pub fn pw90common_fourier_R_to_k(
-    mesh: &RealSpace<'_>,
+pub fn pw90common_fourier_R_to_k<'a>(
+    mesh: impl Into<FourierMesh<'a>>,
     kpt: [f64; 3],
     OO_R: &[Matrix],
     alpha: usize,
@@ -141,7 +216,7 @@ pub fn pw90common_fourier_R_to_k(
             ));
         }
     };
-    Ok(transform(mesh, kpt, OO_R, &[term])?.remove(0))
+    Ok(transform(mesh.into(), kpt, OO_R, &[term])?.remove(0))
 }
 
 pub struct Fourier {
@@ -151,7 +226,12 @@ pub struct Fourier {
     pub second: Vec<Matrix>,
 }
 
-fn combined(mesh: &RealSpace<'_>, kpt: [f64; 3], OO_R: &[Matrix], second: bool) -> Result<Fourier> {
+fn combined(
+    mesh: FourierMesh<'_>,
+    kpt: [f64; 3],
+    OO_R: &[Matrix],
+    second: bool,
+) -> Result<Fourier> {
     let mut terms = vec![Term::Value, Term::First(0), Term::First(1), Term::First(2)];
     if second {
         for b in 0..3 {
@@ -169,20 +249,20 @@ fn combined(mesh: &RealSpace<'_>, kpt: [f64; 3], OO_R: &[Matrix], second: bool) 
     })
 }
 
-pub fn pw90common_fourier_R_to_k_new(
-    mesh: &RealSpace<'_>,
+pub fn pw90common_fourier_R_to_k_new<'a>(
+    mesh: impl Into<FourierMesh<'a>>,
     kpt: [f64; 3],
     OO_R: &[Matrix],
 ) -> Result<Fourier> {
-    combined(mesh, kpt, OO_R, false)
+    combined(mesh.into(), kpt, OO_R, false)
 }
 
-pub fn pw90common_fourier_R_to_k_new_second_d(
-    mesh: &RealSpace<'_>,
+pub fn pw90common_fourier_R_to_k_new_second_d<'a>(
+    mesh: impl Into<FourierMesh<'a>>,
     kpt: [f64; 3],
     OO_R: &[Matrix],
 ) -> Result<Fourier> {
-    combined(mesh, kpt, OO_R, true)
+    combined(mesh.into(), kpt, OO_R, true)
 }
 
 #[cfg(test)]

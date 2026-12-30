@@ -3,11 +3,12 @@
 //! Copyright (C) 2016-2023 EPW-Collaboration
 //! Copyright (C) 2010-2016 Samuel Ponce', Roxana Margine, Carla Verdi, Feliciano Giustino
 //! GPL-2.0-or-later. Rust translation, 2026-12-29.
-//! Linear mixing, Padé continuation and degenerate-band averages added 2026-12-30.
+//! Mixing, Padé continuation, degeneracy and velocity broadening added 2026-12-30.
 
 use super::interpolation::{InterpolationError, Z, require};
 use crate::blas::rotations::divide;
-use crate::constants::eps6;
+use crate::cell::dot;
+use crate::constants::{RYTOEV, eps4, eps6, eps16, tpi};
 use crate::diagnostics::{InfoMessage, QeError};
 use crate::fortran::{ArrayError, Complex64, FArray, extent, workspace};
 use crate::precision::{complex_difference, complex_product, complex_quotient, complex_sum};
@@ -200,6 +201,26 @@ pub fn dos_ef_seq(
     Ok(dos_ef_seq)
 }
 
+pub(super) fn degenerate(
+    levels: &[f64],
+    level: f64,
+    tolerance: f64,
+) -> impl Iterator<Item = usize> + '_ {
+    levels
+        .iter()
+        .enumerate()
+        .filter_map(move |(j, &e)| ((e - level).abs() < tolerance).then_some(j))
+}
+
+fn window(ibndmin: i32, nbndfst: usize, nbndsub: usize) -> Result<usize, InterpolationError> {
+    let first = usize::try_from(ibndmin)
+        .ok()
+        .and_then(|i| i.checked_sub(1))
+        .ok_or(InterpolationError::Invalid("ibndmin"))?;
+    require(first <= nbndsub && nbndfst <= nbndsub - first, "etf_all")?;
+    Ok(first)
+}
+
 // Each band sees the same unmodified input column. Equality at eps6 is
 // excluded, and a chain of near neighbours is not a single energy block.
 fn average<T: Copy + Default>(
@@ -214,14 +235,8 @@ fn average<T: Copy + Default>(
     if array.is_empty() {
         return Ok(());
     }
-    let first = usize::try_from(ibndmin)
-        .ok()
-        .and_then(|i| i.checked_sub(1))
-        .ok_or(InterpolationError::Invalid("ibndmin"))?;
-    require(
-        first <= nbndsub && nbndfst <= nbndsub - first && nktotf <= nkqtotf.div_ceil(2),
-        "etf_all",
-    )?;
+    let first = window(ibndmin, nbndfst, nbndsub)?;
+    require(nktotf <= nkqtotf.div_ceil(2), "etf_all")?;
     let energies = etf_all.as_defined_slice()?;
     let mut array_tmp = workspace(nbndfst, ArrayError::AllocationFailure)?;
     let values = array.defined_prefix_mut(array.len())?;
@@ -233,11 +248,9 @@ fn average<T: Copy + Default>(
             for (ibnd, &ekk) in energy.iter().enumerate() {
                 let mut tmp = T::default();
                 let mut n = 0_i32;
-                for (&ekk1, &value) in energy.iter().zip(column.iter()) {
-                    if (ekk1 - ekk).abs() < eps6 {
-                        n += 1;
-                        tmp = add(tmp, value);
-                    }
+                for j in degenerate(energy, ekk, eps6) {
+                    n += 1;
+                    tmp = add(tmp, column[j]);
                 }
                 array_tmp[ibnd] = quotient(tmp, f64::from(n));
             }
@@ -260,6 +273,191 @@ pub fn degenerate_average_real(
     ibndmin: i32,
 ) -> Result<(), InterpolationError> {
     average(array, etf_all, ibndmin, |x, y| x + y, |x, y| x / y)
+}
+
+const RYD2MEV: f64 = RYTOEV * 1.0e3;
+const MINIMUM_WIDTH: f64 = 1. / RYD2MEV;
+pub(super) type Point = [f64; 3];
+pub(super) type Lattice = [Point; 3];
+
+impl From<DosError> for InterpolationError {
+    fn from(value: DosError) -> Self {
+        match value {
+            DosError::Array(e) => e.into(),
+            DosError::Qe(e) => e.into(),
+        }
+    }
+}
+
+pub(super) fn per_spin(
+    ngaussw: i32,
+    degaussw: f64,
+    ef0: f64,
+    etf: &FArray<f64, 2>,
+    wkf: &FArray<f64, 1>,
+) -> Result<f64, InterpolationError> {
+    let [nbndsub, nkqf] = etf.shape();
+    require(wkf.len() == nkqf, "wkf")?;
+    let n = crate::w90_matrix::dimension;
+    Ok(crate::ph::dos_ef(ngaussw, degaussw, ef0, etf, wkf, n(nkqf)?, n(nbndsub)?)? / 2.)
+}
+
+/// DOS at the requested temperature's Fermi energy, in states per spin per Ry.
+pub fn compute_dos(
+    ngaussw: i32,
+    degaussw: f64,
+    ef0: f64,
+    etf: &FArray<f64, 2>,
+    wkf: &FArray<f64, 1>,
+) -> Result<f64, InterpolationError> {
+    let width = if degaussw.abs() < eps16 {
+        MINIMUM_WIDTH
+    } else {
+        degaussw
+    };
+    per_spin(ngaussw, width, ef0, etf, wkf)
+}
+
+/// Active bands in the interleaved k and k+q arrays. The first band is one-based.
+pub struct Bands<'a> {
+    pub etf: &'a FArray<f64, 2>,
+    pub vmef: &'a Z<4>,
+    pub ibndmin: i32,
+    pub nbndfst: usize,
+}
+
+pub(super) struct BandState<'a> {
+    pub energies: &'a [f64],
+    pub active: &'a [f64],
+    pub velocity: Vec<Point>,
+}
+
+pub(super) fn k_columns(
+    etf: &FArray<f64, 2>,
+) -> Result<impl Iterator<Item = &[f64]>, InterpolationError> {
+    let [n, nkqf] = etf.shape();
+    require(n > 0 && nkqf % 2 == 0, "etf")?;
+    Ok(etf.as_defined_slice()?.chunks_exact(n).step_by(2))
+}
+
+fn diagonal(data: &[Complex64], n: usize, first: usize, count: usize) -> Vec<Point> {
+    (first..first + count)
+        .map(|j| {
+            let offset = 3 * (j + n * j);
+            std::array::from_fn(|axis| data[offset + axis].re)
+        })
+        .collect()
+}
+
+impl Bands<'_> {
+    pub(super) fn states(&self) -> Result<impl Iterator<Item = BandState<'_>>, InterpolationError> {
+        let [n, nkqf] = self.etf.shape();
+        require(
+            n > 0 && nkqf > 0 && nkqf % 2 == 0 && self.vmef.shape() == [3, n, n, nkqf],
+            "vmef",
+        )?;
+        let first = window(self.ibndmin, self.nbndfst, n)?;
+        let states = self.etf.as_defined_slice()?.chunks_exact(n);
+        let velocities = self.vmef.as_defined_slice()?.chunks_exact(3 * n * n);
+        Ok(states
+            .zip(velocities)
+            .map(move |(energies, data)| BandState {
+                energies,
+                active: &energies[first..][..self.nbndfst],
+                velocity: diagonal(data, n, first, self.nbndfst),
+            }))
+    }
+
+    fn vmek(&self, ik: usize) -> Result<Vec<Point>, InterpolationError> {
+        let ikk = ik.checked_mul(2).ok_or(ArrayError::SizeOverflow)?;
+        let mut states = self.states()?;
+        let k = states.nth(ikk).ok_or(InterpolationError::Invalid("ik"))?;
+        // The source groups bands using k energies and reads k+q velocities.
+        Ok(mean_velocity(
+            k.active,
+            &states.next().expect("paired state").velocity,
+            eps4,
+        ))
+    }
+}
+
+fn mean_velocity(levels: &[f64], data: &[Point], tolerance: f64) -> Vec<Point> {
+    levels
+        .iter()
+        .map(|&level| {
+            let mut total = [0.; 3];
+            let mut count = 0;
+            for j in degenerate(levels, level, tolerance) {
+                count += 1;
+                for (s, x) in total.iter_mut().zip(data[j]) {
+                    *s += x;
+                }
+            }
+            total.map(|x| x / f64::from(count as f32))
+        })
+        .collect()
+}
+
+pub struct Broadening<'a> {
+    pub alat: f64,
+    pub bg: &'a Lattice,
+    pub mesh: [i32; 3],
+}
+impl Broadening<'_> {
+    fn width(&self, velocity: Point, impurity: bool) -> f64 {
+        if dot(velocity, velocity).sqrt() < 1.0e-40 {
+            return MINIMUM_WIDTH;
+        }
+        let eta_tmp = std::array::from_fn::<_, 3, _>(|i| {
+            (tpi / self.alat) * (dot(velocity, self.bg[i]) / f64::from(self.mesh[i])).abs()
+        });
+        let eta = if impurity {
+            1. / 12_f64.sqrt() * (1. / 3.) * (eta_tmp[0] + eta_tmp[1] + eta_tmp[2])
+        } else {
+            0.5 * dot(eta_tmp, eta_tmp).sqrt() / 12_f64.sqrt()
+        };
+        if eta * RYD2MEV < 1. {
+            MINIMUM_WIDTH
+        } else {
+            eta
+        }
+    }
+    /// One zero-based k pair. EPW defines only this slice of the output.
+    pub fn broadening(
+        &self,
+        bands: &Bands<'_>,
+        ik: usize,
+        w: &[f64],
+        vmefp: &Z<3>,
+    ) -> Result<FArray<f64, 2>, InterpolationError> {
+        let n = w.len();
+        require(vmefp.shape() == [3, n, n], "vmefp")?;
+        let vmeq = mean_velocity(w, &diagonal(vmefp.as_defined_slice()?, n, 0, n), eps6);
+        let mut eta = FArray::uninitialized([n, bands.nbndfst], [1; 2])?;
+        for (ibnd, vmek) in bands.vmek(ik)?.into_iter().enumerate() {
+            for (imode, &freq) in w.iter().enumerate() {
+                let width = if freq > 0. {
+                    let diff = std::array::from_fn(|i| vmeq[imode][i] / (2. * freq) - vmek[i]);
+                    self.width(diff, false)
+                } else {
+                    MINIMUM_WIDTH
+                };
+                eta.set_linear(imode + n * ibnd, width)?;
+            }
+        }
+        Ok(eta)
+    }
+    pub fn broadening_imp(
+        &self,
+        bands: &Bands<'_>,
+        ik: usize,
+    ) -> Result<Vec<f64>, InterpolationError> {
+        Ok(bands
+            .vmek(ik)?
+            .into_iter()
+            .map(|v| self.width(v, true))
+            .collect())
+    }
 }
 
 #[cfg(test)]

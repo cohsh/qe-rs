@@ -6,10 +6,14 @@
 )]
 
 mod bravais;
+pub mod cell2ibrav;
 mod conversions;
 mod generation;
+pub mod ibrav2cell;
+pub mod pwi2xsf;
 mod volume;
 mod wrappers;
+pub(crate) mod ws;
 
 pub use bravais::at2ibrav;
 pub use conversions::{abc2celldm, at2celldm, celldm2abc};

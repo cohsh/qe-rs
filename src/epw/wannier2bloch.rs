@@ -10,16 +10,16 @@
 use super::interpolation::{InterpolationError, Result, Z, require};
 use crate::blas::{ZGEMM, ZGEMV, rotations::divide};
 use crate::constants::eps4;
-use crate::fortran::{ArrayError, Complex64, workspace};
+use crate::fortran::{ArrayError, Complex64, FArray, workspace};
 use crate::ph::geometry::pattern_products;
 use crate::precision::{complex_product, complex_real_product, complex_sum};
 use crate::w90_matrix::dimension;
 
 // The first index varies fastest. Allocate defined CPU outputs once and
 // expose the flat storage to the same ZGEMV/ZGEMM routines used elsewhere.
-fn zeros<const N: usize>(shape: [usize; N]) -> Result<Z<N>> {
-    let mut array = Z::uninitialized(shape, [1; N])?;
-    array.fill(Complex64::default());
+pub(super) fn zeros<T: Default + Clone, const N: usize>(shape: [usize; N]) -> Result<FArray<T, N>> {
+    let mut array = FArray::uninitialized(shape, [1; N])?;
+    array.fill(T::default());
     Ok(array)
 }
 
