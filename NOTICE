@@ -449,3 +449,9 @@ PWscf, DOS and linear response (2026-12-30):
   contributor notices in the corresponding source files apply. See
   licenses/QE-GPL-2.0.txt. Additional UPFs used by the comparisons remain
   in the original QE and D3Q distributions.
+
+Spin, ionic and cell dynamics (2026-12-30):
+  BFGS, density extrapolation, spin, CPV and NEB routines from the pinned
+  Modules, PW, FFTXlib, CPV and NEB sources. The original PWSCF, Quantum
+  ESPRESSO, FPMD and CPV attributions and terms in the source files apply.
+  See licenses/QE-GPL-2.0.txt.

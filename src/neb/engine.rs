@@ -1,5 +1,6 @@
 //! NEB/src/engine_to_path_pos.f90 and {engine_to_path,path_to_engine}_fix_atom_pos.f90.
-//! Copyright (C) 2002-2009, 2011 Quantum ESPRESSO group.
+//! NEB/src/engine_to_path_{alat,nat,tot_charge}.f90.
+//! Copyright (C) 2002-2009, 2011, 2017 Quantum ESPRESSO group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-30.
 use crate::basic_algebra_routines::Result;
 use crate::diagnostics::QeError;
@@ -15,6 +16,9 @@ pub struct Images {
     pub minimum_image: bool,
     pub at: Lattice,
     pub bg: Lattice,
+    pub nat: usize,
+    pub(super) input_images: usize,
+    pub tot_charge: Vec<f64>,
     pub typ: Vec<i32>,
     pub pos: Vec<f64>,
     /// One-based atom, previous image and current image of each large move.
@@ -36,11 +40,37 @@ impl Images {
             minimum_image,
             at,
             bg,
+            nat: 0,
+            input_images: 0,
+            tot_charge: Vec::new(),
             typ: Vec::new(),
             pos: Vec::new(),
             jumps: Vec::new(),
             fix_atom_pos: None,
         }
+    }
+
+    pub fn engine_to_path_alat(&mut self, alat: f64) -> Result<()> {
+        if self.input_images > 0 && self.alat != alat {
+            return Err("mismatched image lattice".into());
+        }
+        self.alat = alat;
+        Ok(())
+    }
+    pub fn engine_to_path_nat(&mut self, nat: usize) -> Result<()> {
+        if nat == 0 || (self.nat != 0 && nat != self.nat) {
+            return Err("mismatched image atom count".into());
+        }
+        self.nat = nat;
+        Ok(())
+    }
+    pub fn engine_to_path_tot_charge(&mut self, idx: usize, tot_charge: f64) -> Result<()> {
+        let offset = idx.checked_sub(1).ok_or("one-based image index")?;
+        *self
+            .tot_charge
+            .get_mut(offset)
+            .ok_or("unallocated image charge")? = tot_charge;
+        Ok(())
     }
 
     /// Append one image in source order. Motion is centered before
@@ -50,8 +80,12 @@ impl Images {
         if nat == 0 || nat != ityp.len() || self.alat == 0. {
             return Err("inconsistent path geometry".into());
         }
+        self.engine_to_path_nat(nat)?;
         let width = 3 * nat;
-        let idx = self.pos.len() / width + 1;
+        let idx = self.input_images + 1;
+        if !self.tot_charge.is_empty() && idx > self.tot_charge.len() {
+            return Err("excess image".into());
+        }
         if !self.typ.is_empty() && self.typ != ityp {
             return Err(QeError {
                 routine: "engine_to_path_pos",
@@ -75,7 +109,7 @@ impl Images {
             }
         }
         if idx > 1 {
-            let pos0 = fractional(&self.pos[self.pos.len() - width..])?;
+            let pos0 = fractional(&self.pos[(idx - 2) * width..(idx - 1) * width])?;
             for (iat, (a, b)) in pos1
                 .chunks_exact_mut(3)
                 .zip(pos0.chunks_exact(3))
@@ -104,7 +138,12 @@ impl Images {
         if idx == 1 {
             self.typ.extend_from_slice(ityp);
         }
-        self.pos.extend_from_slice(&pos);
+        if self.tot_charge.is_empty() {
+            self.pos.extend_from_slice(&pos);
+        } else {
+            self.pos[(idx - 1) * width..idx * width].copy_from_slice(&pos);
+        }
+        self.input_images = idx;
         Ok(())
     }
 

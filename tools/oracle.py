@@ -33,6 +33,8 @@ DEFAULT_JOBS = 1
 
 # One registry for suite selection, grouped Cargo builds and standalone probes.
 PROBES = {
+    "cp_ions": ("cp-ions-probe",),
+    "cp_cell": ("cp-cell-probe",),
     "ph_response": ("ph-response-probe",),
     "plotproj": ("plotproj",),
     "abcoeff_to_eps": ("abcoeff_to_eps",),

@@ -59,3 +59,4 @@ mod tests {
         assert!((path.pos[3] - 7.).abs() < 1.0e-14);
     }
 }
+pub mod path_input_parameters_module;

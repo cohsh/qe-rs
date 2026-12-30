@@ -2,7 +2,7 @@
 //! group. GPL-2.0-or-later. Rust translation, 2026-12-30.
 
 use super::{
-    cartesian_component, latgen,
+    latgen, matmul,
     wrappers::{real_field, write_info, write_vectors},
 };
 use crate::constants::pi;
@@ -32,10 +32,6 @@ pub(super) fn roty(theta: f64) -> Basis {
 }
 pub(super) fn rotz(theta: f64) -> Basis {
     axis_rotation(theta, 2)
-}
-
-fn matmul(left: Basis, right: Basis) -> Basis {
-    right.map(|column| std::array::from_fn(|i| cartesian_component(&left, &column, i)))
 }
 
 pub(super) fn rot(alpha: f64, beta: f64, gamma: f64) -> Basis {

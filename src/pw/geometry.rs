@@ -18,6 +18,19 @@ use crate::fortran::list_read::ListValue;
 use crate::fortran::{ArrayError, Complex64, FArray, extent, trim, workspace};
 use crate::precision::{complex_real_product, complex_sum};
 
+/// Invert a real three-by-three metric or lattice through the shared
+/// serial LAPACK owner. The no-determinant inverse in Modules/invmat.f90
+/// has the same DGETRF and DGETRI sequence as upflib/upf_invmat.f90.
+pub(crate) fn inverse3(a: [[f64; 3]; 3]) -> Result<[[f64; 3]; 3], Box<dyn std::error::Error>> {
+    let a = FArray::from_vec([3, 3], [1, 1], a.concat())?;
+    let mut inverse = FArray::uninitialized([3, 3], [1, 1])?;
+    crate::upf::upf_invmat::invmat(3, &a, &mut inverse)?;
+    let flat = inverse.as_defined_slice()?;
+    Ok(std::array::from_fn(|j| {
+        std::array::from_fn(|i| flat[3 * j + i])
+    }))
+}
+
 fn store_column(vec: &mut FArray<f64, 2>, nv: i32, vau: [f64; 3]) -> Result<(), ArrayError> {
     for (kpol, value) in (1..=3).zip(vau) {
         vec.set(vec.rebase([kpol, nv])?, value)?;

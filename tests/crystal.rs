@@ -120,3 +120,73 @@ fn metallic_input_uses_the_weighted_spectrum_in_ry() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn collinear_spin_uses_two_ordered_k_blocks_and_density_records() -> Result<()> {
+    let spin_input = INPUT.replace(
+        "occupations = 'fixed'",
+        "occupations='smearing', degauss=0.05, nspin=2, starting_magnetization(1)=0.25, nbnd=10",
+    );
+    let ions = prepare(&spin_input)?;
+    assert_eq!(ions.nspin, 2);
+    assert_eq!(ions.points.len(), 4);
+    for i in 0..2 {
+        assert!(std::rc::Rc::ptr_eq(&ions.points[i], &ions.points[i + 2]));
+    }
+    let weights = ions.basis.klist().wk.as_ref().unwrap().as_defined_slice()?;
+    assert_eq!(weights, [1. / 3., 2. / 3., 1. / 3., 2. / 3.]);
+    let rho = ions.potinit()?;
+    let (magtot, absmag) = ions.compute_magnetization(&rho)?;
+    assert!((magtot - 0.25 * ions.nelec).abs() < 1.0e-6);
+    assert!(absmag >= magtot.abs());
+    let mut data = Vec::new();
+    ions.write_rhog(&mut data, &rho)?;
+    let copy = ions.read_rhog(&mut data.as_slice())?;
+    assert_eq!(rho.of_g, copy.of_g);
+    assert_eq!(rho.of_r, copy.of_r);
+    assert!(ions.read_rhog(&mut &data[..data.len() - 1]).is_err());
+    assert!(prepare(INPUT)?.read_rhog(&mut data.as_slice()).is_err());
+    let split = prepare(&spin_input.replace("=0.25, nbnd", "=2.0, nbnd"))?;
+    assert_eq!(rho.of_g, split.potinit()?.of_g);
+    let mut invalid = rho;
+    let mut out = Vec::new();
+    invalid.of_g[0].re = 0.;
+    assert!(ions.write_rhog(&mut out, &invalid).is_err());
+    invalid.of_g[0] = copy.of_g[0];
+    let spin_zero = ions.basis.gg().len();
+    invalid.of_g[spin_zero].im = 1.;
+    assert!(ions.write_rhog(&mut out, &invalid).is_err());
+    invalid.of_g[spin_zero] = copy.of_g[spin_zero];
+    invalid.of_g[spin_zero + 1].re = f64::NAN;
+    assert!(ions.write_rhog(&mut out, &invalid).is_err());
+    assert!(out.is_empty());
+    Ok(())
+}
+
+#[test]
+fn fixed_cell_control_rejects_unimplemented_solver_branches() -> Result<()> {
+    let relax = INPUT.replace("'scf'", "'relax'").replace(
+        "ATOMIC_SPECIES",
+        "&IONS ion_dynamics='bfgs' /\nATOMIC_SPECIES",
+    );
+    let (params, _) = split_input(&relax)?;
+    assert!(params.relax.is_some());
+    for replacement in [
+        "ion_dynamics='damp'",
+        "bfgs_ndim=3",
+        "trust_radius_min=-1",
+        "wfc_extrapolation='first_order'",
+    ] {
+        assert!(split_input(&relax.replace("ion_dynamics='bfgs'", replacement)).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn reject_impossible_species_and_full_mesh_counts_before_allocating() {
+    let too_many = INPUT.replace("nat = 2, ntyp = 1", "nat = 11, ntyp = 11");
+    assert!(split_input(&too_many).is_err());
+    let full_mesh = INPUT.split_once("K_POINTS").unwrap().0.to_owned()
+        + "K_POINTS automatic\n401 100 1 0 0 0\n";
+    assert!(prepare(&full_mesh).is_err());
+}

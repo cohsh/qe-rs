@@ -1,4 +1,6 @@
 //! Periodic scalar NC calculations with multiple atomic species and complex k points.
+//! PW/src/input.f90, Copyright (C) 2002-2023 Quantum ESPRESSO group.
+//! PW/src/hinit1.f90, Copyright (C) 2001-2011 Quantum ESPRESSO group.
 //! PW/src/weights.f90, Copyright (C) 2001-2016 Quantum ESPRESSO Foundation.
 //! PW/src/wfcinit.f90, Copyright (C) 2001-2025 Quantum ESPRESSO Foundation.
 //! PW/src/setup.f90, Copyright (C) 2001-2020 Quantum ESPRESSO group.
@@ -96,6 +98,7 @@ impl CubicCell {
         .setup(
             vec![upf.to_owned()],
             None,
+            None,
             0,
             false,
             klist,
@@ -131,6 +134,7 @@ impl Crystal {
         self,
         upf: Vec<PathBuf>,
         smearing: Option<Smearing>,
+        mut starting_magnetization: Option<Vec<f64>>,
         mut nbnd: usize,
         diago_full_acc: bool,
         mut klist: KlistState,
@@ -164,9 +168,23 @@ impl Crystal {
         if !one.is_finite() || one <= 0. || weights.iter().any(|&x| x < 0.) {
             return Err("invalid k weights".into());
         }
+        let nspin = if starting_magnetization.is_some() {
+            2
+        } else {
+            1
+        };
         for w in weights {
-            *w = (*w / one) * 2.;
+            *w /= one;
+            if nspin == 1 {
+                *w *= 2.;
+            }
         }
+        let isk = if nspin == 2 {
+            klist.set_kup_and_kdw()?
+        } else {
+            let count = usize::try_from(klist.nks)?;
+            FArray::from_vec([count], [1], vec![1; count])?
+        };
         let at = lattice(self.at)?;
         let reciprocal = lattice(bg)?;
         let basis = match grid {
@@ -193,38 +211,30 @@ impl Crystal {
         if self.ityp.iter().any(|&nt| nt >= upf.len()) {
             return Err("unknown species index".into());
         }
-        let phases = self
-            .tau
-            .iter()
-            .map(|&tau| struc_fact(tau, &bg, basis.mill()))
-            .collect::<std::result::Result<Vec<_>, _>>()?;
         let qmax = (self.gcutm * tpiba2).sqrt();
         let gl = basis.gg();
         let qmax_rho = qmax.max((tpiba2 * gl.iter().copied().fold(0., f64::max)).sqrt());
         let mut species = Vec::new();
         let mut blocks = Vec::new();
         let mut nkb = 0usize;
-        let mut deeq = Vec::new();
+        let mut start = 0usize;
         let mut pseudo = Vec::new();
         for (nt, file) in upf.iter().enumerate() {
             pseudo.push(file.canonicalize()?);
             let atom = AtomicProjectors::from_upf(file, (self.gcutw * tpiba2).sqrt(), omega)?;
             let zv = atom.upf.zp.ok_or("missing valence")?;
             let nh = atom.indv.len();
-            let mut strf = vec![Z::default(); gl.len()];
+            let strf = vec![Z::default(); gl.len()];
             let mut count = 0;
             for (na, &ityp) in self.ityp.iter().enumerate() {
                 if ityp != nt {
                     continue;
                 }
-                for (s, &z) in strf.iter_mut().zip(&phases[na].strf) {
-                    *s = complex_sum(*s, z);
-                }
                 blocks.push(SiteBlock {
                     na,
                     ofsbeta: nkb,
                     nh,
-                    start: deeq.len(),
+                    start,
                 });
                 nkb = nkb.checked_add(nh).ok_or("projector count overflow")?;
                 count += 1;
@@ -232,7 +242,9 @@ impl Crystal {
             if count == 0 {
                 return Err("unused atomic species".into());
             }
-            deeq.extend(super::dfunct::newd_nous(&atom));
+            start = start
+                .checked_add(atom.dvan.len())
+                .ok_or("coupling size overflow")?;
             let local = LocalTable::new(&atom, qmax, omega)?;
             let vloc = local.vloc_of_g(gl, tpiba2)?;
             let (rhoatg, rhocg) =
@@ -246,6 +258,9 @@ impl Crystal {
                 rhoatg,
                 rhocg,
             });
+        }
+        if let Some(values) = &mut starting_magnetization {
+            magnetization_iosys(values, &species)?;
         }
         let nelec = self.ityp.iter().fold(0., |sum, &nt| sum + species[nt].zv);
         if !nelec.is_finite()
@@ -265,44 +280,7 @@ impl Crystal {
         if nbnd < min_bands || nbnd > lda {
             return Err("invalid number of bands".into());
         }
-        let (vltot, v_of_0) = setlocal(&basis, &species)?;
-        let core = super::rhoat_mod::set_rhoc(&basis, &species)?;
-        let list = basis.klist();
-        let igk_k = list
-            .igk_k
-            .as_ref()
-            .ok_or("missing G indices")?
-            .as_defined_slice()?;
-        let mut points = Vec::new();
-        for ik in 1..=list.nks {
-            let h = basis.at_k(ik, tpiba2)?;
-            let npw = h.g2kin().len();
-            let start = (ik as usize - 1) * lda;
-            let igk = &igk_k[start..start + npw];
-            let xk = cartesian_column(&list.xk, ik)?;
-            let vkb = super::uspp_init::ProjectorSet {
-                basis: &basis,
-                cell: &self,
-                species: &species,
-                phases: &phases,
-                blocks: &blocks,
-                igk,
-                xk,
-            }
-            .columns()?;
-            let projectors = Projectors {
-                nkb,
-                vkb,
-                deeq: deeq.clone(),
-            };
-            let (h_diag, s_diag) = usnldiag(&h, &projectors, v_of_0, lda, &blocks)?;
-            points.push(KPoint {
-                projectors,
-                h_diag,
-                s_diag,
-            });
-        }
-        Ok(StationaryIons {
+        let mut ions = StationaryIons {
             cell: self,
             pseudo,
             symmetry,
@@ -312,17 +290,22 @@ impl Crystal {
             omega,
             tpiba2,
             nelec,
+            nspin,
+            isk,
+            starting_magnetization,
             species,
-            phases,
+            phases: Vec::new(),
             blocks,
             nbnd,
             smearing,
             diago_full_acc,
-            core,
-            points,
-            vltot,
-            v_of_0,
-        })
+            core: None,
+            points: Vec::new(),
+            vltot: Vec::new(),
+            v_of_0: 0.,
+        };
+        ions.hinit1()?;
+        Ok(ions)
     }
 }
 
@@ -359,19 +342,48 @@ pub struct StationaryIons {
     pub(super) blocks: Vec<SiteBlock>,
     pub(super) phases: Vec<super::nonlocal::StructureFactors>,
     pub(super) core: Option<Density>,
-    pub points: Vec<KPoint>,
+    pub nspin: usize,
+    isk: FArray<i32, 1>,
+    pub(super) starting_magnetization: Option<Vec<f64>>,
+    /// Collinear spin channels share the same scalar NC projectors.
+    pub points: Vec<std::rc::Rc<KPoint>>,
     pub vltot: Vec<f64>,
     pub v_of_0: f64,
 }
 
+/// In QE the convention is set once for the entire species array.
+fn magnetization_iosys(values: &mut [f64], species: &[Species]) -> Result<()> {
+    storage(values.len(), species.len())?;
+    let absolute = values.iter().any(|v| v.abs() >= 1.);
+    for (v, sp) in values.iter_mut().zip(species) {
+        if absolute {
+            if sp.zv == 0. {
+                return Err("invalid zero-valence magnetic species".into());
+            }
+            *v /= sp.zv;
+        }
+        *v = v.clamp(-1., 1.);
+    }
+    Ok(())
+}
+
 /// Superpose species-resolved radial functions with the same structure
 /// factors for the local potential and the two atomic densities.
-pub(super) fn superpose(species: &[Species], field: impl Fn(&Species) -> Option<&[f64]>) -> Vec<Z> {
+pub(super) fn superpose(
+    species: &[Species],
+    factors: Option<&[f64]>,
+    field: impl Fn(&Species) -> Option<&[f64]>,
+) -> Vec<Z> {
     let mut aux = vec![Z::default(); species[0].strf.len()];
-    for sp in species {
+    for (nt, sp) in species.iter().enumerate() {
         if let Some(values) = field(sp) {
             for ((v, &s), &r) in aux.iter_mut().zip(&sp.strf).zip(values) {
-                *v = complex_sum(*v, scale_parts(s, r));
+                let z = if let Some(fac) = factors {
+                    scale_parts(s, fac[nt])
+                } else {
+                    s
+                };
+                *v = complex_sum(*v, scale_parts(z, r));
             }
         }
     }
@@ -379,7 +391,7 @@ pub(super) fn superpose(species: &[Species], field: impl Fn(&Species) -> Option<
 }
 
 fn setlocal(basis: &PlaneWaveBasis, species: &[Species]) -> Result<(Vec<f64>, f64)> {
-    let aux = superpose(species, |sp| Some(&sp.vloc));
+    let aux = superpose(species, None, |sp| Some(&sp.vloc));
     let v_of_0 = if basis.gg()[0] < eps8 { aux[0].re } else { 0. };
     Ok((basis.density_grid()?.rho_g2r_1spin(&aux)?, v_of_0))
 }
@@ -419,9 +431,23 @@ fn usnldiag_k(h_diag: &mut [f64], p: &Projectors, lda: usize, blocks: &[SiteBloc
     Ok(())
 }
 
-pub struct Density {
+/// Active NC charge and longitudinal magnetization columns from
+/// PW/src/scf_mod.f90, Copyright (C) 2001-2025 Quantum ESPRESSO Foundation.
+#[allow(non_camel_case_types, reason = "Preserve the Fortran type name")]
+pub struct scf_type {
     pub of_r: Vec<f64>,
     pub of_g: Vec<Z>,
+}
+
+pub use scf_type as Density;
+
+/// Only the first random orbitals call rotate_wfc. A later ionic step
+/// reuses the previous columns with the first-iteration Davidson flag.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Subspace {
+    Random,
+    Retained,
+    Diagonalize,
 }
 
 pub struct ElectronicState {
@@ -438,6 +464,92 @@ pub struct ElectronicState {
 }
 
 impl StationaryIons {
+    /// Update every field that depends on atomic positions, retaining
+    /// the FFT and orbital bases and all radial tables at a fixed cell.
+    pub(super) fn hinit1(&mut self) -> Result<()> {
+        let basis = &self.basis;
+        let cell = &self.cell;
+        let blocks = &self.blocks;
+        let lda = basis.npwx() as usize;
+        let tpiba2 = self.tpiba2;
+        let species = &mut self.species;
+        let phases = cell
+            .tau
+            .iter()
+            .map(|&tau| struc_fact(tau, &self.bg, basis.mill()))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        for sp in species.iter_mut() {
+            sp.strf.fill(Z::default());
+        }
+        for (&nt, phase) in cell.ityp.iter().zip(&phases) {
+            for (s, &z) in species[nt].strf.iter_mut().zip(&phase.strf) {
+                *s = complex_sum(*s, z);
+            }
+        }
+        let nkb = blocks.last().map_or(0, |site| site.ofsbeta + site.nh);
+        let deeq: Vec<_> = species
+            .iter()
+            .flat_map(|sp| super::dfunct::newd_nous(&sp.atom))
+            .collect();
+        let (vltot, v_of_0) = setlocal(basis, species)?;
+        let core = super::rhoat_mod::set_rhoc(basis, species)?;
+        let list = basis.klist();
+        let igk_k = list
+            .igk_k
+            .as_ref()
+            .ok_or("missing G indices")?
+            .as_defined_slice()?;
+        let mut points = Vec::new();
+        for ik in 1..=list.nks / self.nspin as i32 {
+            let h = basis.at_k(ik, tpiba2)?;
+            let npw = h.g2kin().len();
+            let start = (ik as usize - 1) * lda;
+            let igk = &igk_k[start..start + npw];
+            let xk = cartesian_column(&list.xk, ik)?;
+            let vkb = super::uspp_init::ProjectorSet {
+                basis,
+                cell,
+                species,
+                phases: &phases,
+                blocks,
+                igk,
+                xk,
+            }
+            .columns()?;
+            let projectors = Projectors {
+                nkb,
+                vkb,
+                deeq: deeq.clone(),
+            };
+            let (h_diag, s_diag) = usnldiag(&h, &projectors, v_of_0, lda, blocks)?;
+            points.push(std::rc::Rc::new(KPoint {
+                projectors,
+                h_diag,
+                s_diag,
+            }));
+        }
+        if self.nspin == 2 {
+            points.extend_from_within(..);
+        }
+        self.vltot = vltot;
+        self.v_of_0 = v_of_0;
+        self.phases = phases;
+        self.core = core;
+        self.points = points;
+        Ok(())
+    }
+
+    fn spin_range(&self, ik: i32) -> Result<std::ops::Range<usize>> {
+        let spin = usize::try_from(*self.isk.get([ik])? - 1)?;
+        let n = self.basis.nnr();
+        Ok(spin * n..(spin + 1) * n)
+    }
+
+    fn spin_potential<'a>(&self, ik: i32, vrs: &'a [f64]) -> Result<&'a [f64]> {
+        storage(vrs.len(), product(self.nspin, self.basis.nnr())?)?;
+        Ok(&vrs[self.spin_range(ik)?])
+    }
+
     pub fn has_nlcc(&self) -> bool {
         self.core.is_some()
     }
@@ -487,7 +599,7 @@ impl StationaryIons {
         self.action(
             &self.points[ik as usize - 1],
             &h,
-            vrs,
+            self.spin_potential(ik, vrs)?,
             lda,
             psi.len() / lda,
             psi,
@@ -515,7 +627,7 @@ impl StationaryIons {
     }
 
     pub fn fixed(&self, evc: Vec<Z>, vrs: &[f64], ethr: f64) -> Result<ElectronicState> {
-        self.bands(evc, vrs, ethr, false, false, &[])
+        self.bands(evc, vrs, ethr, Subspace::Diagonalize, false, &[])
     }
 
     /// PW/src/non_scf.f90, Copyright (C) 2001-2013 Quantum ESPRESSO group.
@@ -530,6 +642,7 @@ impl StationaryIons {
     ) -> Result<DavidsonOutput> {
         if !scf.converged
             || self.cell != source.cell
+            || self.nspin != source.nspin
             || self.pseudo != source.pseudo
             || self.basis.mill().as_defined_slice()? != source.basis.mill().as_defined_slice()?
         {
@@ -561,7 +674,7 @@ impl StationaryIons {
             return Err("unsupported number of bands for this basis".into());
         }
         let mut evc = self.init_wfc(nbnd)?;
-        self.solve_columns(&mut evc, vrs, ethr, true, false, &[])
+        self.solve_columns(&mut evc, vrs, ethr, Subspace::Random, false, &[])
     }
 
     fn solve_columns(
@@ -569,7 +682,7 @@ impl StationaryIons {
         evc: &mut [Z],
         vrs: &[f64],
         ethr: f64,
-        rotate: bool,
+        subspace: Subspace,
         lscf: bool,
         btype: &[i32],
     ) -> Result<DavidsonOutput> {
@@ -604,17 +717,17 @@ impl StationaryIons {
             let ik = dimension(i + 1)?;
             let h = self.basis.at_k(ik, self.tpiba2)?;
             let n = h.g2kin().len();
-            if rotate {
+            if subspace == Subspace::Random {
                 self.rotate_wfc(ik, n, nbnd, columns, vrs)?;
             }
             let out = self.diag_bands_k(
                 &self.points[i],
                 &h,
-                vrs,
+                self.spin_potential(dimension(i + 1)?, vrs)?,
                 nbnd,
                 columns,
                 ethr,
-                rotate,
+                subspace != Subspace::Diagonalize,
                 lscf,
                 types,
             )?;
@@ -631,11 +744,11 @@ impl StationaryIons {
         mut evc: Vec<Z>,
         vrs: &[f64],
         ethr: f64,
-        rotate: bool,
+        subspace: Subspace,
         lscf: bool,
         btype: &[i32],
     ) -> Result<ElectronicState> {
-        let solver = self.solve_columns(&mut evc, vrs, ethr, rotate, lscf, btype)?;
+        let solver = self.solve_columns(&mut evc, vrs, ethr, subspace, lscf, btype)?;
         let lda = self.basis.npwx() as usize;
         let nks = self.points.len();
         let nbnd = solver.e.len() / nks;
@@ -648,7 +761,7 @@ impl StationaryIons {
             self.action(
                 &self.points[i],
                 &h,
-                vrs,
+                self.spin_potential(dimension(i + 1)?, vrs)?,
                 lda,
                 nbnd,
                 columns,
@@ -685,14 +798,13 @@ impl StationaryIons {
         }
         let nbnd = et.len() / nks;
         let et = FArray::from_vec([nbnd, nks], [1, 1], et.to_vec())?;
-        let isk = FArray::from_vec([nks], [1], vec![1; nks])?;
         let bands = BandGrid {
             et: &et,
             nbnd: dimension(nbnd)?,
             nks: dimension(nks)?,
             wk: self.basis.klist().wk.as_ref().ok_or("missing k weight")?,
             is: 0,
-            isk: &isk,
+            isk: &self.isk,
         };
         let mut weights = FArray::uninitialized([nbnd, nks], [1, 1])?;
         let mut state = IntegerWeights {
@@ -793,24 +905,31 @@ impl StationaryIons {
     }
 
     fn sum_band_k(&self, evc: &[Z], wg: &[f64], nbnd: usize) -> Result<Density> {
-        let mut rho = vec![0.; self.basis.nnr()];
-        let mut psic = vec![Z::default(); rho.len()];
+        let mut rho = vec![0.; product(self.nspin, self.basis.nnr())?];
+        let mut psic = vec![Z::default(); self.basis.nnr()];
         let lda = self.basis.npwx() as usize;
         for (i, weights) in wg.chunks_exact(nbnd).enumerate() {
             let h = self.basis.at_k(dimension(i + 1)?, self.tpiba2)?;
             let offset = lda * nbnd * i;
+            let channel = &mut rho[self.spin_range(dimension(i + 1)?)?];
             for (column, &weight) in evc[offset..].chunks_exact(lda).zip(weights) {
                 h.wave().wave_g2r(&column[..h.g2kin().len()], &mut psic)?;
-                get_rho_k(&mut rho, weight / self.omega, &psic);
+                get_rho_k(channel, weight / self.omega, &psic);
             }
         }
         let grid = self.basis.density_grid()?;
-        let mut of_g = grid.rho_r2g_1spin(&rho)?;
+        let mut of_g = grid.rho_r2g_Nspin(&rho, self.nspin)?;
         if let Some(sym) = &self.symmetry {
-            sym.sym_rho(&mut of_g)?;
+            for spin in of_g.chunks_exact_mut(self.basis.gg().len()) {
+                sym.sym_rho(spin)?;
+            }
         }
-        let of_r = grid.rho_g2r_1spin(&of_g)?;
-        Ok(Density { of_r, of_g })
+        let of_r = grid.rho_g2r_Nspin(&of_g, self.nspin)?;
+        let mut result = Density { of_r, of_g };
+        if self.nspin == 2 {
+            result.rhoz_or_updw();
+        }
+        Ok(result)
     }
 }
 

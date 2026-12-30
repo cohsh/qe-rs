@@ -1,5 +1,7 @@
 //! QE 7.6 `PW/src/pwcom.f90`, module `klist`.
 //! Copyright (C) 2001-2025 Quantum ESPRESSO group. GPL-2.0-or-later.
+//! PW/src/set_kup_and_kdw.f90, Copyright (C) 2001-2007 PWSCF group.
+//! Rust translation, 2026-12-30.
 //!
 //! Serial CPU state only. The CUDA PINNED attribute and OpenACC data
 //! directives require the future device backend.
@@ -69,6 +71,32 @@ impl KlistState {
             two_fermi_energies: None,
             messages: Vec::new(),
         }
+    }
+
+    /// Store spin up first, then the same coordinates and weights for down.
+    pub(super) fn set_kup_and_kdw(&mut self) -> Result<FArray<i32, 1>, PwKernelError> {
+        let nkstot = self
+            .nks
+            .checked_mul(2)
+            .ok_or(PwKernelError::IntegerOverflow)?;
+        if nkstot > super::parameters::npk {
+            return Err(PwKernelError::Qe(crate::diagnostics::QeError {
+                routine: "set_kup_and_kdw",
+                message: "too many k points",
+                code: self.nks,
+            }));
+        }
+        let n = extent(nkstot);
+        let wk = self.wk.as_mut().ok_or(PwKernelError::Unallocated("wk"))?;
+        let weights = wk.defined_prefix_mut(extent(self.nks))?.repeat(2);
+        let coords = self.xk.defined_prefix_mut(3 * extent(self.nks))?.repeat(2);
+        let mut isk = vec![1; n];
+        isk[extent(self.nks)..].fill(2);
+        *wk = FArray::from_vec([n], [1], weights)?;
+        self.xk = FArray::from_vec([3, n], [1, 1], coords)?;
+        self.nks = nkstot;
+        self.nkstot = Some(nkstot);
+        Ok(FArray::from_vec([n], [1], isk)?)
     }
 
     /// Called once for a run in QE. As in the source, preallocated arrays

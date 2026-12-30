@@ -1,4 +1,4 @@
-//! Superposed valence and core densities without spin or initial charge offsets.
+//! Superposed valence and core densities without initial charge offsets.
 //! PW/src/set_rhoc.f90, Copyright (C) 2001-2007 Quantum ESPRESSO group.
 //! QE 7.6 upflib/rhoat_mod.f90, Copyright (C) 2023 Quantum ESPRESSO
 //! Foundation. PW/src/{atomic_rho,potinit}.f90, Copyright (C) 2001-2023
@@ -89,7 +89,7 @@ pub(super) fn set_rhoc(basis: &PlaneWaveBasis, species: &[Species]) -> Result<Op
     if !species.iter().any(|sp| sp.rhocg.is_some()) {
         return Ok(None);
     }
-    let of_g = superpose(species, |sp| {
+    let of_g = superpose(species, None, |sp| {
         sp.rhocg.as_ref().map(|core| core.rhocg.as_slice())
     });
     let of_r = basis.density_grid()?.rho_g2r_1spin(&of_g)?;
@@ -97,8 +97,12 @@ pub(super) fn set_rhoc(basis: &PlaneWaveBasis, species: &[Species]) -> Result<Op
 }
 
 impl StationaryIons {
-    fn atomic_rho_g(&self) -> Vec<Complex64> {
-        superpose(&self.species, |sp| Some(&sp.rhoatg))
+    pub(super) fn atomic_rho_g(&self) -> Vec<Complex64> {
+        let mut of_g = superpose(&self.species, None, |sp| Some(&sp.rhoatg));
+        if let Some(mag) = &self.starting_magnetization {
+            of_g.extend(superpose(&self.species, Some(mag), |sp| Some(&sp.rhoatg)));
+        }
+        of_g
     }
 
     /// Neutral initial atomic superposition.
@@ -119,7 +123,10 @@ impl StationaryIons {
                 of_g[0].re = self.nelec / self.omega;
             }
         }
-        let of_r = self.basis.density_grid()?.rho_g2r_1spin(&of_g)?;
+        let of_r = self
+            .basis
+            .density_grid()?
+            .rho_g2r_Nspin(&of_g, self.nspin)?;
         Ok(Density { of_r, of_g })
     }
 }

@@ -54,7 +54,10 @@ impl StationaryIons {
             return Err("stress requires converged orbitals".into());
         }
         let rho = &scf.state.rho;
-        let rhog = self.basis.density_grid()?.rho_r2g_1spin(&rho.of_r)?;
+        let rhog = self
+            .basis
+            .density_grid()?
+            .rho_r2g_1spin(&rho.of_r[..self.basis.nnr()])?;
         let g = self.basis.g().as_defined_slice()?;
         let sigmaloc = self.stres_loc(&rhog, g)?;
         let sigmahar = self.stres_har(&rhog, g, scf.potential.ehart);

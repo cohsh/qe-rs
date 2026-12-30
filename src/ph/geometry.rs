@@ -59,7 +59,7 @@ pub(super) fn require(required: usize, lengths: &[usize]) -> Result {
     Ok(())
 }
 
-pub(super) fn subscript(index: i32, length: usize) -> Result<usize> {
+pub(crate) fn subscript(index: i32, length: usize) -> Result<usize> {
     if index < 1 || index as usize > length {
         return Err(ArrayError::IndexOutOfBounds {
             axis: 0,

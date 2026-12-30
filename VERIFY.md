@@ -160,6 +160,10 @@ The Al Gaussian case continues from each program's own density into a separate N
 
 With GNU Fortran 11.4.1 and Rust 1.98.0, all 15 inputs passed in all four build pairs. Maximum absolute differences were below 5.7e-14 Ry in final total energy, 1.3e-12 Ry in SCF eigenvalues and Fermi energies, 7.6e-14 Ry in NSCF eigenvalues, 1.8e-14 electrons per cubic bohr in reciprocal density components, 3.6e-14 Ry/bohr in forces and 1.3e-14 Ry/bohr³ in stress. The thresholds remain fixed across configurations.
 
+The collinear PZ case adds eight Al k points for each of two spin channels. The suite checks the two magnetization measures within 2e-6 Bohr magnetons and the second density column within 5e-8 electrons per cubic bohr. The same energy, occupation, stress and force criteria apply. With four build pairs the suite now includes 64 SCF comparisons. Including LSDA, the largest absolute differences were below 6.1e-12 Ry for total energy and 5.8e-11 Bohr magnetons for the magnetization measures.
+
+An independent Si relaxation starts with one displaced site. Check every fixed-cell BFGS evaluation against the ordered XML step records. Require matching SCF counts, total energy within 2e-9 Ry, positions within 2e-6 bohr and forces within 2e-6 Ry/bohr. In the regression case the two programs use 12, 10, 10 and 9 electronic iterations.
+
 ## Serial electronic states
 
 Use a pinned QE 7.6 checkout with the LAPACK dependency initialized. The reference uses the bundled FFT sources, GNU Fortran with preprocessing, and OpenBLAS for reduced LAPACK calls. The default linker flag is `-l:libopenblas.so.0`. Set `QE_RS_DAVIDSON_LAPACK=lapack` for `-llapack -lblas` before the run if using separate reference libraries. Rust uses its own kernels.

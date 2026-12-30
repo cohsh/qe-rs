@@ -19,7 +19,7 @@ UNITS = {
 }
 ROUTINES = ("entropy", "entropy_s", *(name for group in UNITS.values() for name in group))
 FILES = ("tools/cp_dynamics_probe.rs", "src/constants.rs", "src/precision.rs", "src/pw/nonlocal.rs",
-         "src/w90_matrix.rs", "src/fortran/mod.rs",
+         "src/w90_matrix.rs", "src/fortran/mod.rs", "src/cpv/cell_nose.rs",
          *(f"src/cpv/{name}.rs" for name in ("mod", "entropy", "cp_electronic_mass", "wave_base",
                                              "electrons_nose", "phasefactor")))
 SIZES = dict(entropy=2, mass=5, steepest=10, verlet=10, speed=1, thermostat=15,

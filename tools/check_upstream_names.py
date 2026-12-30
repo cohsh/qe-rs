@@ -278,11 +278,15 @@ def main():
             pattern = re.compile(r"\b(?:struct|" + kind + r")\s+" + re.escape(name) + r"\b")
             found = [p for p, b in rust.items() if pattern.search(lexer.mask_rust(b.decode()))]
             type_rows.append({"source": source_path, "declared_name": name, "definitions": found, "passed": bool(found)})
-        if source_path in {"Modules/constants.f90", "XClib/qe_constants.f90", "upflib/upf_const.f90"}:
+        if source_path == "Modules/parameters.f90":
+            names = re.findall(r"(?im)^\s*INTEGER\s*,\s*PARAMETER\s*::\s*(\w+)", original)
+        elif source_path in {"Modules/constants.f90", "XClib/qe_constants.f90", "upflib/upf_const.f90"}:
             names = re.findall(r"(?im)^\s*REAL\(DP\),\s*PARAMETER\s*::\s*(\w+)", original)
-            for name in names:
-                found = [p for p, b in rust.items() if re.search(r"\bconst\s+" + re.escape(name) + r"\s*:", lexer.mask_rust(b.decode()))]
-                constant_rows.append({"source": source_path, "declared_name": name, "passed": bool(found)})
+        else:
+            names = []
+        for name in names:
+            found = [p for p, b in rust.items() if re.search(r"\bconst\s+" + re.escape(name) + r"\s*:", lexer.mask_rust(b.decode()))]
+            constant_rows.append({"source": source_path, "declared_name": name, "passed": bool(found)})
     result = {
         "schema": 1,
         "recorded_ns": time.time_ns(),

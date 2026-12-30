@@ -76,6 +76,9 @@ fn card_kpoints(input: &mut Records<'_>, mode: &str) -> Result<Points> {
         return Err("unsupported K_POINTS convention".into());
     }
     let nks = parse_i32(row(input, 1)?[0].as_bytes())?;
+    if nks > super::parameters::npk {
+        return Err("too many k points".into());
+    }
     if nks < 1 {
         return Err("empty K_POINTS".into());
     }
@@ -254,6 +257,7 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
     cell.setup(
         upf,
         params.smearing,
+        params.starting_magnetization.clone(),
         params.nbnd,
         params.diago_full_acc,
         klist,

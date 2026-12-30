@@ -65,13 +65,14 @@ pub fn write_dos(text: &str, ions: &StationaryIons, et: &[f64], ef: f64) -> Resu
     }
     let ndos =
         integer_conversion((Emax - Emin) / DeltaE + 0.500001, true).ok_or("invalid DOS length")?;
-    let wk = ions
-        .basis
-        .klist()
-        .wk
-        .as_ref()
-        .ok_or("missing k weights")?
-        .as_defined_slice()?;
+    if ions.nspin != 1 {
+        return Err("scalar DOS requires one spin channel".into());
+    }
+    let list = ions.basis.klist();
+    let weights = list.wk.as_ref().ok_or("missing k weights")?;
+    let wk = (1..=list.nks)
+        .map(|ik| weights.get([ik]).copied())
+        .collect::<std::result::Result<Vec<_>, _>>()?;
     let fmt = Format::parse(b"(f8.3,2e12.4)")?;
     let mut file = BufWriter::new(File::create_new(fildos.trim_end())?);
     let header = Format::parse(b"('#  E (eV)   dos(E)     Int dos(E) EFermi = ',f8.3,' eV')")?;
@@ -79,7 +80,7 @@ pub fn write_dos(text: &str, ions: &StationaryIons, et: &[f64], ef: f64) -> Resu
     let mut DOSint = 0.;
     for n in 1..=ndos {
         let E = Emin + f64::from(n - 1) * DeltaE;
-        let DOSofE = dos_g(et, ions.nbnd, wk, degauss, ngauss, E)?;
+        let DOSofE = dos_g(et, ions.nbnd, &wk, degauss, ngauss, E)?;
         DOSint += DOSofE * DeltaE;
         record(&mut file, &fmt, &[E * RYTOEV, DOSofE / RYTOEV, DOSint])?;
     }

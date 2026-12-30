@@ -64,3 +64,11 @@ core corrections, smearing, stress, fractional translations and fixed-density
 calculations. Added charge-density records, a smeared DOS grid and comparisons
 with the original PW and DOS executables. Translated geometry, perturbation,
 orbital derivative and preconditioning routines for serial linear response.
+
+## 2026-12-30 — Spin and ionic motion
+
+Extended the existing SCF state to collinear PZ spin channels. Connected
+fixed-cell BFGS to successive electronic solves and charge extrapolation.
+Added comparisons of ionic evaluations and magnetic densities. Ported
+serial cell dynamics, small boxes, thermostat chains, Berry forces and
+selected NEB image transfers.

@@ -1,7 +1,7 @@
 //! QE 7.6 CPV/src/electrons_nose.f90, Copyright (C) 2002-2011
 //! Quantum ESPRESSO group. GPL-2.0-or-later. Rust translation, 2026-12-30.
 
-use crate::constants::{AU_TERAHERTZ, pi};
+use super::cell_nose::{leapfrog, oscillator_square, shift, velocity};
 
 /// The SAVE variables are owned per simulated system.
 #[derive(Default, Clone, Debug)]
@@ -24,7 +24,7 @@ impl Thermostat {
             ..Default::default()
         };
         if state.fnosee > 0. {
-            state.qne = 4. * state.ekincw / (state.fnosee * (2. * pi) * AU_TERAHERTZ).powi(2);
+            state.qne = 4. * state.ekincw / oscillator_square(state.fnosee);
         }
         state
     }
@@ -34,18 +34,20 @@ impl Thermostat {
     }
 
     pub fn electrons_nose_shiftvar(&mut self) {
-        self.xnhem = self.xnhe0;
-        self.xnhe0 = self.xnhep;
+        shift(self.xnhep, &mut self.xnhe0, &mut self.xnhem);
     }
 
     pub fn electrons_nosevel(&mut self, delt: f64) {
-        self.vnhe = 2. * (self.xnhe0 - self.xnhem) / delt - self.vnhe;
+        self.vnhe = velocity(self.xnhe0, self.xnhem, delt, self.vnhe);
     }
 
     pub fn electrons_noseupd(&mut self, delt: f64, ekinc: f64) {
-        self.xnhep =
-            2. * self.xnhe0 - self.xnhem + 2. * (delt.powi(2) / self.qne) * (ekinc - self.ekincw);
-        self.vnhe = (self.xnhep - self.xnhem) / (2. * delt);
+        (self.xnhep, self.vnhe) = leapfrog(
+            self.xnhe0,
+            self.xnhem,
+            2. * (delt.powi(2) / self.qne) * (ekinc - self.ekincw),
+            delt,
+        );
     }
 }
 

@@ -4,7 +4,7 @@
 
 use super::electrons::{Result, StationaryIons};
 use super::fft_scalar_FFTW::storage;
-use crate::constants::{e2, fpi};
+use crate::constants::{e2, fpi, tpi};
 use crate::fortran::Complex64;
 use crate::lapack::indefinite::{DSYTRF, DSYTRI};
 use crate::precision::{complex_product, complex_sum, real_complex_product};
@@ -32,14 +32,23 @@ fn mix_type_AXPY(a: f64, x: &mix_type, y: &mut mix_type) {
 impl StationaryIons {
     pub fn rho_ddot(&self, rho1: &mix_type, rho2: &mix_type) -> Result<f64> {
         let gg = self.basis.gg();
-        storage(rho1.of_g.len(), gg.len())?;
-        storage(rho2.of_g.len(), gg.len())?;
+        let count = super::nonlocal::product(self.nspin, gg.len())?;
+        storage(rho1.of_g.len(), count)?;
+        storage(rho2.of_g.len(), count)?;
         let fac = e2 * fpi / self.tpiba2;
         let mut dot = 0.;
         for (ig, &g2) in gg.iter().enumerate().skip(self.basis.gstart() as usize - 1) {
             dot += complex_product(rho1.of_g[ig].conj(), rho2.of_g[ig]).re / g2;
         }
-        Ok(fac * dot * self.omega * 0.5)
+        dot *= fac;
+        // The magnetic metric includes G=0, with unit screening length.
+        if self.nspin == 2 {
+            let fac = e2 * fpi / tpi.powi(2);
+            for ig in gg.len()..count {
+                dot += fac * complex_product(rho1.of_g[ig].conj(), rho2.of_g[ig]).re;
+            }
+        }
+        Ok(dot * self.omega * 0.5)
     }
 }
 

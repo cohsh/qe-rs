@@ -8,19 +8,19 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**1,099 / 9,988 source files (11.00%)** have Rust mappings covering 1,652 routines.
+**1,122 / 9,988 source files (11.23%)** have Rust mappings covering 1,735 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `███▉················` | 63 / 325 | 19.38% | 47 | 13 | 3 |
+| `PW` | `████▏···············` | 68 / 325 | 20.92% | 52 | 14 | 2 |
 | `PHonon` | `█▊··················` | 23 / 260 | 8.85% | 23 | 0 | 0 |
 | `PP` | `▌···················` | 4 / 150 | 2.67% | 4 | 0 | 0 |
 | `EPW` | `██··················` | 14 / 142 | 9.86% | 12 | 2 | 0 |
 | `external/wannier90` | `█▌··················` | 10 / 129 | 7.75% | 9 | 1 | 0 |
-| `CPV` | `▉···················` | 5 / 122 | 4.10% | 5 | 0 | 0 |
-| `NEB` | `████▎···············` | 8 / 38 | 21.05% | 8 | 0 | 0 |
-| `Modules` | `██▉·················` | 29 / 205 | 14.15% | 19 | 8 | 2 |
-| `FFTXlib` | `███·················` | 7 / 47 | 14.89% | 3 | 1 | 3 |
+| `CPV` | `██··················` | 12 / 122 | 9.84% | 12 | 0 | 0 |
+| `NEB` | `██████▍·············` | 12 / 38 | 31.58% | 12 | 0 | 0 |
+| `Modules` | `███▍················` | 35 / 205 | 17.07% | 23 | 9 | 3 |
+| `FFTXlib` | `███▍················` | 8 / 47 | 17.02% | 4 | 1 | 3 |
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 1 | 4 | 0 |
 | `upflib` | `██████████▏·········` | 31 / 61 | 50.82% | 16 | 14 | 1 |
 | `XClib` | `████████████▉·······` | 20 / 31 | 64.52% | 8 | 8 | 4 |
@@ -53,7 +53,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 1016 have numerical comparisons for the mapped scope, 69 have partial checks and 14 have implementation records only.
+Of the mapped files, 1037 have numerical comparisons for the mapped scope, 71 have partial checks and 14 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -99,6 +99,10 @@ The second process reads the saved density and solves on a shifted 3×3×3 grid.
 - Supply `ibrav` and indexed `celldm` values or `ibrav=0` with `CELL_PARAMETERS alat`. Use `ATOMIC_POSITIONS` in crystal, alat or bohr units and `K_POINTS` in crystal, tpiba or automatic form. The solver sizes the grid and plane-wave basis from the cutoff.
 - With `nosym=.true.`, supply k points explicitly or use an automatic mesh with the requested time-reversal setting. Automatic grids can use species-preserving crystal symmetry, including compatible fractional translations. The tests cover face-centred cells, diamond Si and a body-centred basis.
 - Output includes SCF iterations, energies in Ry, k-point weights, band energies, occupations, electron count and complex density coefficients by Miller triplet. With `tprnfor=.true.` it also reports Cartesian forces and their components in Ry/bohr. Use `tstress=.true.` to print the Cartesian stress in Ry/bohr³. It does not create QE save directories.
+
+For a collinear spin calculation, add `nspin=2, starting_magnetization(1)=0.3,` to the SYSTEM section of [al.in](tests/pw/al.in). This branch uses PZ LSDA, smearing and a common Fermi energy. It prints the total and absolute magnetization and the second density column. The example tests a spin-dependent initial state without imposing a final magnetic moment.
+
+For a fixed-cell relaxation, use the Si input with `calculation='relax'`, an `&IONS ion_dynamics='bfgs' /` group after ELECTRONS and a displaced second site (`Si 0.24 0.25 0.25` in alat units). Each evaluation prints the SCF iteration count, energy in Ry, positions in bohr and forces in Ry/bohr. This mode uses an unconstrained fixed lattice, one BFGS history and no ionic restart file.
 
 The [direct comparison](VERIFY.md#direct-pwscf-comparison) uses the unmodified QE executable, identical input bytes and the same potential for each side. The results below were obtained on the small regression grids. Both programs reached the same stopping iteration in each case.
 
@@ -178,7 +182,7 @@ The port includes [EPW](https://gitlab.com/QEF/q-e/-/tree/qe-7.6/EPW) and the [p
 
 [EPW interpolation](src/epw/interpolation.rs) covers fine-grid indexing, degeneracy weights and selected Wannier-to-Bloch transformations without long-range corrections. [PHonon](src/ph/dynamics.rs) includes atom selection, nonanalytic corrections, projected phonon DOS and [acoustic sum rules](src/ph/ifconstants.rs). The [q-point symmetry routines](src/ph/symmetry.rs) handle stars, modes and effective charges. The [EPW projection functions](src/epw/pw2wan.rs) handle guiding orbitals and spinors. [Wannier interpolation](src/w90_postw90_common.rs) uses preloaded operators to obtain band derivatives, spin and distribution functions. [EPW self-energy routines](src/epw/selfen.rs) accept a fixed Fermi level, temperature and broadening. The [Wigner–Seitz distance routines](src/w90_ws_distance.rs) share lattice enumeration with EPW. Wannier localization and the full program interfaces remain open.
 
-The [NEB kernels](src/neb/mod.rs) use supplied energies and forces for tangents, path gradients, interpolation and image updates. [CPV routines](src/cpv/mod.rs) cover electronic masses, thermostat updates, entropy, phases and orbital motion. These kernels do not run the full molecular dynamics or transition-path programs.
+The [linear response kernels](src/ph/response_operators.rs) evaluate serial preconditioners, perturbations and first and second wavefunction derivatives on supplied inputs. The [cell](src/cpv/cell_base.rs) and [ionic](src/cpv/ions_positions.rs) modules advance the cell and atomic coordinates, including thermostat steps. The [NEB kernels](src/neb/mod.rs) use supplied energies and forces for tangents, path gradients, interpolation and image updates. [CPV routines](src/cpv/mod.rs) cover electronic masses, thermostat updates, entropy, phases and orbital motion. These kernels do not run the full molecular dynamics or transition-path programs.
 
 The [phonon free-energy utility](src/ph/fqha.rs) reads a phonon DOS file with frequencies in inverse centimetres, an output filename and successive temperatures in K from standard input. Run `cargo run --locked --offline --bin fqha`. A blank output filename selects `fqha.out`. A negative temperature ends input. Use an evenly spaced DOS, since the original program integrates with the last spacing.
 

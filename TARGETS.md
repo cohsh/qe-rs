@@ -7,9 +7,9 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | Source group | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `COUPLE` | 0 / 10 | 0.00% | 0 | 0 | 0 |
-| `CPV` | 5 / 122 | 4.10% | 5 | 0 | 0 |
+| `CPV` | 12 / 122 | 9.84% | 12 | 0 | 0 |
 | `EPW` | 14 / 142 | 9.86% | 12 | 2 | 0 |
-| `FFTXlib` | 7 / 47 | 14.89% | 3 | 1 | 3 |
+| `FFTXlib` | 8 / 47 | 17.02% | 4 | 1 | 3 |
 | `GUI` | 0 / 144 | 0.00% | 0 | 0 | 0 |
 | `GWW` | 2 / 176 | 1.14% | 2 | 0 | 0 |
 | `HP` | 0 / 59 | 0.00% | 0 | 0 | 0 |
@@ -17,12 +17,12 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `KS_Solvers` | 2 / 28 | 7.14% | 1 | 1 | 0 |
 | `LAXlib` | 1 / 39 | 2.56% | 1 | 0 | 0 |
 | `LR_Modules` | 12 / 79 | 15.19% | 12 | 0 | 0 |
-| `Modules` | 29 / 205 | 14.15% | 19 | 8 | 2 |
-| `NEB` | 8 / 38 | 21.05% | 8 | 0 | 0 |
+| `Modules` | 35 / 205 | 17.07% | 23 | 9 | 3 |
+| `NEB` | 12 / 38 | 31.58% | 12 | 0 | 0 |
 | `PHonon` | 23 / 260 | 8.85% | 23 | 0 | 0 |
 | `PIOUD` | 0 / 22 | 0.00% | 0 | 0 | 0 |
 | `PP` | 4 / 150 | 2.67% | 4 | 0 | 0 |
-| `PW` | 63 / 325 | 19.38% | 47 | 13 | 3 |
+| `PW` | 68 / 325 | 20.92% | 52 | 14 | 2 |
 | `PWCOND` | 0 / 44 | 0.00% | 0 | 0 | 0 |
 | `QEHeat` | 0 / 19 | 0.00% | 0 | 0 | 0 |
 | `TDDFPT` | 0 / 87 | 0.00% | 0 | 0 | 0 |

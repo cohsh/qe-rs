@@ -1,4 +1,4 @@
-//! Single-spin density transforms from QE 7.6 Modules/fft_rho.f90.
+//! Collinear density transforms from QE 7.6 Modules/fft_rho.f90.
 //! Copyright (C) 2017-2026 Quantum ESPRESSO Foundation.
 //! GPL-2.0-or-later. Rust translation, 2026-12-30.
 
@@ -22,6 +22,47 @@ impl PlaneWaveBasis {
 }
 
 impl WaveMap<'_> {
+    /// Full-complex branch, one independent transform per spin column.
+    #[allow(non_snake_case)]
+    pub(super) fn rho_r2g_Nspin(
+        &self,
+        rhor: &[f64],
+        nspin: usize,
+    ) -> Result<Vec<Complex64>, PwKernelError> {
+        self.spin_transforms(rhor, nspin, self.plan.nnr(), |slice| {
+            self.rho_r2g_1spin(slice)
+        })
+    }
+
+    #[allow(non_snake_case)]
+    pub(super) fn rho_g2r_Nspin(
+        &self,
+        rhog: &[Complex64],
+        nspin: usize,
+    ) -> Result<Vec<f64>, PwKernelError> {
+        self.spin_transforms(rhog, nspin, self.positions.len(), |slice| {
+            self.rho_g2r_1spin(slice)
+        })
+    }
+
+    fn spin_transforms<T, V>(
+        &self,
+        input: &[T],
+        nspin: usize,
+        stride: usize,
+        transform: impl Fn(&[T]) -> Result<Vec<V>, PwKernelError>,
+    ) -> Result<Vec<V>, PwKernelError> {
+        storage(input.len(), super::nonlocal::product(nspin, stride)?)?;
+        if nspin == 1 {
+            return transform(input);
+        }
+        let mut output = Vec::new();
+        for channel in input.chunks_exact(stride) {
+            output.extend(transform(channel)?);
+        }
+        Ok(output)
+    }
+
     /// Full complex representation, first reciprocal vector at G=0.
     pub fn rho_r2g_1spin(&self, rhor: &[f64]) -> Result<Vec<Complex64>, PwKernelError> {
         storage(rhor.len(), self.plan.nnr())?;

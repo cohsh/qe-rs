@@ -4,15 +4,15 @@
 //! Foundation. PW/src/ewald.f90, Copyright (C) 2001 PWSCF group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-30.
 
-use super::electrons::{Density, ElectronicState, Result, StationaryIons};
+use super::electrons::{Density, ElectronicState, Result, StationaryIons, Subspace};
 use super::fft_scalar_FFTW::storage;
 use super::mix::Mixer;
-use super::nonlocal::dimension;
+use super::nonlocal::{dimension, product};
 use crate::constants::{e2, fpi, tpi};
 use crate::fortran::Complex64 as Z;
 use crate::math::erfc;
 use crate::precision::scale_parts;
-use crate::xc::qe_drivers_lda_lsda::xc_lda;
+use crate::xc::wrapper_lda::xc;
 
 pub struct Potential {
     pub v: Vec<f64>,
@@ -105,8 +105,10 @@ impl StationaryIons {
 
     pub(super) fn xc_field(&self, rho: &[f64], rhog: Option<&[Z]>) -> Result<(Vec<f64>, f64, f64)> {
         let n = self.basis.nnr();
-        storage(rho.len(), n)?;
-        let [mut ex, mut ec, mut vx, mut vc] = std::array::from_fn(|_| vec![0.; n]);
+        let count = product(n, self.nspin)?;
+        storage(rho.len(), count)?;
+        let [mut ex, mut ec] = std::array::from_fn(|_| vec![0.; n]);
+        let [mut vx, mut vc] = std::array::from_fn(|_| vec![0.; count]);
         let mut params = self.dft.clone();
         let mut total = rho.to_vec();
         if let Some(core) = &self.core {
@@ -114,15 +116,25 @@ impl StationaryIons {
                 *v += c;
             }
         }
-        xc_lda(
+        let spin = dimension(self.nspin)?;
+        let defined = xc(
             &mut params,
             dimension(n)?,
+            spin,
+            spin,
             &total,
             &mut ex,
             &mut ec,
             &mut vx,
             &mut vc,
+            None,
         )?;
+        if !defined.native_evaluated
+            || defined.assigned_potential_columns != self.nspin
+            || defined.safe_zeta_zero_extension
+        {
+            return Err("undefined exchange-correlation density or potential".into());
+        }
         let mut etxc = 0.;
         let mut vtxc = 0.;
         for ir in 0..n {
@@ -131,7 +143,13 @@ impl StationaryIons {
             if let Some(core) = &self.core {
                 total[ir] -= core.of_r[ir];
             }
-            vtxc += vx[ir] * total[ir];
+            if self.nspin == 2 {
+                vx[ir + n] = e2 * (vx[ir + n] + vc[ir + n]);
+                vtxc += ((vx[ir] + vx[ir + n]) * total[ir] + (vx[ir] - vx[ir + n]) * total[ir + n])
+                    * 0.5;
+            } else {
+                vtxc += vx[ir] * total[ir];
+            }
         }
         etxc = self.omega * etxc / n as f64;
         vtxc = self.omega * vtxc / n as f64;
@@ -151,9 +169,13 @@ impl StationaryIons {
 
     pub fn v_of_rho(&self, rho: &Density) -> Result<Potential> {
         let (mut v, etxc, vtxc) = self.xc_field(&rho.of_r, Some(&rho.of_g))?;
-        let (vh, ehart, charge) = self.v_h(&rho.of_g)?;
-        for (a, b) in v.iter_mut().zip(vh) {
-            *a += b;
+        let ngm = self.basis.gg().len();
+        storage(rho.of_g.len(), product(ngm, self.nspin)?)?;
+        let (vh, ehart, charge) = self.v_h(&rho.of_g[..ngm])?;
+        for channel in v.chunks_exact_mut(self.basis.nnr()) {
+            for (a, b) in channel.iter_mut().zip(&vh) {
+                *a += b;
+            }
         }
         Ok(Potential {
             v,
@@ -165,31 +187,74 @@ impl StationaryIons {
     }
 
     pub fn set_vrs(&self, vr: &[f64]) -> Result<Vec<f64>> {
-        storage(vr.len(), self.vltot.len())?;
-        Ok(self.vltot.iter().zip(vr).map(|(a, b)| a + b).collect())
+        storage(vr.len(), product(self.vltot.len(), self.nspin)?)?;
+        Ok(self
+            .vltot
+            .iter()
+            .cycle()
+            .zip(vr)
+            .map(|(a, b)| a + b)
+            .collect())
     }
 
     fn delta_e(&self, rho: &[f64], v: &[f64]) -> f64 {
-        self.negative_integral(rho.iter().copied(), v)
+        self.negative_integral(|i| rho[i], v)
     }
 
     fn delta_escf(&self, rhoin: &[f64], rho: &[f64], v: &[f64]) -> f64 {
-        self.negative_integral(rhoin.iter().zip(rho).map(|(a, b)| a - b), v)
+        self.negative_integral(|i| rhoin[i] - rho[i], v)
     }
 
-    fn negative_integral(&self, rho: impl Iterator<Item = f64>, v: &[f64]) -> f64 {
-        let sum = rho.zip(v).fold(0., |s, (a, b)| s + a * b);
-        self.omega * (-sum) / v.len() as f64
+    fn negative_integral(&self, rho: impl Fn(usize) -> f64, v: &[f64]) -> f64 {
+        let n = self.basis.nnr();
+        let delta = if self.nspin == 2 {
+            let mut sum = 0.;
+            for ir in 0..n {
+                let (r, m) = (rho(ir), rho(ir + n));
+                sum = sum - (r + m) * v[ir] - (r - m) * v[ir + n];
+            }
+            0.5 * sum
+        } else {
+            -(0..n).fold(0., |s, i| s + rho(i) * v[i])
+        };
+        self.omega * delta / n as f64
+    }
+
+    pub fn compute_magnetization(&self, rho: &Density) -> Result<(f64, f64)> {
+        if self.nspin != 2 {
+            return Err("expected two collinear spin channels".into());
+        }
+        let n = self.basis.nnr();
+        storage(rho.of_r.len(), product(n, 2)?)?;
+        let (mut magtot, mut absmag) = (0., 0.);
+        for &mag in &rho.of_r[n..] {
+            magtot += mag;
+            absmag += mag.abs();
+        }
+        Ok((
+            magtot * self.omega / n as f64,
+            absmag * self.omega / n as f64,
+        ))
     }
 
     /// Diagnostic input with supplied columns and a uniform density.
     pub fn electrons_scf(&self, evc: Vec<Z>, control: ScfControl) -> Result<ScfResult> {
+        if self.nspin != 1 {
+            return Err("uniform diagnostic needs scalar density".into());
+        }
         let of_r = vec![self.nelec / self.omega; self.basis.nnr()];
         let rhoin = Density {
             of_g: self.basis.density_grid()?.rho_r2g_1spin(&of_r)?,
             of_r,
         };
-        self.iterate(evc, control, rhoin, Mixer::default(), false)
+        self.iterate(
+            evc,
+            control,
+            rhoin,
+            Mixer::default(),
+            Subspace::Diagonalize,
+            Vec::new(),
+        )
     }
 
     /// Atomic starting density and random starting columns. With an exhausted
@@ -201,17 +266,19 @@ impl StationaryIons {
             control,
             self.potinit()?,
             Mixer::new(mixing_ndim)?,
-            true,
+            Subspace::Random,
+            Vec::new(),
         )
     }
 
-    fn iterate(
+    pub(super) fn iterate(
         &self,
         mut evc: Vec<Z>,
         control: ScfControl,
         mut rhoin: Density,
         mut mixer: Mixer,
-        rotate: bool,
+        start: Subspace,
+        mut btype: Vec<i32>,
     ) -> Result<ScfResult> {
         if control.electron_maxstep == 0 {
             return Err("empty SCF iteration range".into());
@@ -220,7 +287,7 @@ impl StationaryIons {
         let mut potential = self.v_of_rho(&rhoin)?;
         let ewld = self.ewald()?;
         let mut iterations: Vec<Energy> = Vec::new();
-        let mut btype = Vec::new();
+        let lscf = start != Subspace::Diagonalize;
         let mut ethr = control.ethr;
         let scale = self.nelec.max(1.);
         let tighten = |dr2: f64| 0.1 * dr2 / scale;
@@ -235,7 +302,14 @@ impl StationaryIons {
             let vrs = self.set_vrs(&potential.v)?;
             let (state, deband, mixed) = loop {
                 let tr2_min = if first { ethr * scale } else { 0. };
-                let state = self.bands(evc, &vrs, ethr, rotate && first, rotate, &btype)?;
+                let subspace = if first {
+                    start
+                } else if lscf && iterations.is_empty() {
+                    Subspace::Retained
+                } else {
+                    Subspace::Diagonalize
+                };
+                let state = self.bands(evc, &vrs, ethr, subspace, lscf, &btype)?;
                 btype = self.band_types(&state.wg)?;
                 let deband = self.delta_e(&state.rho.of_r, &potential.v);
                 let mixed = mixer.mix_rho(
@@ -258,7 +332,7 @@ impl StationaryIons {
             let mut vnew = Vec::new();
             let descf = if let Some(next) = mixed.next {
                 rhoin = Density {
-                    of_r: grid.rho_g2r_1spin(&next.of_g)?,
+                    of_r: grid.rho_g2r_Nspin(&next.of_g, self.nspin)?,
                     of_g: next.of_g,
                 };
                 potential = self.v_of_rho(&rhoin)?;

@@ -36,6 +36,25 @@ fn main() -> Result<()> {
         return Err("--dos requires calculation='nscf'".into());
     }
     let ions = read_cards(&cards, &params, Path::new("."))?;
+    if let Some(control) = params.relax {
+        if density.is_some() || extra.is_some() || dos.is_some() {
+            return Err("relax does not accept electronic restart options".into());
+        }
+        let mut ions = ions;
+        let alat = ions.cell.alat;
+        let history = ions.relax(params.control, params.mixing_ndim, control)?;
+        for (step, item) in history.iter().enumerate() {
+            println!("ionic {} {} {:.17e}", step + 1, item.iterations, item.etot);
+            for (i, (position, [fx, fy, fz])) in item.tau.iter().zip(&item.force).enumerate() {
+                let [x, y, z] = position.map(|a| a * alat);
+                println!(
+                    "atom {} {x:.17e} {y:.17e} {z:.17e} {fx:.17e} {fy:.17e} {fz:.17e}",
+                    i + 1
+                );
+            }
+        }
+        return Ok(());
+    }
     if let Some(nbnd) = params.bands {
         if extra.is_some() {
             return Err("--bands must follow an SCF calculation".into());
@@ -119,14 +138,24 @@ fn main() -> Result<()> {
         write_bands(&target, &energies.e, None)?;
     }
     println!("electrons {:.17e}", state.charge);
-    for (m, z) in ions
-        .basis
-        .mill()
-        .as_defined_slice()?
-        .chunks_exact(3)
-        .zip(&state.rho.of_g)
+    if ions.nspin == 2 {
+        let (total, absolute) = ions.compute_magnetization(&state.rho)?;
+        println!("magnetization {total:.17e} {absolute:.17e}");
+    }
+    let mill = ions.basis.mill().as_defined_slice()?;
+    for (index, density) in state
+        .rho
+        .of_g
+        .chunks_exact(ions.basis.gg().len())
+        .enumerate()
     {
-        println!("rho {} {} {} {:.17e} {:.17e}", m[0], m[1], m[2], z.re, z.im);
+        let key = if index == 0 { "rho" } else { "rho_spin" };
+        for (m, z) in mill.chunks_exact(3).zip(density) {
+            println!(
+                "{key} {} {} {} {:.17e} {:.17e}",
+                m[0], m[1], m[2], z.re, z.im
+            );
+        }
     }
     Ok(())
 }

@@ -1941,14 +1941,16 @@
     },
     {
       "rust_paths": [
-        "src/pw/input.rs"
+        "src/pw/input.rs",
+        "src/pw/electrons.rs"
       ],
       "source_blob": "2d26773d0df149956b38462bead82da2d9323902",
       "source_path": "PW/src/input.f90",
       "source_sha256": "b42a145c2e0c4d5877093ae5f4191a3d765cc4755771e1229bf470c4f803a7d5",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
-        "set_cutoff"
+        "set_cutoff",
+        "magnetization_iosys"
       ],
       "whole_source_implemented": false
     },
@@ -8025,7 +8027,9 @@
       "status": "numerically_validated",
       "translated_routines": [
         "rho_g2r_1spin",
-        "rho_r2g_1spin"
+        "rho_r2g_1spin",
+        "rho_g2r_Nspin",
+        "rho_r2g_Nspin"
       ],
       "whole_source_implemented": false
     },
@@ -8144,7 +8148,8 @@
       "translated_routines": [
         "electrons_scf",
         "delta_e",
-        "delta_escf"
+        "delta_escf",
+        "compute_magnetization"
       ],
       "whole_source_implemented": false
     },
@@ -12470,7 +12475,8 @@
         "check_grid_sym",
         "copy_sym",
         "is_group",
-        "mcm"
+        "mcm",
+        "checkallsym"
       ],
       "whole_source_implemented": false
     },
@@ -13575,7 +13581,7 @@
       ],
       "source_blob": "ef778bd079d652f913daad51569d25160394e8d9",
       "source_path": "Modules/io_base.f90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "write_rhog",
         "read_rhog"
@@ -13763,11 +13769,342 @@
         "dos_g"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/electrons.rs"
+      ],
+      "source_blob": "268b5282a8b20319ea550ea7d42fa14990b92282",
+      "source_path": "PW/src/hinit1.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "hinit1"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/bfgs_module.rs"
+      ],
+      "source_blob": "59403d2c1b430dcf3c2acb98a64b3a1f2c7d8f6f",
+      "source_path": "Modules/bfgs_module.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "init_bfgs",
+        "bfgs",
+        "reset_bfgs",
+        "update_inverse_hessian",
+        "energy_wolfe_condition",
+        "gradient_wolfe_condition",
+        "compute_trust_radius",
+        "scnorm"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/move_ions.rs"
+      ],
+      "source_blob": "30cb399c398237dfc7e699a5430bd5e02e7db0b3",
+      "source_path": "PW/src/move_ions.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "move_ions"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/extrapolation.rs"
+      ],
+      "source_blob": "94e30b7577d650a546a2ca5761327220cabc7ca6",
+      "source_path": "PW/src/update_pot.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "extrapolate_charge"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/klist.rs"
+      ],
+      "source_blob": "b0cd8383cce8364ea76a5132d3f115a8e189a1a8",
+      "source_path": "PW/src/set_kup_and_kdw.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "set_kup_and_kdw"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/scf.rs",
+        "src/pw/electrons.rs"
+      ],
+      "source_blob": "5003c7860eaa028292368beb55000f723d8aa911",
+      "source_path": "PW/src/scf_mod.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "rhoz_or_updw"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/cell_base.rs"
+      ],
+      "source_blob": "cc635fec83cd8b5cb8d4e658d61ba122956f5b40",
+      "source_path": "Modules/cell_base.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "pbc",
+        "cell_init_ht",
+        "cell_init_a",
+        "r_to_s1",
+        "r_to_s1b",
+        "r_to_s3",
+        "s_to_r1",
+        "s_to_r1b",
+        "s_to_r3",
+        "gethinv",
+        "get_volume",
+        "get_cell_param",
+        "set_h_ainv",
+        "cell_hmove",
+        "cell_steepest",
+        "cell_verlet",
+        "cell_force",
+        "cell_move",
+        "cell_gamma",
+        "cell_update_vel",
+        "cell_kinene"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/cell_nose.rs"
+      ],
+      "source_blob": "c07d9db01eea72b034759b1e1a2fb5b132fa52c8",
+      "source_path": "Modules/cell_nose.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "cell_nose_init",
+        "cell_nosezero",
+        "cell_nosevel",
+        "cell_noseupd",
+        "cell_nose_nrg",
+        "cell_nose_shiftvar"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/fft_smallbox_type.rs"
+      ],
+      "source_blob": "1c4f2785596ffebc9c89c07cc407584a845a0f08",
+      "source_path": "FFTXlib/src/fft_smallbox_type.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "fft_box_allocate",
+        "fft_box_set",
+        "fft_box_deallocate"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/small_box.rs"
+      ],
+      "source_blob": "2de78a369c6b0e78698103d413801410c9452f60",
+      "source_path": "CPV/src/smallbox.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "small_box_set"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/smallbox_grid_dim.rs"
+      ],
+      "source_blob": "bb5735623eede6b4405bae081ffa1287b78cb90f",
+      "source_path": "CPV/src/smallbox_grid.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "smallbox_grid_init"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/smallbox_lib.rs"
+      ],
+      "source_blob": "e05122509c25c6154e7ade1311cac216b57a6188",
+      "source_path": "CPV/src/smallbox_lib.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "initbox",
+        "phbox"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/parameters.rs"
+      ],
+      "source_blob": "25a7b6e0fcaadf31fc1123ddb186e8253e105193",
+      "source_path": "Modules/parameters.f90",
+      "status": "implemented",
+      "translated_routines": [],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/ions_base.rs"
+      ],
+      "source_blob": "a3a6f7ef91d32e00168fc21f24a4947b3e8fdb01",
+      "source_path": "Modules/ions_base.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "ions_vel",
+        "ions_cofmass",
+        "randpos",
+        "ions_kinene",
+        "ions_temp",
+        "ions_thermal_stress",
+        "randvel",
+        "ions_vrescal",
+        "ions_reference_positions",
+        "ions_displacement",
+        "ions_cofmsub",
+        "compute_eextfor"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/ions_nose.rs"
+      ],
+      "source_blob": "a2f841201f721052607f33b0ded40335c40da9a0",
+      "source_path": "Modules/ions_nose.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "set_atmnhp",
+        "ions_nosevel",
+        "ions_noseupd",
+        "ions_nose_nrg",
+        "ions_nose_shiftvar"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/ions_positions.rs"
+      ],
+      "source_blob": "7824f3234999b78ed3c216a9290d2ee200e35864",
+      "source_path": "CPV/src/ions_positions.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "set_velocities",
+        "ions_hmove",
+        "ions_move"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/berryion.rs"
+      ],
+      "source_blob": "80003a57aea855513a9640e75c0de694fbd98741",
+      "source_path": "CPV/src/berryion.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "berryion",
+        "cofcharge",
+        "noforce"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/berryion.rs"
+      ],
+      "source_blob": "132f5ce265a5809ed46f9bcc172afb26c9aad276",
+      "source_path": "CPV/src/bforceion.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "bforceion"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/berryion.rs"
+      ],
+      "source_blob": "2c1cc36dd8751c3e693182f28a1b9f9b386effa5",
+      "source_path": "CPV/src/dforceb.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "g_mes",
+        "enberry"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/neb/path_input_parameters_module.rs"
+      ],
+      "source_blob": "da33ed117fab2340351554089f9b3054f16c26a2",
+      "source_path": "NEB/src/path_input_parameters_module.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "allocate_path_input_ions",
+        "deallocate_path_input_ions"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/neb/engine.rs"
+      ],
+      "source_blob": "33044f1411bf6409687e1408c9cf9367bc6ed13f",
+      "source_path": "NEB/src/engine_to_path_alat.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "engine_to_path_alat"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/neb/engine.rs"
+      ],
+      "source_blob": "c8ad37f3726e8971e16332b0125d2e095edd5c46",
+      "source_path": "NEB/src/engine_to_path_nat.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "engine_to_path_nat"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/neb/engine.rs"
+      ],
+      "source_blob": "1ea70cb06d557a7cdc6523ea18e337b357a68564",
+      "source_path": "NEB/src/engine_to_path_tot_charge.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "engine_to_path_tot_charge"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 1652,
+  "standalone_translated_routine_count": 1735,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",

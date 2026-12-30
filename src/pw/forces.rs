@@ -6,9 +6,9 @@
 //! GPL-2.0-or-later. Rust translation, 2026-12-30.
 //!
 //! PW/src/force_cc.f90, Copyright (C) 2001-2007 Quantum ESPRESSO group.
-//! One spin channel, no external field, constraints or rigid rotation
-//! removal. Arrays use
-//! Cartesian components in Ry/bohr. The SCF residual correction needs
+//! One or two collinear spin channels, no external field, constraints or
+//! rigid rotation removal. Arrays use Cartesian components in Ry/bohr.
+//! The SCF residual correction needs
 //! the potential difference saved at the accepted iteration.
 
 use super::{
@@ -265,9 +265,27 @@ impl StationaryIons {
         Ok(forcenl)
     }
 
+    /// Core and residual forces use the scalar projection of the potential.
+    fn mean_potential_g(&self, v: &[f64]) -> Result<Vec<Z>> {
+        let n = self.basis.nnr();
+        storage(v.len(), product(n, self.nspin)?)?;
+        let avg;
+        let field = if self.nspin == 2 {
+            avg = v[..n]
+                .iter()
+                .zip(&v[n..])
+                .map(|(u, d)| (u + d) * 0.5)
+                .collect::<Vec<_>>();
+            avg.as_slice()
+        } else {
+            v
+        };
+        Ok(self.basis.density_grid()?.rho_r2g_1spin(field)?)
+    }
+
     /// Correction for the difference V(out) - V(in) on the final SCF step.
     pub fn force_corr(&self, vnew: &[f64]) -> Result<Vectors> {
-        let vauxg = self.basis.density_grid()?.rho_r2g_1spin(vnew)?;
+        let vauxg = self.mean_potential_g(vnew)?;
         let tpiba = tpi / self.cell.alat;
         self.reciprocal_force(|na, ig, s, c, g| {
             let phase =
@@ -281,7 +299,7 @@ impl StationaryIons {
 
     pub(super) fn vxc_g(&self, rho: &super::electrons::Density) -> Result<Vec<Z>> {
         let (vxc, _, _) = self.xc_field(&rho.of_r, Some(&rho.of_g))?;
-        Ok(self.basis.density_grid()?.rho_r2g_1spin(&vxc)?)
+        self.mean_potential_g(&vxc)
     }
 
     /// Nonlinear core charge displacement against the XC field.
@@ -310,7 +328,7 @@ impl StationaryIons {
             return Err("forces require a converged SCF calculation".into());
         }
         let forcenl = self.force_us(&scf.state.evc, &scf.state.wg)?;
-        let forcelc = self.force_lc(&scf.state.rho.of_r)?;
+        let forcelc = self.force_lc(&scf.state.rho.of_r[..self.basis.nnr()])?;
         let forceion = self.force_ew()?;
         let forcescc = self.force_corr(&scf.vnew)?;
         let forcecc = self.force_cc(&scf.state.rho)?;

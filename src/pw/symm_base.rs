@@ -14,10 +14,9 @@ use super::gk_sort::cartesian_column;
 use super::klist::KlistState;
 use super::nonlocal::dimension;
 use super::symme::Shells;
-use crate::cell::dot;
+use crate::cell::{dot, matmul, transpose};
 use crate::diagnostics::QeError;
 use crate::fortran::FArray;
-use crate::ph::symmetry::cartesian;
 use crate::ph::symmetry::rotate;
 
 pub(super) type Rotation = [[i32; 3]; 3];
@@ -131,7 +130,7 @@ impl Symmetry {
                 "full cubic symmetry needs cubic axes and an invariant mesh and shift".into(),
             );
         }
-        let npk = a
+        let nkr = a
             .checked_mul(b)
             .and_then(|n| n.checked_mul(c))
             .ok_or("mesh overflow")?;
@@ -139,14 +138,21 @@ impl Symmetry {
         let rotations = symmetry.map_or(std::slice::from_ref(&identity), |sym| {
             sym.bravais.as_slice()
         });
+        // A large full mesh is allowed if the reduced list fits in npk.
+        // Reject impossible grids before allocating the unreduced arrays.
+        let nrot = dimension(rotations.len())?;
+        let npk = super::parameters::npk;
+        if nkr > npk * nrot * if noinv { 1 } else { 2 } {
+            return Err("too many k points".into());
+        }
         let mut list = kpoint_grid(
-            dimension(rotations.len())?,
+            nrot,
             !noinv,
             false,
             rotations,
             &[0; NROT],
             bg,
-            npk,
+            npk.min(nkr),
             i,
             j,
             k,
@@ -201,6 +207,9 @@ impl Symmetry {
                             continue 'rotation;
                         }
                     }
+                }
+                if points.len() >= super::parameters::npk as usize {
+                    return Err("irreducible_BZ: too many k points (step 2)".into());
                 }
                 points.push(xks);
                 wk_new.push(original[jk]);
@@ -297,11 +306,9 @@ fn set_sym_bl(at: &Lattice) -> Result<Vec<Rotation>> {
         [-2, 3, -1],
         [2, -3, -1],
     ];
-    let rot = at.map(|j| at.map(|k| dot(k, j)));
-    let a = FArray::from_vec([3, 3], [1, 1], rot.concat())?;
-    let mut inverse = FArray::uninitialized([3, 3], [1, 1])?;
-    crate::upf::upf_invmat::invmat(3, &a, &mut inverse)?;
-    let overlap = inverse.as_defined_slice()?;
+    let at_t = transpose(*at);
+    let rot = matmul(at_t, *at);
+    let overlap = super::geometry::inverse3(rot)?;
     let mut s0 = [[[0.; 3]; 3]; 32];
     for (columns, code) in s0.iter_mut().zip(S0) {
         for (column, axis) in columns.iter_mut().zip(code) {
@@ -317,17 +324,11 @@ fn set_sym_bl(at: &Lattice) -> Result<Vec<Rotation>> {
     }
     let mut rotations = Vec::new();
     'rotation: for op in &s0 {
-        let rot = at.map(|axis| {
-            let rat = cartesian(op, axis);
-            at.map(|a| dot(a, rat))
-        });
+        let rot = matmul(at_t, matmul(*op, *at));
         let mut s = [[0; 3]; 3];
         for jpol in 0..3 {
             for kpol in 0..3 {
-                let value = dot(
-                    [overlap[jpol], overlap[jpol + 3], overlap[jpol + 6]],
-                    rot[kpol],
-                );
+                let value = dot(overlap.map(|col| col[jpol]), rot[kpol]);
                 let v = super::nint(value)?;
                 if (f64::from(v) - value).abs() > 1.0e-6 {
                     continue 'rotation;
@@ -462,6 +463,40 @@ fn denominators(ft: &[f64; 3]) -> Option<[i32; 3]> {
 }
 
 impl Symmetry {
+    fn crystal_positions(&self, tau: &[[f64; 3]]) -> Vec<[f64; 3]> {
+        tau.iter()
+            .map(|&x| self.bg.map(|axis| dot(axis, x)))
+            .collect()
+    }
+
+    fn rotate_sites(rotation: &Rotation, xau: &[[f64; 3]]) -> Vec<[f64; 3]> {
+        xau.iter()
+            .map(|&x| rotation.map(|col| dot(col.map(f64::from), x)))
+            .collect()
+    }
+
+    /// Keep the original crystal group during fixed-cell ionic motion.
+    pub(super) fn checkallsym(&self, tau: &[[f64; 3]], ityp: &[usize]) -> Result<()> {
+        let xau = self.crystal_positions(tau);
+        for (isym, rotation) in self.rotations().iter().enumerate() {
+            let sy = matmul(self.bg, rotation.map(|col| col.map(f64::from)));
+            let sx = matmul(sy, transpose(self.at));
+            for (i, &v) in sx.iter().enumerate() {
+                for (j, &w) in sx.iter().enumerate() {
+                    let expected = if i == j { 1. } else { 0. };
+                    if (dot(v, w) - expected).abs() > 1.0e-6 {
+                        return Err("checkallsym: nonorthogonal operation".into());
+                    }
+                }
+            }
+            let rau = Self::rotate_sites(rotation, &xau);
+            if checksym(ityp, &xau, &rau, &self.ft[isym], EPS2)?.is_none() {
+                return Err("checkallsym: initial crystal symmetry lost".into());
+            }
+        }
+        Ok(())
+    }
+
     fn sgam_at(
         &mut self,
         xau: &[[f64; 3]],
@@ -483,10 +518,7 @@ impl Symmetry {
         }
         self.fft_fact = [1; 3];
         for (irot, rotation) in self.s[..self.bravais.len()].iter().enumerate() {
-            let rau: Vec<_> = xau
-                .iter()
-                .map(|&x| rotation.map(|col| dot(col.map(f64::from), x)))
-                .collect();
+            let rau = Self::rotate_sites(rotation, xau);
             self.ft[irot] = [0.; 3];
             let mut image = checksym(ityp, xau, &rau, &self.ft[irot], accep)?;
             if image.is_none() && fractional_translations {
@@ -556,10 +588,7 @@ impl Symmetry {
     }
 
     fn find_sym(&mut self, tau: &[[f64; 3]], ityp: &[usize], nofrac: bool) -> Result<()> {
-        let xau: Vec<_> = tau
-            .iter()
-            .map(|&x| self.bg.map(|axis| dot(axis, x)))
-            .collect();
+        let xau = self.crystal_positions(tau);
         let mut accep = EPS2;
         for _ in 1..=3 {
             let sym = self.sgam_at(&xau, ityp, nofrac, accep)?;

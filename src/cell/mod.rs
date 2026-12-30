@@ -52,3 +52,13 @@ pub(crate) fn cross_component(
 pub(crate) fn cross_row(a: [f64; 3], b: [f64; 3], reverse_second_product: bool) -> [f64; 3] {
     std::array::from_fn(|i| cross_component(a, b, (i + 1) % 3, (i + 2) % 3, reverse_second_product))
 }
+
+/// Matrix product with each outer index selecting a Fortran column.
+pub(crate) fn matmul(left: [[f64; 3]; 3], right: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    right.map(|column| std::array::from_fn(|i| cartesian_component(&left, &column, i)))
+}
+
+/// Transpose a three-column lattice, rotation or metric.
+pub fn transpose<T: Copy>(m: [[T; 3]; 3]) -> [[T; 3]; 3] {
+    std::array::from_fn(|j| m.map(|col| col[j]))
+}

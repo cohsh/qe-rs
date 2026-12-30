@@ -11,6 +11,8 @@ from xml.etree import ElementTree
 
 import oracle
 import pw_reference
+import pw_relax
+import pw_lsda
 from validate_upf import FIXTURES
 
 
@@ -46,6 +48,8 @@ LIMITS.update(dict.fromkeys((*FORCES, "force"), 2.0e-6), ionic=5.1e-9)
 # Fixed occupations retain their exact original comparison threshold.
 EXTRA_LIMITS = dict(nscf=LIMITS["eigenvalues"], nscf_fermi=2.0e-9, fermi=2.0e-9, demet=2.0e-9, fractional=2.0e-9,
                     stress=2.0e-7, core=LIMITS["force"], path=LIMITS["eigenvalues"])
+EXTRA_LIMITS.update(pw_relax.LIMITS)
+EXTRA_LIMITS.update(pw_lsda.LIMITS)
 RULES = {
     k: oracle.core.Rule("absolute_relative", atol=v, rtol=0.0)
     for k, v in dict(LIMITS, **EXTRA_LIMITS).items()
@@ -66,6 +70,7 @@ AL = ("Al.pz-rrkj.UPF", D3Q + "Tutorial2016/DAY1-TOTAL_ENERGY/Al.pz-rrkj.UPF",
 SI_CORE = ("Si.upf", "KCW/examples/example05.1/pseudo/Si.upf", "4d788c9000b642eaa06c784b5feace0eea32b1c0")
 METALS = {"al-" + scheme: scheme for scheme in ("gaussian", "mp", "mv", "fd")}
 METALS["al-sym"] = "gaussian"
+METALS[pw_lsda.CASE] = "gaussian"
 NSCF = "al-gaussian"
 CASES = {
     "ar": ((AR,), 16),
@@ -85,8 +90,8 @@ BAND_CASES = {"si", "si-pbe"}
 ENERGIES = ("etot", "eband", "ehart", "etxc", "ewald")
 
 
-def binary_density(path, ngm):
-    """Read complete GNU sequential records for a non-Gamma, one-spin save."""
+def binary_density(path, ngm, nspin=1):
+    """Read complete GNU sequential records for a non-Gamma save."""
     with path.open("rb") as stream:
 
         def record(size):
@@ -98,19 +103,25 @@ def binary_density(path, ngm):
                 raise ValueError("incomplete charge density")
             return data
 
-        if struct.unpack("<iii", record(12)) != (0, ngm, 1):
-            raise ValueError("expected a complex single-spin density")
+        if nspin not in (1, 2) or struct.unpack("<iii", record(12)) != (0, ngm, nspin):
+            raise ValueError("unexpected spin count or G-vector dimension")
         record(72)  # reciprocal lattice
-        mill = struct.iter_unpack("<iii", record(12 * ngm))
-        values = struct.iter_unpack("<QQ", record(16 * ngm))
-        rho = {g: tuple(map(oracle.bits_float, z)) for g, z in zip(mill, values, strict=True)}
-        if len(rho) != ngm or stream.read(1) or (0, 0, 0) not in rho:
-            raise ValueError("repeated, missing or trailing density vectors")
-        return rho
+        mill = list(struct.iter_unpack("<iii", record(12 * ngm)))
+        if len(set(mill)) != ngm or (0, 0, 0) not in mill:
+            raise ValueError("repeated or missing density vectors")
+        channels = []
+        for _ in range(nspin):
+            values = struct.iter_unpack("<QQ", record(16 * ngm))
+            channels.append({g: tuple(map(oracle.bits_float, z)) for g, z in zip(mill, values, strict=True)})
+        if stream.read(1):
+            raise ValueError("trailing density vectors")
+        return channels[0] if nspin == 1 else tuple(channels)
 
 
-def band_blocks(root, occupied):
+def band_blocks(root, occupied, expected_bands=None):
     bs = root.find("band_structure")
+    if expected_bands is None:
+        expected_bands = int(bs.findtext("nbnd"))
     bands = []
     for block in bs.findall("ks_energies"):
         point = block.find("k_point")
@@ -118,7 +129,7 @@ def band_blocks(root, occupied):
         weight = float(point.attrib["weight"])
         eig = [2.0 * float(x) for x in block.findtext("eigenvalues").split()]
         occ = [float(x) * weight for x in block.findtext("occupations").split()] if occupied else []
-        if len(k) != 3 or len(eig) != int(bs.findtext("nbnd")) or (occupied and len(occ) != len(eig)):
+        if len(k) != 3 or len(eig) != expected_bands or (occupied and len(occ) != len(eig)):
             raise ValueError("incomplete band block")
         bands.append((int(block.findtext("npw")), k, weight, eig, occ))
     if len(bands) != int(bs.findtext("nks")) or not bands:
@@ -138,9 +149,10 @@ def original(work, output, name):
         raise ValueError("unconverged PWscf output")
     basis = root.find("basis_set")
     grid = tuple(int(basis.find("fft_grid").attrib["nr" + i]) for i in "123")
-    rho = binary_density(save / "charge-density.dat", int(basis.findtext("ngm")))
+    lsda = name == pw_lsda.CASE
+    rho = binary_density(save / "charge-density.dat", int(basis.findtext("ngm")), 2 if lsda else 1)
     bs = root.find("band_structure")
-    bands = band_blocks(root, True)
+    bands = None if lsda else band_blocks(root, True)
     energy = {k: 2.0 * float(root.findtext("total_energy/" + k)) for k in ENERGIES}
     nat = int(root.find("atomic_structure").attrib["nat"])
     forces = {"force": [2.0 * float(x) for x in root.findtext("forces").split()]}
@@ -167,7 +179,7 @@ def original(work, output, name):
     history = [(float(e), float(r)) for e, r in zip(energies, residuals, strict=True)]
     if len(history) != int(scf.findtext("n_scf_steps")):
         raise ValueError("incomplete PWscf iteration history")
-    return dict(
+    row = dict(
         grid=grid,
         bands=bands,
         rho=rho,
@@ -178,6 +190,7 @@ def original(work, output, name):
         steps=int(scf.findtext("n_scf_steps")),
         dr2=2.0 * float(scf.findtext("scf_error")),
     )
+    return pw_lsda.original(root, row, band_blocks) if lsda else row
 
 
 def candidate(output, *, nscf=False):
@@ -344,11 +357,17 @@ def compare(cases, expected, actual):
         for item in (ref, got):
             check("electrons", float(CASES[name][1]), item["electrons"])
             check("electrons", item["electrons"], item["rho"][0, 0, 0][0] * got["volume"])
+        spin = pw_lsda.compare(ref, got, check) if name == pw_lsda.CASE else None
+        relaxation = None
+        if name == "si":
+            relaxation = pw_relax.compare(ref["relaxation"], got["relaxation"], check)
         results.append(
             dict(
                 case=name,
                 errors=errors,
                 measurements=counts,
+                relaxation=relaxation,
+                spin=spin,
                 fermi=[row["energy"].get("fermi") for row in (ref, got)],
                 grid=ref["grid"],
                 first_difference=first_difference,
@@ -387,7 +406,11 @@ def input_files(source, report):
             text = text.replace(SI[0].encode(), SI_CORE[0].encode())
             text = text.replace(b"tprnfor=.true.,", b"tprnfor=.true., tstress=.true.,")
             text = text.replace(b"Si 0.25 0.25 0.25", b"Si 0.24 0.25 0.25")
+        if name == pw_lsda.CASE:
+            text = pw_lsda.lsda_input(text)
         inputs = {"crystal.in": text}
+        if name == "si":
+            inputs["relax.in"] = pw_relax.relax_input(text)
         if name == NSCF:
             for kind in ("nscf", "dos"):
                 inputs[kind + ".in"] = (oracle.PROJECT / f"tests/pw/al-{kind}.in").read_bytes()
@@ -416,7 +439,7 @@ def main():
     files = sorted(str(p.relative_to(oracle.PROJECT)) for p in (oracle.PROJECT / "src").rglob("*.rs"))
     report = oracle.metadata(compiler, env, __file__, files)
     report["comparison_tools_sha256"].update(
-        oracle.source_hashes(("tools/pw_reference.py", "tools/validate_upf.py"))
+        oracle.source_hashes(("tools/pw_reference.py", "tools/pw_relax.py", "tools/pw_lsda.py", "tools/validate_upf.py"))
     )
     samples = input_files(source, report)
     hashes = {name: {k: oracle.sha(v) for k, v in files.items()} for name, files in samples.items()}
@@ -448,7 +471,12 @@ def main():
                 if second and not reference:
                     command.extend(["--bands", "bands.in"])
                 process = oracle.run(command, work, env=env)
-                result = original(work, process.stdout, name) if reference else candidate(process.stdout)
+                if reference:
+                    result = original(work, process.stdout, name)
+                elif name == pw_lsda.CASE:
+                    result = pw_lsda.candidate(process.stdout, candidate)
+                else:
+                    result = candidate(process.stdout)
                 if not reference and (second or name == NSCF):
                     saved = binary_density(work / "charge-density.dat", len(result["rho"]))
                     if saved != result["rho"]:
@@ -480,6 +508,16 @@ def main():
                         response = oracle.run(args, work, env=env)
                         result["nscf"], result["nscf_fermi"] = candidate(response.stdout, nscf=True)
                     result["dos"] = (work / "al.dos").read_bytes()
+                if name == "si":
+                    ionic = work / "relax"
+                    ionic.mkdir()
+                    for filename in (SI[0], "relax.in"):
+                        (ionic / filename).write_bytes(samples[name][filename])
+                    response = oracle.run([exe, "-in", "relax.in"], ionic, env=env)
+                    result["relaxation"] = (pw_relax.original(ionic, response.stdout) if reference
+                                            else pw_relax.candidate(response.stdout))
+                    if any((ionic / f).read_bytes() != samples[name][f] for f in (SI[0], "relax.in")):
+                        raise ValueError("changed ionic input")
                 if any((work / f).read_bytes() != v for f, v in samples[name].items()):
                     raise ValueError("calculation changed its input")
                 return result

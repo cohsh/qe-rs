@@ -16,7 +16,24 @@ pub struct Smearing {
     pub degauss: f64,
 }
 
+/// Fixed-cell BFGS controls from CONTROL and IONS.
+#[derive(Clone, Copy, Debug)]
+pub struct RelaxControl {
+    pub nstep: usize,
+    pub etot_conv_thr: f64,
+    pub forc_conv_thr: f64,
+    pub trust_radius_ini: f64,
+    pub trust_radius_min: f64,
+    pub trust_radius_max: f64,
+    pub w_1: f64,
+    pub w_2: f64,
+    pub upscale: f64,
+    pub atomic_extrapolation: bool,
+}
+
 pub struct Namelists {
+    pub relax: Option<RelaxControl>,
+    pub starting_magnetization: Option<Vec<f64>>,
     pub ntyp: usize,
     pub smearing: Option<Smearing>,
     pub nbnd: usize,
@@ -135,14 +152,33 @@ impl Section {
     pub(crate) fn real(&mut self, key: &str) -> Result<f64> {
         number(&self.required(key)?)
     }
+    fn optional_real(&mut self, key: &str, default: f64) -> Result<f64> {
+        self.0
+            .remove(key)
+            .map(|s| number(&s))
+            .unwrap_or(Ok(default))
+    }
+    fn optional_integer(&mut self, key: &str, default: i32) -> Result<i32> {
+        if self.0.contains_key(key) {
+            self.integer(key)
+        } else {
+            Ok(default)
+        }
+    }
     pub(crate) fn real_array<const N: usize>(&mut self, name: &str) -> Result<[f64; N]> {
         let mut values = [0.; N];
+        self.indexed_reals(name, &mut values)?;
+        Ok(values)
+    }
+    fn indexed_reals(&mut self, name: &str, values: &mut [f64]) -> Result<bool> {
+        let mut found = false;
         for (i, x) in values.iter_mut().enumerate() {
             if let Some(value) = self.0.remove(&format!("{name}({})", i + 1)) {
                 *x = number(&value)?;
+                found = true;
             }
         }
-        Ok(values)
+        Ok(found)
     }
     pub(crate) fn end(self) -> Result<()> {
         if let Some(k) = self.0.keys().next() {
@@ -170,10 +206,7 @@ fn set_occupations(system: &mut Section) -> Result<Option<Smearing>> {
         .0
         .remove("smearing")
         .unwrap_or_else(|| "gaussian".into());
-    let degauss = match system.0.remove("degauss") {
-        None => 0.,
-        Some(v) => number(&v)?,
-    };
+    let degauss = system.optional_real("degauss", 0.)?;
     match occupations.to_ascii_lowercase().as_str() {
         "fixed" => return Ok(None),
         "smearing" if degauss > 0. => (),
@@ -190,15 +223,57 @@ fn set_occupations(system: &mut Section) -> Result<Option<Smearing>> {
     Ok(Some(Smearing { ngauss, degauss }))
 }
 
+fn relax_control(text: &mut &str, general: &mut Section) -> Result<RelaxControl> {
+    let mut ions = Section::read(text, "ions")?;
+    ions.fixed("ion_dynamics", "bfgs", false)?;
+    ions.fixed("wfc_extrapolation", "none", false)?;
+    if ions.optional_integer("bfgs_ndim", 1)? != 1 {
+        return Err("only bfgs_ndim=1 is supported".into());
+    }
+    let atomic_extrapolation = match ions.0.remove("pot_extrapolation").as_deref() {
+        None | Some("atomic") => true,
+        Some("none") => false,
+        _ => return Err("expected atomic or none for pot_extrapolation".into()),
+    };
+    let control = RelaxControl {
+        nstep: usize::try_from(general.optional_integer("nstep", 50)?)?,
+        etot_conv_thr: general.optional_real("etot_conv_thr", 1.0e-4)?,
+        forc_conv_thr: general.optional_real("forc_conv_thr", 1.0e-3)?,
+        trust_radius_ini: ions.optional_real("trust_radius_ini", 0.5)?,
+        trust_radius_min: ions.optional_real("trust_radius_min", 1.0e-4)?,
+        trust_radius_max: ions.optional_real("trust_radius_max", 0.8)?,
+        w_1: ions.optional_real("w_1", 0.01)?,
+        w_2: ions.optional_real("w_2", 0.5)?,
+        upscale: ions.optional_real("upscale", 100.)?,
+        atomic_extrapolation,
+    };
+    ions.end()?;
+    if control.nstep == 0
+        || control.etot_conv_thr <= 0.
+        || control.forc_conv_thr <= 0.
+        || control.upscale < 1.
+        || control.trust_radius_min <= 0.
+        || control.trust_radius_ini <= 0.
+        || control.trust_radius_max < control.trust_radius_min
+        || control.w_1 <= 0.
+        || control.w_1 >= control.w_2
+        || control.w_2 >= 1.
+    {
+        return Err("invalid BFGS control".into());
+    }
+    Ok(control)
+}
+
 pub fn read_namelists(text: &mut &str) -> Result<Namelists> {
     let mut general = Section::read(text, "control")?;
-    let (lbands, lnscf) = match general.0.remove("calculation").as_deref() {
-        Some(s) if s.eq_ignore_ascii_case("bands") => (true, false),
-        Some(s) if s.eq_ignore_ascii_case("nscf") => (false, true),
+    let (lbands, lnscf, lrelax) = match general.0.remove("calculation").as_deref() {
+        Some(s) if s.eq_ignore_ascii_case("bands") => (true, false, false),
+        Some(s) if s.eq_ignore_ascii_case("nscf") => (false, true, false),
+        Some(s) if s.eq_ignore_ascii_case("relax") => (false, false, true),
         Some(s) if !s.eq_ignore_ascii_case("scf") => {
-            return Err("expected scf, nscf or bands".into());
+            return Err("expected scf, relax, nscf or bands".into());
         }
-        _ => (false, false),
+        _ => (false, false, false),
     };
     let pseudo_dir = PathBuf::from(
         general
@@ -206,38 +281,46 @@ pub fn read_namelists(text: &mut &str) -> Result<Namelists> {
             .remove("pseudo_dir")
             .ok_or("supply pseudo_dir explicitly")?,
     );
-    // The diagnostic emits a single result on stdout and writes no restart files.
+    // The explicit --density path controls charge-density.dat transfers.
     for key in ["prefix", "outdir", "verbosity", "disk_io"] {
         general.0.remove(key);
     }
     let tstress = general.logical("tstress", false)?;
     let tprnfor = general.logical("tprnfor", false)?;
-    general.end()?;
     let mut system = Section::read(text, "system")?;
     let nat = usize::try_from(system.integer("nat")?)?;
     let ntyp = usize::try_from(system.integer("ntyp")?)?;
+    if ntyp > super::parameters::nsx as usize {
+        return Err("ntyp too large, increase NSX".into());
+    }
     if ntyp == 0 || nat < ntyp {
         return Err("expected at least one atom of each species".into());
     }
     let ibrav = system.integer("ibrav")?;
     let celldm = system.real_array::<6>("celldm")?;
     let ecutwfc = system.real("ecutwfc")?;
-    let ecutrho = if system.0.contains_key("ecutrho") {
-        system.real("ecutrho")?
-    } else {
-        0.
-    };
+    let ecutrho = system.optional_real("ecutrho", 0.)?;
     let smearing = set_occupations(&mut system)?;
     let input_dft = system.required("input_dft")?.to_ascii_uppercase();
+    let starting_magnetization = match system.optional_integer("nspin", 1)? {
+        1 => None,
+        2 => {
+            if input_dft != "PZ" || smearing.is_none() || lrelax || lnscf || lbands {
+                return Err("nspin=2 requires a PZ SCF with smearing".into());
+            }
+            let mut values = vec![0.; ntyp];
+            if !system.indexed_reals("starting_magnetization", &mut values)? {
+                return Err("supply starting_magnetization for at least one species".into());
+            }
+            Some(values)
+        }
+        _ => return Err("unsupported spin configuration".into()),
+    };
     let nofrac = system.logical("force_symmorphic", false)?;
     let allfrac = system.logical("use_all_frac", false)?;
     let nosym = system.logical("nosym", false)?;
     let noinv = system.logical("noinv", false)?;
-    let nbnd = if system.0.contains_key("nbnd") {
-        usize::try_from(system.integer("nbnd")?)?
-    } else {
-        0
-    };
+    let nbnd = usize::try_from(system.optional_integer("nbnd", 0)?)?;
     let bands = (lbands || lnscf).then_some(nbnd);
     if bands == Some(0) {
         return Err("supply nbnd for a fixed-density calculation".into());
@@ -260,11 +343,7 @@ pub fn read_namelists(text: &mut &str) -> Result<Namelists> {
         ethr: elec.real("diago_thr_init")?,
         tr2: elec.real("conv_thr")?,
         alphamix: elec.real("mixing_beta")?,
-        electron_maxstep: if elec.0.contains_key("electron_maxstep") {
-            usize::try_from(elec.integer("electron_maxstep")?)?
-        } else {
-            100
-        },
+        electron_maxstep: usize::try_from(elec.optional_integer("electron_maxstep", 100)?)?,
     };
     let mixing_ndim = usize::try_from(elec.integer("mixing_ndim")?)?;
     if control.ethr <= 0.
@@ -276,11 +355,22 @@ pub fn read_namelists(text: &mut &str) -> Result<Namelists> {
         return Err("invalid SCF controls".into());
     }
     elec.end()?;
+    let relax = if lrelax {
+        if tstress {
+            return Err("stress output during relaxation is unsupported".into());
+        }
+        Some(relax_control(text, &mut general)?)
+    } else {
+        None
+    };
+    general.end()?;
     Ok(Namelists {
+        relax,
         lnscf,
         nbnd,
         ntyp,
         smearing,
+        starting_magnetization,
         diago_full_acc,
         nat,
         ibrav,
