@@ -22,6 +22,8 @@ Keep one entry per upstream path, including when multiple Rust modules implement
 
 Follow [the update procedure](../../VERIFY.md#updating-progress) and inspect the generated diff. Count shared sources once, retain unmapped directories in the denominator and distinguish file coverage from program availability. The chart and program table are generated outputs.
 
+Count a Fortran PROGRAM separately from subroutines and functions. Record its `translated_program`, the module containing its implementation and the binary entry point. For a local type inside a completely unported routine, record the type and exact owner in `unimplemented_local_types`. The declaration gate must confirm the scope in the pinned source. Include bounds of the tested program mode in the README.
+
 ## Check a change in coverage
 
 Use the [planning guide](../qe-rs-plan/SKILL.md) to distinguish a new path from another routine in a mapped file. Use repeated `--add-routine SOURCE RUST NAME` options with [port_status.py](../../tools/port_status.py) for a single preview. Review the owners and counts before adding `--write`. Update module partitions and independent module, type or constant counts explicitly. Reassess the status of the combined scope when adding unchecked code. Preserve open branches even when every listed routine has a test.

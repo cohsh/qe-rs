@@ -32,7 +32,7 @@ RUST = ("tools/reflector_case.rs", "src/lapack/reflector.rs", "src/lapack/orthog
         *(f"src/blas/{mod}.rs" for mod in ("vector", "matrix_in", "complex_mv", "complex_rank1", "complex_update")))
 
 
-def layout(p):
+def layout(p, width="k"):
     adjoint = "C" if p in "cz" else "T"
     return f"""      form=int(v(1))
       nq=int(v(2))
@@ -42,8 +42,8 @@ def layout(p):
       incv=int(v(6))
       m=merge(nq,k,form<=2)
       n=merge(k,nq,form<=2)
-      mc=merge(nq,k,side=='L')
-      nc=merge(k,nq,side=='L')"""
+      mc=merge(nq,{width},side=='L')
+      nc=merge({width},nq,side=='L')"""
 
 
 def observe(p, scalar):

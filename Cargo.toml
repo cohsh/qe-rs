@@ -635,3 +635,8 @@ required-features = ["oracle-probe"]
 name = "general-refine-probe"
 path = "tools/general_refine_probe.rs"
 required-features = ["oracle-probe"]
+
+[[bin]]
+name = "unitary-panels-probe"
+path = "tools/unitary_panels_probe.rs"
+required-features = ["oracle-probe"]

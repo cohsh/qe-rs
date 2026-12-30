@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Compare NEB input geometry, spline redistribution, gradients, charge response and image motion."""
+
 import random
 import sys
 
@@ -9,34 +10,92 @@ from validate_wannier_projection import check_batch, original_module
 
 
 PATH_UNITS = {
-    "path_base": ("initial_guess", "real_space_tangent", "elastic_constants", "neb_gradient",
-                  "smd_gradient", "new_tangent", "compute_error", "fcp_compute_error", "optimisation_step"),
+    "path_base": (
+        "initial_guess",
+        "real_space_tangent",
+        "elastic_constants",
+        "neb_gradient",
+        "smd_gradient",
+        "new_tangent",
+        "compute_error",
+        "fcp_compute_error",
+        "optimisation_step",
+    ),
     "path_opt_routines": ("langevin", "steepest_descent", "quick_min"),
-    "path_reparametrisation": ("spline_interpolation_1D", "spline_interpolation_2D",
-                               "reparametrise", "cubic_interpolation"),
+    "path_reparametrisation": (
+        "spline_interpolation_1D",
+        "spline_interpolation_2D",
+        "reparametrise",
+        "cubic_interpolation",
+    ),
     "fcp_opt_routines": ("fcp_line_minimization", "step_newton", "fcp_opt_scale"),
 }
-ALGEBRA = ("dot_product_", "external_product_", "norm", "matrix_times_vector",
-           "vector_times_matrix", "matrix", "identity")
+ALGEBRA = (
+    "dot_product_",
+    "external_product_",
+    "norm",
+    "matrix_times_vector",
+    "vector_times_matrix",
+    "matrix",
+    "identity",
+)
 ENGINE = ("engine_to_path_pos", "engine_to_path_fix_atom_pos", "path_to_engine_fix_atom_pos")
 ROUTINES = (*ALGEBRA, *ENGINE, "path_allocation", *(r for names in PATH_UNITS.values() for r in names))
-SOURCES = ("Modules/kind.f90", "Modules/constants.f90", "Modules/io_global.f90", *POOL_SOURCES,
-           "Modules/cryst_to_car.f90", "Modules/basic_algebra_routines.f90",
-           "NEB/src/path_variables.f90", "upflib/upf_kinds.f90", "upflib/upf_parallel_include.f90",
-           "upflib/upf_error.f90", "upflib/splinelib.f90",
-           *(f"external/lapack/BLAS/SRC/{r}.f" for r in ("lsame","xerbla","dnrm2","ddot","dgemv","dger")))
-FILES = ("tools/path_dynamics_probe.rs", "src/constants.rs", "src/basic_algebra_routines.rs",
-         "src/blas.rs", "src/blas/vector.rs", "src/blas/matrix.rs", "src/blas/access.rs",
-         "src/blas/matrix_in.rs", "src/precision.rs", "src/lapack/aux_matrix.rs", "src/dense.rs",
-         "src/cell/mod.rs", "src/w90_matrix.rs", "src/fortran/array.rs", "src/pw/geometry.rs",
-         "src/pw/gk_sort.rs", "src/upf/spline.rs",
-         *(f"src/neb/{name}.rs" for name in ("mod","path_variables","engine",*PATH_UNITS)))
-SIZES = dict(algebra=29, engine=13, initial=21, scalar=5, vector=15, cubic=15,
-             reparametrized=15, tangent=15, string=15, springs=8, neb=15, error=6,
-             frozen=5, fcp=6, response=11, step=30)
+SOURCES = (
+    "Modules/kind.f90",
+    "Modules/constants.f90",
+    "Modules/io_global.f90",
+    *POOL_SOURCES,
+    "Modules/cryst_to_car.f90",
+    "Modules/basic_algebra_routines.f90",
+    "NEB/src/path_variables.f90",
+    "upflib/upf_kinds.f90",
+    "upflib/upf_parallel_include.f90",
+    "upflib/upf_error.f90",
+    "upflib/splinelib.f90",
+    *(f"external/lapack/BLAS/SRC/{r}.f" for r in ("lsame", "xerbla", "dnrm2", "ddot", "dgemv", "dger")),
+)
+FILES = (
+    "tools/path_dynamics_probe.rs",
+    "src/constants.rs",
+    "src/basic_algebra_routines.rs",
+    "src/blas.rs",
+    "src/blas/vector.rs",
+    "src/blas/matrix.rs",
+    "src/blas/access.rs",
+    "src/blas/matrix_in.rs",
+    "src/precision.rs",
+    "src/lapack/aux_matrix.rs",
+    "src/dense.rs",
+    "src/cell/mod.rs",
+    "src/w90_matrix.rs",
+    "src/fortran/array.rs",
+    "src/pw/geometry.rs",
+    "src/pw/gk_sort.rs",
+    "src/upf/spline.rs",
+    *(f"src/neb/{name}.rs" for name in ("mod", "path_variables", "engine", *PATH_UNITS)),
+)
+SIZES = dict(
+    algebra=29,
+    engine=13,
+    initial=21,
+    scalar=5,
+    vector=15,
+    cubic=15,
+    reparametrized=15,
+    tangent=15,
+    string=15,
+    springs=8,
+    neb=15,
+    error=6,
+    frozen=5,
+    fcp=6,
+    response=11,
+    step=30,
+)
 # Small bounded coordinates with nonzero lengths and nondegenerate charge steps.
 # The norm, spline and charge reductions use the same operation order.
-TOL = 256*sys.float_info.epsilon
+TOL = 256 * sys.float_info.epsilon
 
 STATE = """
 module mp_images
@@ -238,10 +297,13 @@ end program
 def reference(source, report):
     parts = [STATE]
     for name in ENGINE:
-        parts.append(selected(source, report, f"NEB/src/{name}.f90", name+"_lines", name))
+        parts.append(selected(source, report, f"NEB/src/{name}.f90", name + "_lines", name))
     for module, state in HOST.items():
-        parts.append(original_module(source, report, f"NEB/src/{module}.f90", module,
-                                     PATH_UNITS[module], COMMON+state))
+        parts.append(
+            original_module(
+                source, report, f"NEB/src/{module}.f90", module, PATH_UNITS[module], COMMON + state
+            )
+        )
     for name in ("broyden", "broyden2"):
         parts.append(f"""subroutine {name}(lfcp)
   implicit none
@@ -250,34 +312,76 @@ def reference(source, report):
 end subroutine
 """)
     parts.append("subroutine fcp_opt_perform()\n error stop 'unexpected FCP driver'\nend subroutine\n")
-    return "".join(parts)+PROGRAM+ERROR_DRIVER
+    return "".join(parts) + PROGRAM + ERROR_DRIVER
 
 
 def corpus(seed, random_cases):
     rng = random.Random(seed)
-    energies = ((0,1,2,3,4), (4,3,2,1,0), (0,2,1,3,0), (0,1,0,1,0), (1,)*5, (1,4,3,1,2))
+    energies = ((0, 1, 2, 3, 4), (4, 3, 2, 1, 0), (0, 2, 1, 3, 0), (0, 1, 0, 1, 0), (1,) * 5, (1, 4, 3, 1, 2))
     for i in range(24 + random_cases):
-        controls = (.1 if i%3 else .75, i%2, i//2%2, 0.15, .1, .3, i%3+1, (0,2,3,4)[i%4], i//4%2, 4.)
-        pos = [c for j in range(5) for c in (j+rng.uniform(-.1,.1),rng.uniform(-.2,.2),rng.uniform(-.2,.2))]
-        grad = [rng.uniform(-2.,2.) for _ in pos]
-        previous = [p+rng.uniform(-.5,.5) for p in pos]
-        noise = [rng.uniform(-.1,.1) for _ in pos]
-        charges = [2.,2.25,2.75,2.4,2.5]
-        ef = [rng.uniform(0.125,.5) for _ in charges]
-        dos = [rng.uniform(.125,2.) for _ in charges]
-        shifted = [e+.125 if j%2 else e for j,e in enumerate(ef)]
-        tau = (.25,.5,-.125, .875,.75,.375, .375,-.75,.5)
-        algebra = [rng.randint(-8,8)/4 for _ in range(15)]
-        values = (*controls,*pos,*grad,*previous,*noise,1.,2.,3.,*energies[i%len(energies)],
-                  *charges,*ef,*dos,*shifted,*tau,*algebra)
-        yield f"scheme-{i%3+1}", tuple(map(harness.float_bits,values))
+        controls = (
+            0.1 if i % 3 else 0.75,
+            i % 2,
+            i // 2 % 2,
+            0.15,
+            0.1,
+            0.3,
+            i % 3 + 1,
+            (0, 2, 3, 4)[i % 4],
+            i // 4 % 2,
+            4.0,
+        )
+        pos = [
+            c
+            for j in range(5)
+            for c in (j + rng.uniform(-0.1, 0.1), rng.uniform(-0.2, 0.2), rng.uniform(-0.2, 0.2))
+        ]
+        grad = [rng.uniform(-2.0, 2.0) for _ in pos]
+        previous = [p + rng.uniform(-0.5, 0.5) for p in pos]
+        noise = [rng.uniform(-0.1, 0.1) for _ in pos]
+        charges = [2.0, 2.25, 2.75, 2.4, 2.5]
+        ef = [rng.uniform(0.125, 0.5) for _ in charges]
+        dos = [rng.uniform(0.125, 2.0) for _ in charges]
+        shifted = [e + 0.125 if j % 2 else e for j, e in enumerate(ef)]
+        tau = (0.25, 0.5, -0.125, 0.875, 0.75, 0.375, 0.375, -0.75, 0.5)
+        algebra = [rng.randint(-8, 8) / 4 for _ in range(15)]
+        values = (
+            *controls,
+            *pos,
+            *grad,
+            *previous,
+            *noise,
+            1.0,
+            2.0,
+            3.0,
+            *energies[i % len(energies)],
+            *charges,
+            *ef,
+            *dos,
+            *shifted,
+            *tau,
+            *algebra,
+        )
+        yield f"scheme-{i % 3 + 1}", tuple(map(harness.float_bits, values))
 
 
 def main():
-    return check_batch(__doc__, __file__, 0x4E4542, corpus, FILES, SOURCES, ROUTINES, reference,
-                       SIZES, TOL, "Serial NEB and deterministic string gradients, unclamped and clipped moves",
-                       exact=("engine","frozen"), options=("-cpp",),
-                       provenance=dict(lapack_commit=harness.LAPACK_COMMIT))
+    return check_batch(
+        __doc__,
+        __file__,
+        0x4E4542,
+        corpus,
+        FILES,
+        SOURCES,
+        ROUTINES,
+        reference,
+        SIZES,
+        TOL,
+        "Serial NEB and deterministic string gradients, unclamped and clipped moves",
+        exact=("engine", "frozen"),
+        options=("-cpp",),
+        provenance=dict(lapack_commit=harness.LAPACK_COMMIT),
+    )
 
 
 if __name__ == "__main__":

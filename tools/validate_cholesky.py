@@ -69,7 +69,7 @@ def driver():
     columns=max(n,1)
     slots=ld*columns
     elements=7*slots+6*ld"""
-    return variable_driver(native, 4, declarations, setup, "2*slots+3*ld", "7")
+    return variable_driver(native, 4, declarations, setup, "2*slots+3*ld", "7", label="Cholesky")
 
 
 def corpus(seed, random_cases):

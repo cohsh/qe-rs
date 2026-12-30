@@ -36,12 +36,12 @@ pub mod inverse;
 pub mod lu;
 pub mod positive_tridiagonal;
 pub use positive_tridiagonal::{DPTSV, DPTTRF, DPTTRS, DPTTS2};
+pub mod estimates;
+pub mod general_refine;
+pub mod gt_refine;
+pub mod structured_refine;
 pub mod triangle_solve;
 pub mod tridiagonal;
-pub mod estimates;
-pub mod gt_refine;
-pub mod general_refine;
-pub mod structured_refine;
 
 // Orthogonal and unitary transforms and eigenproblems.
 pub mod block_reflector;
@@ -157,7 +157,6 @@ pub(crate) fn matrix_storage_for(
         .ok_or(LapackError::IntegerOverflow)?;
     storage(array, actual, last)
 }
-
 
 fn checked_int(value: f32) -> Result<i32, LapackError> {
     if !value.is_finite()

@@ -80,6 +80,21 @@ python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
 
 This selection reaches the projector, fixed-field and SCF checks. A change to the shared reduced Hermitian solver also selects Wannier interpolation. The graph only covers listed callers. Include the full comparison suite for a shared numerical dependency, changes outside this graph and stable releases.
 
+## Follow a change through a crystal calculation
+
+The `crystal` scope extends the electronic graph with namelists and cards, symmetry, the starting density and orbitals, PBE gradients, the Broyden factorization, the band path and forces. The plan links the small LAPACK solve to the density residual and then to the final force correction. Shared physical owners appear once in each batch.
+
+```sh
+python3 -B tools/plan_occupations.py --scope crystal --changed src/lapack/indefinite.rs
+python3 -B tools/translation.py --source "$QE_REFERENCE" --batch --drafts \
+  --connected crystal src/lapack/indefinite.rs PW/src/force_lc.f90
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
+  --crystal-changed src/lapack/indefinite.rs --crystal-changed PW/src/force_lc.f90 \
+  --batch-build --jobs 4
+```
+
+The example selects `indefinite`, `structured_refine`, `scf` and `crystal`. Prepare both [PW builds](VERIFY.md#direct-pwscf-comparison) once when repeating checks. Do a complete run for changes to the common harness, uncovered callers and release candidates.
+
 ## Complete a group in one verification run
 
 1. Trace the paths to a common result. For example, Wannier90 computes reciprocal vectors and then passes them with the direct lattice to the metric calculation. Exercise the two routines in order with one reference driver.

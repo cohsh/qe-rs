@@ -16,6 +16,8 @@ Start from [the source identity checks](../../VERIFY.md#source-identity). Match 
 
 Use [the batch registration preview](../../VERIFY.md#updating-progress) to check each new definition. Update only the affected entries in [the map](../../reference/port-map.json) and [the attribution record](../../NOTICE). Add a regression for the behavior, including a boundary case where relevant. Follow the [verification guide](../qe-rs-verify/SKILL.md) before claiming numerical agreement.
 
+The [serial crystal command](../../src/bin/qe-pw.rs) shares the SCF loop and all operator implementations with the one-atom diagnostic. Extend the common source owner for new calculations. Check both interfaces when changing a shared operator. Use the [standalone session runner](../../tools/standalone.py) for commands that communicate through files and standard streams.
+
 ## Work through one call boundary
 
 Use the [planning guide](../qe-rs-plan/SKILL.md) for source eligibility and the target input. For a submodule, match the gitlink first and resolve the file inside that repository. Inspect the file header, component terms and any separately licensed fixtures. Preserve the notices and record the modification and date in [CHANGES.md](../../CHANGES.md).

@@ -5,26 +5,30 @@ import validate_reflector as basic
 from validate_linear import check_linear, expanded, native_data, variants
 
 
-ROUTINES = (*variants("larft", "larfb"),
-            *(name for p in "sdcz" for form in basic.FORMS for name in basic.triple(p, form, blocked=True)))
+FAMILY = tuple(name for p in "sdcz" for form in basic.FORMS for name in basic.triple(p, form, blocked=True))
+ROUTINES = (*variants("larft", "larfb"), *FAMILY)
 WIDTH = harness.VECTOR_WIDTHS["unitary"]
+
+
+def operations(p, lda, ldc, lwork):
+    actions = []
+    for i, form in enumerate(basic.FORMS, 1):
+        factor, generate, apply = basic.triple(p, form, blocked=True)
+        actions.append(f"""      case({i})
+        call {factor}(m,n,a,{lda},tau,query(1),-1,info(1))
+        call {generate}(m,n,k,a,{lda},tau,query(2),-1,info(2))
+        call {apply}(side,trans,mc,nc,k,a,{lda},tau,c,{ldc},query(3),-1,info(3))
+        call {factor}(m,n,a,{lda},tau,w(1,1),{lwork},info(4))
+        q=a
+        call {generate}(m,n,k,q,{lda},tau,w(1,2),{lwork},info(5))
+        call {apply}(side,trans,mc,nc,k,a,{lda},tau,c,{ldc},w(1,3),{lwork},info(6))""")
+    return "\n".join(actions)
 
 
 def observe(p, scalar):
     z = scalar == "complex"
     count = 6 + (412 if z else 206)
-    actions = []
-    for i, form in enumerate(basic.FORMS, 1):
-        factor, generate, apply = basic.triple(p, form, blocked=True)
-        actions.append(f"""      case({i})
-        call {factor}(m,n,a,6,tau,query(1),-1,info(1))
-        call {generate}(m,n,k,a,6,tau,query(2),-1,info(2))
-        call {apply}(side,trans,mc,nc,k,a,6,tau,c,6,query(3),-1,info(3))
-        call {factor}(m,n,a,6,tau,w(1,1),6,info(4))
-        q=a
-        call {generate}(m,n,k,q,6,tau,w(1,2),6,info(5))
-        call {apply}(side,trans,mc,nc,k,a,6,tau,c,6,w(1,3),6,info(6))""")
-    calls = "\n".join(actions)
+    calls = operations(p, 6, 6, 6)
     data = native_data(z, 7, 60)
     arrays = expanded(z, "[a,q,c,trial,t,blockwork,tau,w,query]", 206)
     return f"""      integer :: m,n,k,mc,nc,form,nq,incv,info(6)
@@ -51,19 +55,22 @@ def observe(p, scalar):
       result=[real(info,real64),{arrays}]""", count
 
 
-def check_unitary(description, file, seed, routines, observe_case, width, scope, *, extra=()):
+def check_unitary(description, file, seed, routines, observe_case, width, scope, *, extra=(),
+                  cases=basic.corpus, inputs=basic.INPUTS, batch=harness.vector_batch):
     base = (*basic.ROUTINES, *basic.DEPENDENCIES, "ilaenv", "ieeeck", "iparmq")
-    dependencies = base if file == __file__ else (*ROUTINES, *base)
+    dependencies = (*(name for name in ROUTINES if name not in routines), *base)
     helpers = ("tools/validate_reflector.py",)
     if file != __file__:
         helpers += ("tools/validate_unitary.py",)
     files = (*basic.RUST, "src/lapack/unitary.rs", "src/lapack/block_reflector.rs",
              "src/blas/triangular.rs", "src/blas/complex_triangular_mm.rs", "src/blas/complex_triangular_mv.rs",
              "src/blas/complex_matrix.rs", *extra)
-    return check_linear(description, file, seed, routines, basic.corpus, observe_case, basic.INPUTS, width,
+    if not set(FAMILY).isdisjoint(routines):
+        files += ("tools/unitary_case.rs",)
+    return check_linear(description, file, seed, routines, cases, observe_case, inputs, width,
                         extra=files, dependencies=dependencies, install=basic.INSTALL,
                         blas=(*basic.BLAS, *variants("copy", "gemm", "trmm", "trmv")),
-                        helpers=helpers, scope=scope)
+                        helpers=helpers, scope=scope, batch=batch)
 
 
 def main():

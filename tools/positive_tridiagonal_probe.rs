@@ -1,5 +1,5 @@
 //! Compare native work arrays for positive tridiagonal systems.
-mod paired_probe;
+pub mod paired_probe;
 pub mod probe_values;
 use paired_probe::{Native, compare};
 use probe_values::ProbeReal;

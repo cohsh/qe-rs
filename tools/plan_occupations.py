@@ -81,7 +81,49 @@ def electronic_groups():
     return groups
 
 
-SCOPES = {"occupations": GROUPS, "pw-action": ACTION, "electrons": electronic_groups()}
+def crystal_groups():
+    """Extend the component plan through both standard input and the full PW comparison."""
+    groups = electronic_groups()
+    def extend(name, routines=(), depends=(), checks=()):
+        output, original, predecessors, required = groups[name]
+        groups[name] = (output, (*original, *routines), (*predecessors, *depends), (*required, *checks))
+
+    groups.update({
+        "namelists": ("src/pw/read_namelists_module.rs", ("read_namelists",), (),
+                      ("crystal", "ibrav2cell", "pwi2xsf")),
+        "symmetry": (("src/pw/symm_base.rs", "src/pw/symme.rs"),
+                     ("set_sym_bl", "find_sym", "irreducible_BZ", "sym_rho", "symvector"),
+                     ("geometry", "reciprocal"), ("cubic_symmetry",)),
+        "cards": ("src/pw/read_cards_module.rs", ("read_cards", "card_atomic_species",
+                   "card_atomic_positions", "card_cell_parameters", "card_kpoints"),
+                  ("namelists", "symmetry"), ("crystal",)),
+        "atomic": ("src/pw/rhoat_mod.rs", ("init_tab_rhoat", "interp_rhoat", "atomic_rho_g", "potinit"),
+                   ("radial", "rho"), ("crystal",)),
+        "random": ("src/pw/random_numbers.rs", ("randy",), (), ("crystal",)),
+        "factor": ("src/lapack/indefinite.rs", ("DSYTRF", "DSYTRI"), (),
+                   ("indefinite", "structured_refine")),
+        "transforms": (("src/lapack/reflector.rs", "src/lapack/unitary.rs",
+                        "src/lapack/block_reflector.rs", "src/lapack/reduction_q.rs"),
+                       ("ZLARF", "ZUNG2L", "ZUNM2L", "ZUNGTR", "ZUNMTR", "ZUNGQL", "ZLARFB"),
+                       (), ("reflector", "unitary", "unitary_panels", "reduction_q")),
+        "pbe": (("src/xc/qe_drivers_gga.rs", "src/xc/wrapper_gga.rs", "src/pw/gradients.rs",
+                 "src/xc/exch_gga.rs", "src/xc/corr_gga.rs"),
+                ("pbex", "pbec", "gcxc", "xc_gcx", "xc_gcx_", "fft_gradient_g2r", "fft_graddot",
+                 "gradcorr"), ("rho",), ("crystal",)),
+        "forces": ("src/pw/forces.rs", ("force_lc", "force_us", "force_ew", "force_corr", "forces"),
+                   ("scf", "atomic", "symmetry"), ("crystal",)),
+    })
+    extend("reduced", ("ZHPEVX",), ("transforms",))
+    extend("davidson", ("rotate_wfc_k",))
+    extend("electrons", ("setup", "init_wfc", "rotate_wfc", "non_scf", "c_bands_nscf"),
+           ("cards", "random"))
+    extend("mix", depends=("factor",))
+    extend("scf", depends=("pbe", "atomic"), checks=("crystal",))
+    return groups
+
+
+SCOPES = {"occupations": GROUPS, "pw-action": ACTION, "electrons": electronic_groups(),
+          "crystal": crystal_groups()}
 
 
 def project_for(scope, mapped):

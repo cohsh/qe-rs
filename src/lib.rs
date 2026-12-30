@@ -6,10 +6,10 @@
 
 pub mod basic_algebra_routines;
 pub mod blas;
-pub mod cpv;
 pub mod cell;
 pub mod clib_wrappers;
 pub mod constants;
+pub mod cpv;
 pub mod dense;
 pub mod diagnostics;
 #[doc(alias = "Electron-Phonon Wannier")]
@@ -19,8 +19,8 @@ pub mod fouriermod;
 pub mod lapack;
 pub mod lattice;
 pub mod math;
-pub mod neb;
 pub mod md5;
+pub mod neb;
 #[doc(alias = "PHonon")]
 pub mod ph;
 mod precision;

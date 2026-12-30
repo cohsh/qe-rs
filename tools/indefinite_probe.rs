@@ -1,5 +1,5 @@
 //! Observe full and packed symmetric and Hermitian systems in both precisions.
-mod paired_probe;
+pub mod paired_probe;
 pub mod probe_values;
 use paired_probe::{Native, compare};
 use qe_rs::lapack::indefinite::*;

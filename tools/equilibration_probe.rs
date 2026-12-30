@@ -1,5 +1,5 @@
 //! Observe condition estimates, early exits and every scaled matrix slot.
-mod paired_probe;
+pub mod paired_probe;
 pub mod probe_values;
 
 use paired_probe::{Native, compare};

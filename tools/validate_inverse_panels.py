@@ -66,7 +66,7 @@ def driver():
     ld=n+2
     cols=max(1,n)
     elements=6*ld*cols+lwork+2"""
-    return variable_driver(native, 4, declarations, setup, "cols+ld*cols", "7")
+    return variable_driver(native, 4, declarations, setup, "cols+ld*cols", "7", label="inverse")
 
 
 def corpus(seed, random_cases):

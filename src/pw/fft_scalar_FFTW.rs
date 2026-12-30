@@ -242,3 +242,37 @@ impl LinePlan {
         }
     }
 }
+
+#[cfg(test)]
+mod line_tests {
+    use super::*;
+
+    #[test]
+    fn mixed_radices_match_single_modes_and_preserve_stride_guards() {
+        for n in [3, 5, 6, 9, 10, 12, 15, 25, 30] {
+            let plan = LinePlan::new(n).unwrap();
+            let guard = Complex64 { re: 13., im: -7. };
+            let mut data = vec![guard; 2 * n + 1];
+            let mut work = vec![Complex64::default(); n];
+            for j in 0..n {
+                let (im, re) = (tpi * 2. * j as f64 / n as f64).sin_cos();
+                data[1 + j * 2] = Complex64 { re, im };
+            }
+            let original = data.clone();
+            plan.execute(&mut data, 1, 2, false, &mut work);
+            for (k, x) in data.iter().skip(1).step_by(2).enumerate() {
+                let peak = if k == 2 { n as f64 } else { 0. };
+                assert!((x.re - peak).hypot(x.im) < 1.0e-12);
+            }
+            plan.execute(&mut data, 1, 2, true, &mut work);
+            for (j, x) in data.iter().enumerate() {
+                if j % 2 == 0 {
+                    assert_eq!(*x, guard);
+                } else {
+                    let delta = complex_difference(*x, scale_parts(original[j], n as f64));
+                    assert!(delta.re.hypot(delta.im) < 1.0e-12);
+                }
+            }
+        }
+    }
+}

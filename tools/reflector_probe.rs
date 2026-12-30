@@ -1,5 +1,5 @@
 //! Four native precisions with independent factorization and reduction buffers.
-mod paired_probe;
+pub mod paired_probe;
 pub mod probe_values;
 mod reflector_case;
 use paired_probe::Native;

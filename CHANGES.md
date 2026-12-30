@@ -2,6 +2,10 @@
 
 ## 2026-12-30
 
+- Added serial PW input, multiple ions and k points, automatic FFT sizing, cubic symmetry, random initial orbitals, atomic density superposition, PZ and PBE potentials, Broyden history, forces and a second band calculation. A shared numerical path serves the one-atom diagnostic and the crystal command.
+- Added separate application comparisons for the PW cell tools, XSF conversion, electron-phonon coupling and projected DOS sums. Added NEB and CPV kernels, EPW linewidths and screening, Wannier interpolation and LAPACK factorization, reduction and refinement families.
+- Added a pinned offline PWscf build and a direct XML and density comparison. Added a Port2Rust crystal plan for selecting related source and regression batches.
+
 - The serial PW action connects the reduced k grid, reciprocal-vector generation, kinetic energies, sparse wave transforms, local potential and Hamiltonian. The Rust provider computes one-dimensional radix-two transforms. The QE axis order and forward normalization are retained.
 - The matrix and complex vector probes cover both precisions in one input record. The kernels share scalar traversal and distinguish the source-specific component order of SCASUM and CSSCAL. Matrix norms include rectangular full packed storage.
 - PHonon now constructs dynamical matrices, applies nonanalytic corrections and projects force constants and effective charges. EPW reuses the shared matrix rotations where the original multiplication order agrees. Wannier90 rotates matrices and uses its own error function coefficients in the shared occupation recurrence.

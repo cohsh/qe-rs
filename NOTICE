@@ -386,7 +386,7 @@ Plane-wave Hamiltonian and serial Fourier transforms (2026-12-30):
   Copyright (C) Quantum ESPRESSO group
   FFTXlib/src/fft_helper_subroutines.f90 -> src/pw/fft_helper_subroutines.rs
   Copyright (C) Quantum ESPRESSO Foundation
-  The Rust port supplies its own radix-two transform. The original C FFT
+  The Rust port supplies its own mixed-radix transform. The original C FFT
   provider is used only in the separately compiled reference checkout.
   No FFTW implementation is redistributed here.
 
@@ -410,3 +410,26 @@ Additional BLAS and LAPACK translations (2026-12-30):
   complex division, matrix norms, rotations, reflectors and small
   eigensystems. The LAPACK notices and licenses/lapack-LICENSE apply.
   See reference/port-map.json for the individual source files.
+
+Serial crystal calculations, forces and input (2026-12-30):
+  QE 7.6 Modules/{read_cards,read_namelists,random_numbers,gradutils}.f90,
+  XClib/{qe_drivers_gga,xc_wrapper_gga}.f90, upflib/rhoat_mod.f90,
+  KS_Solvers/DENSE/rotate_wfc_k.f90 and the PW/src state, symmetry,
+  force and potential routines -> src/{pw,xc}/. Copyright (C) Quantum
+  ESPRESSO group and Quantum ESPRESSO Foundation. The original card
+  reader credits Carlo Cavazzoni. The source headers identify the
+  individual owners. The Rust transform now uses radices 2, 3 and 5.
+  tests/pw contains input decks. The Si ONCV potential is read from
+  the pinned QEHeat distribution at comparison time and is not included.
+
+Additional applications and kernels (2026-12-30):
+  PW/tools/{cell2ibrav,ibrav2cell,pwi2xsf}.f90, PP/src/sumpdos.f90 and
+  PHonon/PH/lambda.f90 -> src/{cell,ph,bin}/ and src/sumpdos.rs.
+  The QE pwi2xsf converter was adapted from the XCRYSDEN distribution.
+  CPV/src and NEB/src -> src/cpv/ and src/neb/. The FPMD group and QE
+  notices in the individual translations apply. EPW/src -> src/epw/
+  and external/wannier90/src -> src/w90_*.rs and src/cell/ws.rs.
+  The EPW, Wannier90 and LAPACK notices above also apply to the new
+  transport, interpolation and numerical library translations.
+  See reference/port-map.json for individual source identities and
+  licenses/lapack-LICENSE for the LAPACK terms and disclaimers.

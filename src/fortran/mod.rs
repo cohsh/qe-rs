@@ -8,8 +8,8 @@ pub mod format;
 pub mod formatted_read;
 pub mod formatted_write;
 pub mod list_read;
-pub(crate) mod stream;
 mod pointer;
+pub(crate) mod stream;
 
 pub use array::{ArrayError, FArray};
 pub use chars::FChar;

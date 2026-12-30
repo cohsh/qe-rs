@@ -16,11 +16,15 @@ from oracle import (BUILT_PROBES, COMPILERS, DEFAULT_JOBS, PROBES, PROJECT, REFE
 from port2rust_pin import core
 
 DRIVERS = tuple(PROBES)
-ROUTINE_BATCHES = ("general_refine", "epw_transport", "structured_refine", "auxiliary", "inverse_panels", "lu_panel", "reduction_q", "path_dynamics", "gt_refine", "unitary", "estimates", "positive_tridiagonal", "reflector", "indefinite", "linear", "triangle_solve", "equilibration", "tridiagonal",
-                   "davidson", "projectors", "electrons", "scf", "factor_ops", "ph_symmetry", "cholesky",
-                   "w90_interpolation",
-                   "norms", "storage_norms", "other_norms", "division", "structured_blas",
-                   "complex_vector", "real_matrix", "orthogonal", "ph_dynamics", "epw_interpolation")
+ROUTINE_BATCHES = (
+    "unitary_panels", "general_refine", "epw_transport", "structured_refine", "auxiliary", "inverse_panels",
+    "lu_panel", "reduction_q", "path_dynamics", "gt_refine", "unitary", "estimates",
+    "positive_tridiagonal", "reflector", "indefinite", "linear", "triangle_solve", "equilibration",
+    "tridiagonal", "davidson", "projectors", "electrons", "scf", "factor_ops", "ph_symmetry",
+    "cholesky", "w90_interpolation", "norms", "storage_norms", "other_norms", "division",
+    "structured_blas", "complex_vector", "real_matrix", "orthogonal", "ph_dynamics",
+    "epw_interpolation",
+)
 DEPENDENCIES = {
     "lapack": (*ROUTINE_BATCHES, "blas_vector", "rgen", "rotations", "aux_matrix", "ph_geometry",
                "w90_operations"),
@@ -155,6 +159,8 @@ def report_counts(name, report, *, details=None, require_pass=True):
                             raise ValueError("incomplete band path")
                     if (not core.case_coverage(expected, counts)["complete"] or min(counts.values())<=0
                             or counts["rho"]!=2*r["ngm"] or len(r["npw"])<2
+                            or r["steps"] != [counts["step_energy"]]*2
+                            or counts["step_energy"]!=counts["step_residual"]
                             or counts["eigenvalues"]!=counts["occupation"]
                             or counts["occupation"]!=len(r["npw"])*(CASES[r["case"]][1]//2)):
                         raise ValueError("incomplete SCF measurements")
@@ -347,6 +353,8 @@ def add_arguments(parser):
                         help="build all selected Rust probes together once per profile")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--case", choices=DRIVERS, action="append", help="repeat to select drivers, default all")
+    selection.add_argument("--crystal-changed", metavar="PATH", action="append",
+                           help="select the affected crystal, band and force checks from a changed path")
     selection.add_argument("--electrons-changed", metavar="PATH", action="append",
                            help="focus on changes in the serial electronic-state graph, repeat for more paths")
     selection.add_argument("--pw-changed", metavar="PATH", action="append",
@@ -354,11 +362,13 @@ def add_arguments(parser):
 
 
 def selection(parser, args):
-    if args.pw_changed or args.electrons_changed:
+    for paths, scope in ((args.pw_changed, "pw-action"), (args.electrons_changed, "electrons"),
+                         (args.crystal_changed, "crystal")):
+        if not paths:
+            continue
         from plan_occupations import plan
-        scope = "pw-action" if args.pw_changed else "electrons"
         try:
-            return plan(args.pw_changed or args.electrons_changed, scope=scope)["suggested_cases"]
+            return plan(paths, scope=scope)["suggested_cases"]
         except (OSError, ValueError, KeyError, TypeError) as exc:
             parser.error(str(exc))
     return list(dict.fromkeys(args.case or DRIVERS))

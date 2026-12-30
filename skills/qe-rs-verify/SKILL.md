@@ -22,6 +22,8 @@ For [electronic states](../../VERIFY.md#serial-electronic-states), compare the o
 
 Use the [shared call-site audit](../../VERIFY.md#check-lapack-call-sites) before compiling generated fixed-argument LAPACK batches. Resolve any missing actual argument in the generator. Keep the independent numerical comparison and check all scalar and array outputs.
 
+For an SCF or bands input, include [the direct PW comparison](../../VERIFY.md#direct-pwscf-comparison). Preserve the exact input and UPF bytes across both programs. Check the convergence step, occupied and empty eigenvalues, reciprocal indices and coefficients, and every force component. Check the functional, k weights and energy units before interpreting a discrepancy. Keep the full reference builds outside the repository and reuse only builds with verified identities.
+
 ## Decide what the comparison establishes
 
 Use the [planning guide](../qe-rs-plan/SKILL.md) for eligible reference inputs. Compare the same input in separate processes. Pin all submodule revisions even when a case needs only a subset. Keep build products, temporary files and reports outside both trees. Record the exact candidate and distinguish source changes from compiler or provider changes.

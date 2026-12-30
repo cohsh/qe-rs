@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Compare Bravais and site operations, cubic k orbits, force rotations and density shells."""
+
 import random
 import sys
 
@@ -11,21 +12,66 @@ from validate_w90_interpolation import build, LIBS
 from validate_wannier_projection import check_batch
 
 
-SOURCES = ("Modules/kind.f90", "Modules/constants.f90", "Modules/io_global.f90",
-           "Modules/parameters.f90", "Modules/noncol.f90", "Modules/cryst_to_car.f90",
-           "Modules/int_to_char.f90", "Modules/invmat.f90", "Modules/sort.f90",
-           *DIAGNOSTICS, "PW/src/eqvect.f90", "PW/src/multable.f90", "PW/src/irreducible_BZ.f90")
-RUST = ("tools/cubic_symmetry_probe.rs", "src/cell/mod.rs", "src/ph/symmetry.rs",
-        "src/fortran/mod.rs", "src/fortran/array.rs", "src/precision.rs", "src/sort.rs",
-        *(f"src/pw/{name}.rs" for name in ("symm_base", "symme", "geometry", "electrons", "klist",
-                                          "gk_sort", "recvec_subs", "fft_ggen", "fft_types", "hamiltonian")))
-ROUTINES = ("set_sym_bl", "inverse_s", "sgam_at", "checksym", "find_sym", "check_grid_sym",
-            "multable", "irreducible_BZ", "are_k_equivalent", "sym_rho_init", "sym_rho_init_shells",
-            "sym_rho", "sym_rho_serial", "symvector")
-SIZES = dict(counts=2, operations=432, inverse=48, sites=192, representatives=30, weights=10,
-             force=12, density=54)
+SOURCES = (
+    "Modules/kind.f90",
+    "Modules/constants.f90",
+    "Modules/io_global.f90",
+    "Modules/parameters.f90",
+    "Modules/noncol.f90",
+    "Modules/cryst_to_car.f90",
+    "Modules/int_to_char.f90",
+    "Modules/invmat.f90",
+    "Modules/sort.f90",
+    *DIAGNOSTICS,
+    "PW/src/eqvect.f90",
+    "PW/src/multable.f90",
+    "PW/src/irreducible_BZ.f90",
+)
+RUST = (
+    "tools/cubic_symmetry_probe.rs",
+    "src/cell/mod.rs",
+    "src/ph/symmetry.rs",
+    "src/fortran/mod.rs",
+    "src/fortran/array.rs",
+    "src/precision.rs",
+    "src/sort.rs",
+    *(
+        f"src/pw/{name}.rs"
+        for name in (
+            "symm_base",
+            "symme",
+            "geometry",
+            "electrons",
+            "klist",
+            "gk_sort",
+            "recvec_subs",
+            "fft_ggen",
+            "fft_types",
+            "hamiltonian",
+        )
+    ),
+)
+ROUTINES = (
+    "set_sym_bl",
+    "inverse_s",
+    "sgam_at",
+    "checksym",
+    "find_sym",
+    "check_grid_sym",
+    "multable",
+    "irreducible_BZ",
+    "are_k_equivalent",
+    "sym_rho_init",
+    "sym_rho_init_shells",
+    "sym_rho",
+    "sym_rho_serial",
+    "symvector",
+)
+SIZES = dict(
+    counts=2, operations=432, inverse=48, sites=192, representatives=30, weights=10, force=12, density=54
+)
 # Last-place roundoff in the weight renormalization and 48-term averages.
-TOL = 64*sys.float_info.epsilon
+TOL = 64 * sys.float_info.epsilon
 STATE = """
 module cell_base
   use kinds,only: dp
@@ -111,30 +157,61 @@ end program
 
 
 def reference(source, report):
-    report["comparison_tools_sha256"].update(harness.source_hashes(
-        ("tools/standalone.py", "tools/validate_projectors.py", "tools/validate_w90_interpolation.py",
-         "tools/validate_davidson.py")))
-    return (STATE + original(source, report, "PW/src/symm_base.f90")
-            + original(source, report, "PW/src/symme.f90")
-            + selected(source, report, "PW/src/kpoint_grid.f90", "grid_lines", "kpoint_grid") + PROGRAM)
+    report["comparison_tools_sha256"].update(
+        harness.source_hashes(
+            (
+                "tools/standalone.py",
+                "tools/validate_projectors.py",
+                "tools/validate_w90_interpolation.py",
+                "tools/validate_davidson.py",
+            )
+        )
+    )
+    return (
+        STATE
+        + original(source, report, "PW/src/symm_base.f90")
+        + original(source, report, "PW/src/symme.f90")
+        + selected(source, report, "PW/src/kpoint_grid.f90", "grid_lines", "kpoint_grid")
+        + PROGRAM
+    )
 
 
 def corpus(seed, random_cases):
     rng = random.Random(seed)
-    sites = ((0.,0.,0.), (0.,0.,0.,.5,.5,.5), (0.,0.,0.,0.,.5,.5,.5,0.,.5,.5,.5,0.))
-    for i in range(60+random_cases):
+    sites = (
+        (0.0, 0.0, 0.0),
+        (0.0, 0.0, 0.0, 0.5, 0.5, 0.5),
+        (0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0.0, 0.5, 0.5, 0.5, 0.0),
+    )
+    for i in range(60 + random_cases):
         tau = sites[i % 3]
-        controls = (i//3%5+1, i//15%2, i//30%2, len(tau)//3)
-        data = [rng.randint(-2048,2048)/1024 for _ in range(66)]
-        yield str(len(tau)//3), tuple(map(harness.float_bits, (*controls,*tau,*([0.]*(12-len(tau))),*data)))
+        controls = (i // 3 % 5 + 1, i // 15 % 2, i // 30 % 2, len(tau) // 3)
+        data = [rng.randint(-2048, 2048) / 1024 for _ in range(66)]
+        yield (
+            str(len(tau) // 3),
+            tuple(map(harness.float_bits, (*controls, *tau, *([0.0] * (12 - len(tau))), *data))),
+        )
 
 
 def main():
-    return check_batch(__doc__, __file__, 0x435542, corpus, RUST, SOURCES, ROUTINES, reference,
-                       SIZES, TOL, "Serial complex cubic symmetry, no fractional translations",
-                       exact=("counts","operations","inverse","sites"), options=("-cpp",),
-                       build=build, provenance=dict(libraries=LIBS))
+    return check_batch(
+        __doc__,
+        __file__,
+        0x435542,
+        corpus,
+        RUST,
+        SOURCES,
+        ROUTINES,
+        reference,
+        SIZES,
+        TOL,
+        "Serial complex cubic symmetry, no fractional translations",
+        exact=("counts", "operations", "inverse", "sites"),
+        options=("-cpp",),
+        build=build,
+        provenance=dict(libraries=LIBS),
+    )
 
 
 if __name__ == "__main__":
-    harness.cli(main,"Cubic crystal symmetry")
+    harness.cli(main, "Cubic crystal symmetry")

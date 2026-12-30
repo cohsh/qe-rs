@@ -1,5 +1,5 @@
 //! Preserve the full request sequence for the two estimator interfaces.
-mod paired_probe;
+pub mod paired_probe;
 pub mod probe_values;
 use paired_probe::{Native, compare};
 use probe_values::ProbeReal;

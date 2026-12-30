@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Compare Wannier90 mesh, operator, band, spin and BoltzWann calculations."""
-import math
 import random
 import sys
 

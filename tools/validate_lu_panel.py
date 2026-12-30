@@ -75,7 +75,7 @@ def driver():
     na=ld*cols
     nband=ldab*cols
     elements=4*na+3*nband+9*ld"""
-    return variable_driver(native, 6, declarations, setup, "na+nband+3*ld", "8+7*ld")
+    return variable_driver(native, 6, declarations, setup, "na+nband+3*ld", "8+7*ld", label="LU")
 
 
 def corpus(seed, random_cases):

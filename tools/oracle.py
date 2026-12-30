@@ -16,7 +16,7 @@ import sys
 import tempfile
 
 from port2rust_pin import PIN, core
-from reference_inventory import COMMIT as REFERENCE_COMMIT, PROJECT, pinned_blob, pinned_blobs, pinned_commits
+from reference_inventory import COMMIT as REFERENCE_COMMIT, PROJECT, pinned_blob as pinned_blob, pinned_blobs, pinned_commits
 
 
 LAPACK_COMMIT = pinned_commits()["external/lapack"]
@@ -99,6 +99,7 @@ PROBES = {
     "structured_refine": ("structured-refine-probe",),
     "epw_transport": ("epw-transport-probe",),
     "general_refine": ("general-refine-probe",),
+    "unitary_panels": ("unitary-panels-probe",),
     "upf": ("upf-probe", "upf-v1-probe"),
     "smearing": ("smearing-probe",),
     "fermi": ("fermi-probe",),
@@ -364,6 +365,7 @@ def parse_hex_records(output, cases, *, width):
 
 # Each probe and the evidence checker must agree on complete output records.
 VECTOR_WIDTHS = {
+    "unitary_panels": 280986,
     "general_refine": 860,
     "structured_refine": 2386,
     "auxiliary": 362,

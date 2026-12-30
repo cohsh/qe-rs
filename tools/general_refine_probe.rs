@@ -1,5 +1,5 @@
 //! Compare refined columns and the stored estimates of all five layouts.
-mod paired_probe;
+pub mod paired_probe;
 pub mod probe_values;
 use paired_probe::{Native, append_estimates, compare};
 use qe_rs::fortran::Complex;

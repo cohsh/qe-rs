@@ -1,5 +1,5 @@
 //! Query and execute each reduction at its native precision.
-mod paired_probe;
+pub mod paired_probe;
 pub mod probe_values;
 pub mod reflector_case;
 use paired_probe::Native;

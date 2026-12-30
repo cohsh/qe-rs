@@ -115,6 +115,43 @@ The reference builds the original `ggen`, `gk_sort`, `n_plane_waves`, `g2_kin`, 
 
 Require exact bits for the k-point weight, reciprocal basis, one-based maps, kinetic diagonal and Hamiltonian padding. Compare every real and imaginary component of the inverse transform, the round trip, the projected local term and the final Hamiltonian action. The fixed bound is 256 binary64 epsilons times one plus the absolute reference component. The independent FFT implementation may factor a line differently. Validate all stages at all four build pairs. Neither self-consistent energies nor the special Gamma-only packing follow from these checks.
 
+## Direct PWscf comparison
+
+The [crystal driver](tools/validate_crystal.py) runs QE 7.6 `pw.x` and Rust `qe-pw` in separate fresh directories. Both receive the same input bytes and UPF. Ar uses the checked local fixture. Si uses `QEHeat/examples/pseudo/Si_ONCV_PBE-1.1.upf` from the pinned checkout. Neither program consumes the other program's intermediate results.
+
+For repeated use, prepare the original executable once at each optimization level. Use GNU Fortran, GCC, Make, Git, tar and OpenBLAS on Linux with a dedicated private build directory and temporary storage. The helper exports pinned sources and the two submodules required by PW, then configures a serial CPU build without network updates. Use fresh output paths outside the source trees.
+
+```sh
+export QE_RS_PW_O0="$BUILD_ROOT/pw-O0"
+export QE_RS_PW_O3="$BUILD_ROOT/pw-O3"
+python3 -IB tools/pw_reference.py --source "$QE_REFERENCE" --output "$QE_RS_PW_O0" --optimization O0 --jobs 8
+python3 -IB tools/pw_reference.py --source "$QE_REFERENCE" --output "$QE_RS_PW_O3" --optimization O3 --jobs 8
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" --case crystal --workers-per-case 2
+```
+
+Without the two variables the comparison builds the missing references in a temporary tree. With prepared builds it checks the recorded revisions, flags, make configuration and executable hashes. Use the same toolchain for preparation and verification. Every invocation runs both programs on the selected inputs. The executable hash covers linked code, so switching builds changes the identity of a saved comparison.
+
+The [Ar cell](tests/pw/ar.in) uses two distinct nonzero k points and unequal weights. It exercises different plane-wave counts. An explicitly supplied primitive cell tests the equivalent lattice input. A body-centred two-atom case tests all 48 cubic operations and the reduced shifted grid. The [Si cell](tests/pw/si.in) uses the face-centred primitive vectors and eight shifted k points. For both species the suite also changes the functional from PZ to PBE. In both Si runs, the [band path](tests/pw/si-bands.in) follows the SCF calculation. QE reads its own saved density and Rust carries its density in memory.
+
+Read the reference energies and forces from the final XML, convert Hartree units to Ry, and combine normalized occupations with the XML weights. Read the entire non-Gamma, one-spin density from little-endian GNU sequential records with four-byte markers. Require equal Miller sets, per-k plane-wave counts, FFT dimensions and stopping steps. Check all density components against the corresponding Miller triplet. Require both SCF residuals below 1e-12 Ry. Compare the printed energy and residual at every step with an absolute bound of 1e-7 Ry, allowing for output rounding.
+
+| Observable | Absolute tolerance |
+| --- | ---: |
+| Final total energy | 2e-9 Ry |
+| Ewald energy | 2e-11 Ry |
+| Band sum, Hartree and exchange-correlation energy | 1e-5 Ry |
+| Each eigenvalue, including the 72 values along the Si path | 3e-6 Ry |
+| Complex density, each real and imaginary component | 5e-8 electrons/bohr³ |
+| Electron count | 1e-10 electrons |
+| k coordinate in reciprocal units | 1e-13 |
+| k weights and occupations | 1e-14 |
+| Total force and local, nonlocal and residual contributions | 2e-6 Ry/bohr |
+| Ionic force printed to eight decimal places | 5.1e-9 Ry/bohr |
+
+The total energy is stationary in the density. First-order observables can retain errors on the scale of the square root of the SCF threshold. The printed force components have fewer digits than the XML total. Unit regressions also check frozen-orbital and frozen-density forces by finite differences and the adjoint relation between the gradient and divergence. This comparison covers the stated serial branch. It does not establish general PWscf input or on-disk restart compatibility.
+
+On the six serial crystal inputs, four build pairs gave 24 successful comparisons with GNU Fortran 11.4.1 and Rust 1.98.0. Maximum absolute differences were below 2.9e-14 Ry in final total energy, 2.0e-14 Ry in occupied eigenvalues, 5.4e-15 Ry in path eigenvalues, 4.7e-17 electrons per cubic bohr in reciprocal density components and 3.6e-14 Ry/bohr in the final forces. The thresholds in the table remain fixed across configurations.
+
 ## Serial electronic states
 
 Use a pinned QE 7.6 checkout with the LAPACK dependency initialized. The reference uses the bundled FFT sources, GNU Fortran with preprocessing, and OpenBLAS for reduced LAPACK calls. The default linker flag is `-l:libopenblas.so.0`. Set `QE_RS_DAVIDSON_LAPACK=lapack` for `-llapack -lblas` before the run if using separate reference libraries. Rust uses its own kernels.
@@ -153,6 +190,15 @@ Each driver compares the two Rust profiles with both Fortran optimization levels
 
 | Driver | Observations and acceptance |
 | --- | --- |
+| [indefinite](tools/validate_indefinite.py), [positive_tridiagonal](tools/validate_positive_tridiagonal.py), [estimates](tools/validate_estimates.py) | Compare both triangles, factor storage, singular exits, reverse-communication state and estimates. Large blocked SYTRF and HETRF are outside this scope. |
+| [lu_panel](tools/validate_lu_panel.py) and [inverse_panels](tools/validate_inverse_panels.py) | Check all four precisions, general band and dense layouts, workspace queries and blocked sizes. |
+| [gt_refine](tools/validate_gt_refine.py), [structured_refine](tools/validate_structured_refine.py) and [general_refine](tools/validate_general_refine.py) | Compare expert solves, retained factors, corrections, error estimates, work arrays and INFO. |
+| [unitary_panels](tools/validate_unitary_panels.py) | Cross the 128-reflector threshold at order 129 for QR, QL, LQ and RQ. Compare all four precisions including queries, workspace, guard rows and INFO. Check column norms, sampled orthogonality and the signed action on three basis vectors. |
+| [reflector](tools/validate_reflector.py), [unitary](tools/validate_unitary.py), [reduction_q](tools/validate_reduction_q.py) and [auxiliary](tools/validate_auxiliary.py) | Exercise Householder factors, basis generation, multiplication from both sides, Hessenberg and bidiagonal reductions, shifts, scaling and secular equations. |
+| [cubic_symmetry](tools/validate_cubic_symmetry.py) | Compare operation order, inverses, atom maps, k weights, complex shell averages and Cartesian forces. |
+| [CPV](tools/validate_cp_dynamics.py) and [NEB](tools/validate_path_dynamics.py) | Check mass preconditioning, thermostat and wave motion, tangents, energy-weighted projection, reparameterization and supplied force updates. |
+| [Wigner–Seitz cells](tools/validate_wigner_cells.py) and [EPW transport](tools/validate_epw_transport.py) | Compare nearest images, multiplicities, Fourier derivatives, phonon linewidths, screening and transport fields. |
+| [Standalone programs](tools/standalone.py) | Compare exit status, complete standard streams, filenames and file contents for the selected programs. Refuse modified inputs or missing outputs. |
 | [linear](tools/validate_linear.py) and [triangle_solve](tools/validate_triangle_solve.py) | Compare stored triangles across layouts, in-place permutations, solve results, status and unused storage. |
 | [equilibration](tools/validate_equilibration.py) and [factor_ops](tools/validate_factor_ops.py) | Check scaling decisions, factors, inverses, reciprocal condition estimates and repeated solves. |
 | [tridiagonal](tools/validate_tridiagonal.py) and [cholesky](tools/validate_cholesky.py) | Compare pivots, factor updates, right-hand sides and all padding for real and complex inputs. Require both dense and band blocked cases as well as small orders. |

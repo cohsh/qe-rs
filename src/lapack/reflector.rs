@@ -514,19 +514,19 @@ pub(super) fn apply_q<T: Householder>(
     Ok(0)
 }
 
-pub(super) fn range(name:&[u8],N:i32,ILO:i32,IHI:i32,arg:i32)->Outcome<()>{
+pub(super) fn range(name: &[u8], N: i32, ILO: i32, IHI: i32, arg: i32) -> Outcome<()> {
     if ILO < 1 || ILO > N.max(1) {
         return Err(illegal(name, -arg));
     }
     if IHI < ILO.min(N) || IHI > N {
-        return Err(illegal(name, -arg-1));
+        return Err(illegal(name, -arg - 1));
     }
     Ok(())
 }
 
 pub(super) fn active(name: &[u8], N: i32, ILO: i32, IHI: i32, LDA: i32) -> Outcome<usize> {
     nonnegative(name, N, 1)?;
-    range(name,N,ILO,IHI,2)?;
+    range(name, N, ILO, IHI, 2)?;
     leading(name, LDA, N, 5)
 }
 

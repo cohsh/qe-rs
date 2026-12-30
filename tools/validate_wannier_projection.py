@@ -2,7 +2,6 @@
 """Compare EPW guiding orbitals and spinors with PP symmetry stars."""
 from collections import Counter
 from functools import partial
-import math
 import random
 import sys
 

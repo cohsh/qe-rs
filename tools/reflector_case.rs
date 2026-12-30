@@ -21,12 +21,26 @@ pub struct Shape {
 
 impl Shape {
     pub fn new(form: i32, nq: i32, k: i32, side: i32) -> Result<Self, &'static str> {
-        if !(1..=4).contains(&form) || !(0..=5).contains(&nq) || !(0..=nq).contains(&k) {
+        Self::with_width(form, nq, k, side, k, 5)
+    }
+    pub fn with_width(
+        form: i32,
+        nq: i32,
+        k: i32,
+        side: i32,
+        width: i32,
+        maximum: i32,
+    ) -> Result<Self, &'static str> {
+        if !(1..=4).contains(&form) || !(0..=maximum).contains(&nq) || !(0..=nq).contains(&k) {
             return Err("invalid reflector shape");
         }
         let side = side as u8;
         let (m, n) = if form <= 2 { (nq, k) } else { (k, nq) };
-        let (mc, nc) = if side == b'L' { (nq, k) } else { (k, nq) };
+        let (mc, nc) = if side == b'L' {
+            (nq, width)
+        } else {
+            (width, nq)
+        };
         Ok(Self {
             which: form as usize - 1,
             m,

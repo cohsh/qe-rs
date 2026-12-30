@@ -1,5 +1,5 @@
 //! Check the recorded-factor and direct tridiagonal paths independently.
-mod paired_probe;
+pub mod paired_probe;
 pub mod probe_values;
 
 use paired_probe::{Native, compare};

@@ -1,5 +1,5 @@
 //! Exercise six layout directions independently, retaining all destination guards.
-mod paired_probe;
+pub mod paired_probe;
 pub mod probe_values;
 
 use paired_probe::{Native, compare};

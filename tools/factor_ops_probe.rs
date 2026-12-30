@@ -1,5 +1,5 @@
 //! Observe the two packed inverses, condition workspace and LU solution.
-mod paired_probe;
+pub mod paired_probe;
 pub mod probe_values;
 
 use paired_probe::{Native, compare};

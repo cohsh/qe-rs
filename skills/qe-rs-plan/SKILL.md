@@ -27,7 +27,7 @@ Use [batch inspection](../../PORTING.md#plan-a-group-of-related-procedures) to c
 
 For a change to the [serial occupation path](../../PORTING.md#follow-a-change-through-the-serial-occupations), use `tools/plan_occupations.py` with the affected paths. Keep confirmed edges and ownership in the QE adapter. Use Port2Rust for dependency selection and ordering. A focused plan cannot certify unrelated callers.
 
-For a serial PW change, use the [electronic calculation graph](../../PORTING.md#select-an-electronic-calculation). Confirm that the planned checks reach the downstream observable. Keep the fixed-field and self-consistent cases separate and include independent library callers when selecting shared dependencies.
+For input, crystal symmetry, mixing, forces or band paths, use the [crystal plan](../../PORTING.md#follow-a-change-through-a-crystal-calculation) through the direct comparison. For component work, use the [electronic calculation graph](../../PORTING.md#select-an-electronic-calculation). Confirm that the planned checks reach the downstream observable. Keep the fixed-field and self-consistent cases separate and include independent library callers when selecting shared dependencies.
 
 ## Trace the input
 

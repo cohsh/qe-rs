@@ -63,7 +63,7 @@ def variable_batch(output_width):
     return batch
 
 
-def variable_driver(native, header, declarations, setup, inputs, common):
+def variable_driver(native, header, declarations, setup, inputs, common, *, label):
     """Frame variable-size matrix observations in the same four precision order."""
     calls, bodies = [], []
     for r, c, kind in PRECISIONS:
@@ -72,11 +72,15 @@ def variable_driver(native, header, declarations, setup, inputs, common):
             calls.append(f"    call observe_{p}(values,results(first:first+{words}-1))")
             calls.append(f"    first=first+{words}")
             bodies.append(native(p, kind, p == c))
+    # Keep the original declaration order and diagnostics for existing
+    # drivers so a new generator can be checked against saved builds.
+    variables, rest = declarations.split("\n",1)
+    fixed = str(4*int(common)) if common.isdecimal() else f"4*({common})"
     return f"""program factorization
   use iso_fortran_env, only: real32,real64,int64,input_unit,output_unit,iostat_end
   implicit none
-  integer :: elements,status,first
-  {declarations}
+  {variables},elements,status,first
+{rest}
   integer(int64) :: header({header})
   integer(int64), allocatable :: bits(:)
   real(real64) :: controls({header})
@@ -84,15 +88,15 @@ def variable_driver(native, header, declarations, setup, inputs, common):
   do
     read(input_unit,'({header}(Z16,1X))',iostat=status,advance='no') header
     if (status==iostat_end) exit
-    if (status/=0) error stop 'invalid matrix header'
+    if (status/=0) error stop 'invalid {label} header'
     controls=transfer(header,controls)
 {setup}
-    allocate(bits(2*({inputs})),results(4*({common})+6*elements))
+    allocate(bits(2*({inputs})),results({fixed}+6*elements))
     read(input_unit,'(*(Z16,1X))') bits
     values=transfer(bits,controls,size(bits))
     first=1
-""" + "\n".join(calls) + """
-    if (first/=size(results)+1) error stop 'incomplete matrix record'
+""" + "\n".join(calls) + f"""
+    if (first/=size(results)+1) error stop 'incomplete {label} record'
     write(output_unit,'(*(Z16.16,1X))') transfer(results,bits,size(results))
     deallocate(bits,values,results)
   end do
@@ -101,7 +105,7 @@ contains
 
 
 def check_linear(description, file, seed, routines, cases, observe, inputs, width,
-                 extra=(), dependencies=(), install=(), blas=(), helpers=(), scope=""):
+                 extra=(), dependencies=(), install=(), blas=(), helpers=(), scope="", batch=harness.vector_batch):
     def pair(r, c, kind):
         steps = []
         first = 1
@@ -119,7 +123,8 @@ def check_linear(description, file, seed, routines, cases, observe, inputs, widt
 """ + "\n".join(steps) + "\n  end subroutine\n"
 
     return check_native(description, file, seed, routines, cases, norm_driver(pair, inputs, width),
-                        extra=extra, dependencies=dependencies, install=install, blas=blas, helpers=helpers, scope=scope)
+                        extra=extra, dependencies=dependencies, install=install, blas=blas, helpers=helpers,
+                        scope=scope, batch=batch)
 
 
 def check_native(description, file, seed, routines, cases, driver, *, extra=(), dependencies=(),

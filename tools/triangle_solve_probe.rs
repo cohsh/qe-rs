@@ -1,5 +1,5 @@
 //! Compare all seven right-hand-side panels and both packed factorizations.
-mod paired_probe;
+pub mod paired_probe;
 pub mod probe_values;
 
 use paired_probe::{Native, compare};

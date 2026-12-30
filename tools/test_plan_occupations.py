@@ -109,3 +109,23 @@ class PlaneWavePlan(unittest.TestCase):
         self.assertIn("rho", plan["groups"])
         self.assertIn("hamiltonian", plan["groups"])
         self.assertEqual(plan["waves"][0], ["wave"])
+
+
+class CrystalPlan(unittest.TestCase):
+    def test_indefinite_solve_reaches_mixing_and_forces(self):
+        plan = occupations.plan(["src/lapack/indefinite.rs"], scope="crystal")
+        self.assertEqual(plan["waves"], [["factor"], ["mix"], ["scf"], ["forces"]])
+        self.assertEqual(plan["suggested_cases"], ["crystal", "indefinite", "scf", "structured_refine"])
+        self.assertIn("PW/src/force_corr.f90", plan["source_paths"])
+
+    def test_shared_input_and_subspace_owners(self):
+        selected = occupations.plan(["Modules/read_namelists.f90", "src/lapack/unitary.rs"], scope="crystal")
+        self.assertTrue({"crystal","scf","ibrav2cell","pwi2xsf","reduction_q","davidson","w90_interpolation"}
+                        <= set(selected["suggested_cases"]))
+        self.assertEqual(len(selected["source_paths"]),len(set(selected["source_paths"])))
+        self.assertIn("PW/src/non_scf.f90", selected["source_paths"])
+
+    def test_force_change_does_not_repeat_unrelated_linear_algebra(self):
+        selected = occupations.plan(["PW/src/force_us.f90"], scope="crystal")
+        self.assertEqual(selected["suggested_cases"],["crystal"])
+        self.assertEqual(list(selected["groups"]),["forces"])
