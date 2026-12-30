@@ -12,19 +12,19 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `█▏··················` | 18 / 325 | 5.54% | 7 | 2 | 9 |
-| `PHonon` | `▉···················` | 12 / 260 | 4.62% | 7 | 0 | 5 |
+| `PW` | `█▏··················` | 18 / 325 | 5.54% | 10 | 5 | 3 |
+| `PHonon` | `▉···················` | 12 / 260 | 4.62% | 12 | 0 | 0 |
 | `PP` | `····················` | 0 / 150 | 0.00% | 0 | 0 | 0 |
-| `EPW` | `▊···················` | 5 / 142 | 3.52% | 0 | 1 | 4 |
+| `EPW` | `▊···················` | 5 / 142 | 3.52% | 3 | 2 | 0 |
 | `external/wannier90` | `▏···················` | 1 / 129 | 0.78% | 0 | 1 | 0 |
 | `CPV` | `····················` | 0 / 122 | 0.00% | 0 | 0 | 0 |
 | `NEB` | `····················` | 0 / 38 | 0.00% | 0 | 0 | 0 |
-| `Modules` | `█▍··················` | 14 / 205 | 6.83% | 9 | 1 | 4 |
-| `FFTXlib` | `███·················` | 7 / 47 | 14.89% | 0 | 0 | 7 |
+| `Modules` | `█▍··················` | 14 / 205 | 6.83% | 10 | 2 | 2 |
+| `FFTXlib` | `███·················` | 7 / 47 | 14.89% | 3 | 1 | 3 |
 | `UtilXlib` | `▉···················` | 4 / 86 | 4.65% | 0 | 4 | 0 |
 | `upflib` | `███████▎············` | 22 / 61 | 36.07% | 9 | 11 | 2 |
 | `XClib` | `███████████▋········` | 18 / 31 | 58.06% | 8 | 6 | 4 |
-| `external/lapack` | `█···················` | 306 / 6,249 | 4.90% | 165 | 0 | 141 |
+| `external/lapack` | `█···················` | 306 / 6,249 | 4.90% | 306 | 0 | 0 |
 | `Other sources` | `····················` | 0 / 2,143 | 0.00% | 0 | 0 | 0 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
@@ -40,7 +40,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 205 have numerical comparisons for the mapped scope, 26 have partial checks and 176 have implementation records only.
+Of the mapped files, 361 have numerical comparisons for the mapped scope, 32 have partial checks and 14 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -69,6 +69,8 @@ The port includes [EPW](https://gitlab.com/QEF/q-e/-/tree/qe-7.6/EPW) and the [p
 [EPW utilities](src/epw/utilities.rs) implement the Fermi occupation and the serial density of states at a supplied Fermi energy. EPW also provides linear gap mixing and Padé continuation. [PHonon](src/ph/mod.rs) shares the serial density-of-states sum. Its [geometry routines](src/ph/geometry.rs) rotate modes and transform dynamical matrices. The occupation is used in [EPW self-energies](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/EPW/src/selfen.f90). [Wannier90 coordinate routines](src/w90_utility.rs) compute the determinant, reciprocal lattice, cell volume and both metric tensors. They also convert Cartesian and fractional vectors and translate centres into the home unit cell. The [matrix utilities](src/w90_matrix.rs) compute adjugates, diagonals and traces. [Wannier90 operations](src/w90_operations.rs) include weighted matrix products, rotations and occupations.
 
 [EPW interpolation](src/epw/interpolation.rs) covers fine-grid indexing, degeneracy weights and selected Wannier-to-Bloch transformations without long-range corrections. [PHonon](src/ph/dynamics.rs) includes atom selection, nonanalytic corrections, projected phonon DOS and [acoustic sum rules](src/ph/ifconstants.rs). The self-energy calculation, Wannier localisation and program interfaces remain open.
+
+The [strict comparison notes](VERIFY.md#interpreting-a-strict-failure) describe unresolved differences in `rgen`, the full legacy UPF reader and the vectorized Wannier90 Gaussian derivative. The separate UPF section check covers complete records only.
 
 ## Build and test
 

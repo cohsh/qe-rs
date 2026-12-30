@@ -8,8 +8,8 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `COUPLE` | 0 / 10 | 0.00% | 0 | 0 | 0 |
 | `CPV` | 0 / 122 | 0.00% | 0 | 0 | 0 |
-| `EPW` | 5 / 142 | 3.52% | 0 | 1 | 4 |
-| `FFTXlib` | 7 / 47 | 14.89% | 0 | 0 | 7 |
+| `EPW` | 5 / 142 | 3.52% | 3 | 2 | 0 |
+| `FFTXlib` | 7 / 47 | 14.89% | 3 | 1 | 3 |
 | `GUI` | 0 / 144 | 0.00% | 0 | 0 | 0 |
 | `GWW` | 0 / 176 | 0.00% | 0 | 0 | 0 |
 | `HP` | 0 / 59 | 0.00% | 0 | 0 | 0 |
@@ -17,12 +17,12 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `KS_Solvers` | 0 / 28 | 0.00% | 0 | 0 | 0 |
 | `LAXlib` | 0 / 39 | 0.00% | 0 | 0 | 0 |
 | `LR_Modules` | 0 / 79 | 0.00% | 0 | 0 | 0 |
-| `Modules` | 14 / 205 | 6.83% | 9 | 1 | 4 |
+| `Modules` | 14 / 205 | 6.83% | 10 | 2 | 2 |
 | `NEB` | 0 / 38 | 0.00% | 0 | 0 | 0 |
-| `PHonon` | 12 / 260 | 4.62% | 7 | 0 | 5 |
+| `PHonon` | 12 / 260 | 4.62% | 12 | 0 | 0 |
 | `PIOUD` | 0 / 22 | 0.00% | 0 | 0 | 0 |
 | `PP` | 0 / 150 | 0.00% | 0 | 0 | 0 |
-| `PW` | 18 / 325 | 5.54% | 7 | 2 | 9 |
+| `PW` | 18 / 325 | 5.54% | 10 | 5 | 3 |
 | `PWCOND` | 0 / 44 | 0.00% | 0 | 0 | 0 |
 | `QEHeat` | 0 / 19 | 0.00% | 0 | 0 | 0 |
 | `TDDFPT` | 0 / 87 | 0.00% | 0 | 0 | 0 |
@@ -37,7 +37,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `external/devxlib` | 0 / 61 | 0.00% | 0 | 0 | 0 |
 | `external/fox` | 0 / 603 | 0.00% | 0 | 0 | 0 |
 | `external/initialize_external_repos.sh` | 0 / 1 | 0.00% | 0 | 0 | 0 |
-| `external/lapack` | 306 / 6,249 | 4.90% | 165 | 0 | 141 |
+| `external/lapack` | 306 / 6,249 | 4.90% | 306 | 0 | 0 |
 | `external/mbd` | 0 / 50 | 0.00% | 0 | 0 | 0 |
 | `external/pw2qmcpack` | 0 / 2 | 0.00% | 0 | 0 | 0 |
 | `external/qe-gipaw` | 0 / 56 | 0.00% | 0 | 0 | 0 |

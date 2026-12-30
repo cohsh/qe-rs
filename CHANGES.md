@@ -27,7 +27,7 @@
 - The comparison suite can build the selected Rust probes together and isolate native compiler configurations for concurrent execution. The UPF reader and schema writer share unoptimized module objects. Spherical harmonic comparisons classify identical binary64 words directly and still check the original bits of untouched storage.
 
 - The serial PW band-weight wrappers now solve for the Fermi energy. `BandGrid` groups the shared array, extent and spin arguments. The sum routines share the band loop and retain the derivative scaling after the k-point sum. `FermiWarning` records the warning data and ordering. An undefined final bisection output produces a Rust error. Function results and the iteration status `info` are return values. The unused local declarations `sumkup`, `sumklw`, `sumkmid` and the outer `i` have no Rust storage.
-- The serial occupation plan uses Port2Rust 0.3.0 to select owners and dependents from original and Rust paths. The PHonon derivative comparison passes its dimensionless residual to the shared finite comparator after dividing by the positive reference.
+- The serial occupation and PW action plans use Port2Rust 0.3.1 to select owners and dependents from original and Rust paths. Independent selected groups can start together even when their unchanged prerequisites occupy different levels in the full plan. The PHonon derivative comparison passes its dimensionless residual to the shared finite comparator after dividing by the positive reference.
 
 ## 2026-12-29
 
