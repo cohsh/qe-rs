@@ -157,6 +157,7 @@ def reference_driver(source, report):
                               + between(pw.DRIVER, "  npol=1", "  do\n    read"))
     program = program.replace("@READ_UPF@", between(driver, "  call get_environment_variable", "  call init_tab_beta"))
     grid = between(pw.DRIVER, "    dffts%nr1=nx", "    allocate(g(3,ngm)")
+    grid += "    dffts%rho_clock_label='rho'\n"
     program = program.replace("@GRID@", grid).replace("@KPOINT@", between(pw.DRIVER, "    npwx=n_plane_waves", "    if (n>lda"))
     body = proj.original(source, report, "PW/src/sum_band.f90")
     rho = between(body, "     SUBROUTINE get_rho_k(", "     END SUBROUTINE get_rho_k") + "     END SUBROUTINE get_rho_k\n"

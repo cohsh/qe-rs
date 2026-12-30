@@ -13,7 +13,8 @@ BEFORE = (*fixed.BEFORE, "Modules/rgen.f90", "external/lapack/BLAS/SRC/dnrm2.f",
           *(f"XClib/{file}.f90" for file in ("qe_kind", "qe_constants", "dft_setting_params",
                                             "qe_funct_exch_lda_lsda", "qe_funct_corr_lda_lsda",
                                             "qe_drivers_lda_lsda")))
-SOURCES = (*BEFORE, *fixed.SOURCES[len(fixed.BEFORE):], "PW/src/set_vrs.f90", "PW/src/ewald.f90")
+SOURCES = (*BEFORE, *fixed.SOURCES[len(fixed.BEFORE):], "FFTXlib/src/fft_interpolate.f90",
+           "PW/src/set_vrs.f90", "PW/src/ewald.f90")
 RUST = (*(path for path in fixed.RUST if path != "tools/electrons_probe.rs"), "tools/scf_probe.rs",
         "src/pw/self_consistency.rs", "src/pw/mix.rs", "src/lattice/rgen.rs",
         *(f"src/xc/{file}.rs" for file in ("drivers_lda", "params", "exch_lda", "corr_lda", "constants_l")))

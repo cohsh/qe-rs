@@ -132,6 +132,10 @@ python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
 
 For the fixed calculation, require bitwise basis indices, coupling coefficients, overlap diagonal and occupations. Use the Port2Rust scaled bound with 2e-12 for the initial action and other continuous operator data, 5e-10 for eigenvalues and band energies and 1e-7 for density components. Check the charge against eight electrons and against its counterpart with 2e-10. Both electronic checks use 2e-10 for normalization and orthogonality, and 2e-6 for the occupied projector and residual norms. The SCF trajectory uses 1e-7 for continuous energy and density fields and 2e-6 for the potential. The comparison is for a small serial calculation with no point symmetry reduction, augmentation or core density. It does not qualify the general PWscf executable.
 
+## Check LAPACK call sites
+
+The [fixed-arity audit](tools/lapack_calls.py) reads each selected declaration from the staged LAPACK sources and examines the generated free-form Fortran caller before compilation. The shared matrix batch checks every required target, including calls in expressions and nested array sections. Port2Rust reports all resolved argument-count mismatches in one pass. An unknown direct subroutine call, missing required procedure, optional argument or unsupported statement stops this check. Matching argument counts establish neither correct order nor compatible types.
+
 ## Serial geometry, bands and matrix kernels
 
 The following selection exercises the related kernels in a single Cargo build per profile. Use the full suite for changes in shared arithmetic or storage.

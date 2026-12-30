@@ -3,6 +3,7 @@
 import math
 import random
 
+import lapack_calls
 import oracle as harness
 
 
@@ -140,6 +141,7 @@ def check_norms(description, file, seed, routines, cases, driver, extra=(), depe
              "src/blas/matrix.rs", "src/precision.rs", "src/fortran/mod.rs", "tools/norm_workspace.rs",
              "tools/" + harness.probe_name(file).replace("-", "_") + ".rs", *extra)
     report = harness.metadata(compiler, env, file, files)
+    report["comparison_tools_sha256"].update(harness.source_hashes(lapack_calls.HELPERS))
     if file != __file__:
         report["comparison_tools_sha256"].update(harness.source_hashes(("tools/validate_norms.py", *helpers)))
     sources = [*("external/lapack/BLAS/SRC/" + name + ".f" for name in ("lsame", *blas)),
@@ -149,9 +151,9 @@ def check_norms(description, file, seed, routines, cases, driver, extra=(), depe
                   acceptance="Exact non-NaN words and NaN classification, including all workspace entries",
                   scope=scope)
     return batch(args, source, compiler, env, report, validator=file,
-                                sources=sources, driver=driver, cases=list(cases(args.seed, args.random_cases)),
-                                nan_policy="classification",
-                                flags=("-ffree-line-length-none", *harness.FP_FLAGS, "-fcheck=bounds"))
+                 sources=sources, driver=driver, cases=list(cases(args.seed, args.random_cases)),
+                 nan_policy="classification", flags=("-ffree-line-length-none", *harness.FP_FLAGS, "-fcheck=bounds"),
+                 audit=lambda code, read: lapack_calls.check_driver(code, routines, read))
 
 
 def main():

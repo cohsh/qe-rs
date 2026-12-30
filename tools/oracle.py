@@ -437,11 +437,13 @@ def compare_profile(report, profile, compiled, cases, expected, actual, compare,
 
 def compare_batches(args, source, compiler, env, report, *, name, sources, driver,
                     cases, inputs, parse_output, compare, flags=FORTRAN_FLAGS, language="fortran",
-                    build=compile_program, diagnose_vectorization=False):
+                    build=compile_program, diagnose_vectorization=False, audit=None):
     """Build and run drivers that consume the same batch in each process."""
     with tempfile.TemporaryDirectory(prefix=f"qe-rs-{name}-") as temporary:
         temp = Path(temporary)
         files = stage_sources(source, temp, sources, report)
+        if audit is not None:
+            report["call_arity"] = audit(driver, lambda path: (temp / Path(path).name).read_bytes())
         if language == "c":
             # The C probe includes the pinned file so it can call static definitions.
             driver_file, units = "driver.c", ["driver.c", "-lm"]
@@ -483,7 +485,7 @@ def fixed_observations(*args, validator, width, **kwargs):
 
 def vector_batch(args, source, compiler, env, report, *, validator, sources, driver,
                  cases, nan_policy="bitwise", flags=FORTRAN_FLAGS, diagnose_vectorization=False,
-                 compare=None, parse_output=None):
+                 compare=None, parse_output=None, audit=None):
     """Compare all binary64 output words for every input record."""
     name = probe_name(validator)
     inputs = "".join(" ".join(f"{word:016x}" for word in bits) + "\n" for _, _, bits in cases)
@@ -494,7 +496,7 @@ def vector_batch(args, source, compiler, env, report, *, validator, sources, dri
                     driver=driver, flags=flags, cases=cases, inputs=inputs,
                     parse_output=parse_output or partial(parse_hex_records, width=VECTOR_WIDTHS[driver_id(validator)]),
                     compare=compare or partial(compare_words, nan_policy=nan_policy),
-                    diagnose_vectorization=diagnose_vectorization)
+                    diagnose_vectorization=diagnose_vectorization, audit=audit)
     return finish(args, report, failures="failures", values="output_values")
 
 

@@ -20,6 +20,8 @@ Report the exact scope that passed and any untested paths. A matching probe cove
 
 For [electronic states](../../VERIFY.md#serial-electronic-states), compare the operator before diagonalization. Check the full occupied projector, residual, charge, density and stopping decision. Account for eigenvector phases and degeneracies in the observable. Keep discrete counts and padding checks exact.
 
+Use the [shared call-site audit](../../VERIFY.md#check-lapack-call-sites) before compiling generated fixed-argument LAPACK batches. Resolve any missing actual argument in the generator. Keep the independent numerical comparison and check all scalar and array outputs.
+
 ## Decide what the comparison establishes
 
 Use the [planning guide](../qe-rs-plan/SKILL.md) for eligible reference inputs. Compare the same input in separate processes. Pin all submodule revisions even when a case needs only a subset. Keep build products, temporary files and reports outside both trees. Record the exact candidate and distinguish source changes from compiler or provider changes.

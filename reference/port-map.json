@@ -6919,7 +6919,7 @@
       ],
       "source_blob": "498a358835bff789e0ad213c0bb8f4cb02b8e723",
       "source_path": "upflib/init_us_1.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "init_us_1"
       ],
@@ -6931,7 +6931,7 @@
       ],
       "source_blob": "b18541961492dbc137550ce3065b0628dd0ec18c",
       "source_path": "upflib/init_us_2_acc.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "init_us_2_acc"
       ],
@@ -6943,7 +6943,7 @@
       ],
       "source_blob": "83434636b920dc7666976cce8a502824374dc7d5",
       "source_path": "PW/src/struct_fact.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "struc_fact"
       ],
@@ -6955,7 +6955,7 @@
       ],
       "source_blob": "fd6f4cb8233fadab2053296341b4c01ef7fb8c70",
       "source_path": "PW/src/s_psi.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "s_psi",
         "s_psi_"
@@ -6968,7 +6968,7 @@
       ],
       "source_blob": "96279b72e23c3aad477da0b606f5589ee2568c2e",
       "source_path": "PW/src/add_vuspsi.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "add_vuspsi",
         "add_vuspsi_k"
@@ -6981,7 +6981,7 @@
       ],
       "source_blob": "8e6646367ea95f3bac12367ba9bee2f9bae620a3",
       "source_path": "Modules/becmod.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "is_allocated_bec_type",
         "allocate_bec_type",
@@ -6997,7 +6997,7 @@
       ],
       "source_blob": "13d5f545a0142f94922380789825f81f3818f4ee",
       "source_path": "upflib/beta_mod.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "init_tab_beta",
         "interp_beta",
@@ -7013,7 +7013,7 @@
       ],
       "source_blob": "8f2930baa306d42f4cd8d45e17a82aa7ef710f14",
       "source_path": "upflib/vloc_mod.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "init_tab_vloc",
         "vloc_of_g",
@@ -7267,7 +7267,7 @@
       ],
       "source_blob": "f6c3aaa0e97f01c287283460238ea7e32db1b68f",
       "source_path": "PW/src/newd_acc.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "newd_nous"
       ],
@@ -7279,7 +7279,7 @@
       ],
       "source_blob": "d7d3b1ea62ce6dfb1e0679088383da67706bb0d5",
       "source_path": "PW/src/init_us_2.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "init_us_2"
       ],
@@ -8358,7 +8358,7 @@
       ],
       "source_blob": "8d74c320a10aa6a2ac0fe0bc0a23f245250030c6",
       "source_path": "PHonon/PH/fqha.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_program": "fqha",
       "translated_routines": [],
       "whole_source_implemented": false
@@ -8415,7 +8415,9 @@
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
   "standalone_translated_routine_count": 1128,
-  "supported_qe_executables": [],
+  "supported_qe_executables": [
+    "fqha.x"
+  ],
   "upstream_commit": "9f93ddec427d2b9a45bb72d828c6d324f62fcabd",
   "whole_project_complete": false
 }

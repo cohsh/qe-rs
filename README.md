@@ -12,17 +12,17 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `██··················` | 33 / 325 | 10.15% | 10 | 5 | 18 |
-| `PHonon` | `█▋··················` | 21 / 260 | 8.08% | 20 | 0 | 1 |
+| `PW` | `██··················` | 33 / 325 | 10.15% | 15 | 5 | 13 |
+| `PHonon` | `█▋··················` | 21 / 260 | 8.08% | 21 | 0 | 0 |
 | `PP` | `▏···················` | 1 / 150 | 0.67% | 1 | 0 | 0 |
 | `EPW` | `█···················` | 7 / 142 | 4.93% | 5 | 2 | 0 |
 | `external/wannier90` | `█▎··················` | 8 / 129 | 6.20% | 0 | 1 | 7 |
 | `CPV` | `····················` | 0 / 122 | 0.00% | 0 | 0 | 0 |
 | `NEB` | `····················` | 0 / 38 | 0.00% | 0 | 0 | 0 |
-| `Modules` | `█▌··················` | 16 / 205 | 7.80% | 10 | 2 | 4 |
+| `Modules` | `█▌··················` | 16 / 205 | 7.80% | 11 | 2 | 3 |
 | `FFTXlib` | `███·················` | 7 / 47 | 14.89% | 1 | 3 | 3 |
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 0 | 4 | 1 |
-| `upflib` | `████████▌···········` | 26 / 61 | 42.62% | 9 | 11 | 6 |
+| `upflib` | `████████▌···········` | 26 / 61 | 42.62% | 13 | 11 | 2 |
 | `XClib` | `███████████▋········` | 18 / 31 | 58.06% | 8 | 6 | 4 |
 | `external/lapack` | `█▋··················` | 514 / 6,249 | 8.23% | 492 | 0 | 22 |
 | `Other sources` | `▏···················` | 6 / 2,143 | 0.28% | 4 | 0 | 2 |
@@ -31,7 +31,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | --- | --- | --- | --- |
 | `pw.x` | `PW/src/pwscf.f90` | No | No |
 | `ph.x` | `PHonon/PH/phonon.f90` | No | No |
-| `fqha.x` | `PHonon/PH/fqha.f90` | Yes | No |
+| `fqha.x` | `PHonon/PH/fqha.f90` | Yes | Yes |
 | `pp.x` | `PP/src/postproc.f90` | No | No |
 | `pw2wannier90.x` | `PP/src/pw2wannier90.f90` | No | No |
 | `epw.x` | `EPW/src/epw.f90` | No | No |
@@ -41,7 +41,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 560 have numerical comparisons for the mapped scope, 34 have partial checks and 68 have implementation records only.
+Of the mapped files, 571 have numerical comparisons for the mapped scope, 34 have partial checks and 57 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -101,7 +101,7 @@ The crate has no external Cargo dependencies. The `oracle-probe` feature enables
 
 ## Port2Rust development dependency
 
-Use Python 3.10 or later in a dedicated tool environment for progress reporting and numerical verification. Read-only `--find` and `--pending` queries can run without it. Follow the [offline setup](https://github.com/cohsh/port2rust/blob/872c0fa5aadca89312a3ad4b9850ac6e3baf02dc/docs/dependency.md) using [Port2Rust 0.3.1](https://github.com/cohsh/port2rust/tree/872c0fa5aadca89312a3ad4b9850ac6e3baf02dc) and the archive SHA-256 in [the pin](tools/port2rust_pin.py). Activate the prepared environment before running the Python tools. A missing or mismatched archive stops the affected check. Ordinary Cargo builds and program execution do not need this dependency.
+Use Python 3.10 or later in a dedicated tool environment for progress reporting and numerical verification. Read-only `--find` and `--pending` queries can run without it. Follow the [offline setup](https://github.com/cohsh/port2rust/blob/08916396d15e19eb00b228175df34f944045b4d1/docs/dependency.md) using [Port2Rust 0.3.2](https://github.com/cohsh/port2rust/tree/08916396d15e19eb00b228175df34f944045b4d1) and the archive SHA-256 in [the pin](tools/port2rust_pin.py). Activate the prepared environment before running the Python tools. A missing or mismatched archive stops the affected check. Ordinary Cargo builds and program execution do not need this dependency.
 
 Use the [shared porting guide](https://github.com/cohsh/port2rust/blob/main/skills/port2rust/SKILL.md) with the project guides below. Follow the [feedback and release procedure](https://github.com/cohsh/port2rust/blob/main/docs/feedback.md) for reusable improvements. Check for updates at release checkpoints. Keep active runs on their verified pins.
 
