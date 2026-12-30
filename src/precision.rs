@@ -32,6 +32,9 @@ pub(crate) trait Real:
     const MIN_EXP: Self;
     const MAX_EXP: Self;
     fn from_f64(x: f64) -> Self;
+    fn to_f64(self) -> f64;
+    fn ln(self) -> Self;
+    fn powi(self, exponent: i32) -> Self;
     fn abs(self) -> Self;
     fn sqrt(self) -> Self;
     fn is_nan(self) -> bool;
@@ -55,6 +58,15 @@ macro_rules! real_type {
             const MAX_EXP: Self = <$t>::MAX_EXP as Self;
             fn from_f64(x: f64) -> Self {
                 x as Self
+            }
+            fn to_f64(self) -> f64 {
+                f64::from(self)
+            }
+            fn ln(self) -> Self {
+                self.ln()
+            }
+            fn powi(self, exponent: i32) -> Self {
+                self.powi(exponent)
             }
             fn abs(self) -> Self {
                 self.abs()

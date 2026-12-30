@@ -14,15 +14,24 @@ use crate::fortran::FChar;
 use std::fmt;
 
 pub mod aux_matrix;
+pub mod cholesky;
 pub mod complex_division;
+pub mod equilibration;
+pub mod factor_ops;
+pub mod hermitian;
 pub mod inverse;
+pub mod linear;
+
+pub use complex_division::{CLADIV, DLADIV, DLADIV1, DLADIV2, SLADIV, SLADIV1, SLADIV2, ZLADIV};
+
 pub mod lu;
 pub mod norms;
 pub mod orthogonal;
 pub mod other_norms;
+pub mod selected_eigen;
 pub mod storage_norms;
-
-pub use complex_division::{CLADIV, DLADIV, DLADIV1, DLADIV2, SLADIV, SLADIV1, SLADIV2, ZLADIV};
+pub mod triangle_solve;
+pub mod tridiagonal;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct XerblaOutput {
@@ -47,6 +56,7 @@ pub enum LapackError {
         actual: usize,
     },
     IntegerOverflow,
+    AllocationFailure,
     UndefinedIntegerConversion,
     InvalidArgument(&'static str),
     Blas(crate::blas::vector::VectorError),

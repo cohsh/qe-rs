@@ -11,7 +11,7 @@
 use super::access::*;
 use super::vector::VectorResult;
 
-pub(super) fn abs1<R: Real>(Z: &Complex<R>) -> R {
+pub(crate) fn abs1<R: Real>(Z: &Complex<R>) -> R {
     Z.re.abs() + Z.im.abs()
 }
 

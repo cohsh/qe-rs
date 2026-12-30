@@ -252,7 +252,7 @@ permutations! {
     pub fn ZLASWP(N,A:&mut [Complex64],LDA,K1,K2,IPIV,INCX) {laswp}
 }
 
-fn lacgv<R: Real>(N: i32, X: &mut [Complex<R>], INCX: i32) -> Result<(), LapackError> {
+pub(super) fn lacgv<R: Real>(N: i32, X: &mut [Complex<R>], INCX: i32) -> Result<(), LapackError> {
     if N <= 0 {
         return Ok(());
     }

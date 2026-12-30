@@ -6,7 +6,7 @@
 //! Rust implementations of the pinned numerical dependencies, without FFI.
 #![allow(non_snake_case)]
 
-mod access;
+pub(crate) mod access;
 pub(crate) use access::Scalar;
 
 macro_rules! complex_modules {

@@ -343,7 +343,7 @@ macro_rules! matrix_roles {
 }
 matrix_roles!($, UPLO=>u8,SIDE=>u8,TRANS=>u8,TRANSA=>u8,TRANSB=>u8,DIAG=>u8,
                   A=>input,B=>input,AP=>input,X=>input,Y=>input,ALPHA=>scalar,BETA=>scalar);
-pub(super) use {matrix_arg, matrix_roles};
+pub(crate) use {matrix_arg, matrix_roles};
 
 macro_rules! matrix_entries {
     ($(pub fn $name:ident($($arg:ident $(:$role:ident)?),+) { $source:literal, $element:ty, $kernel:ident $(($mode:literal))? })+) => {
