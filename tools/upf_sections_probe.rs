@@ -1,19 +1,25 @@
-//! Read complete legacy sections without the file-wide feature scan or recovery.
+//! Independent legacy sections without the file-wide feature scan or recovery.
 #[path = "upf_dump.rs"]
 mod dump;
 
+use qe_rs::fortran::{FArray, FChar};
 use qe_rs::upf::pseudo_types::pseudo_upf;
 use qe_rs::upf::read_upf_v1_module::{ReadUpfV1, V1Error};
 use std::io::{self, BufRead, Write};
 
-type ReadSection = fn(&mut ReadUpfV1, &mut pseudo_upf) -> Result<i32, V1Error>;
+type ReadSection = fn(&mut ReadUpfV1, &mut pseudo_upf) -> std::result::Result<i32, V1Error>;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = io::stdin()
-        .lock()
-        .lines()
-        .next()
-        .ok_or("missing fixture")??;
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+fn emit(output: &mut impl Write, state: &pseudo_upf) -> Result<()> {
+    writeln!(output, "@@UPF_DUMP_BEGIN")?;
+    output.write_all(&dump::dump_upf_v1(state, 0))?;
+    writeln!(output, "@@UPF_DUMP_END")?;
+    writeln!(output, "@@SECTION_END")?;
+    Ok(())
+}
+
+fn observe(path: &str, complete: bool, output: &mut impl Write) -> Result<()> {
     let mut reader = ReadUpfV1::from_bytes(&std::fs::read(path)?);
     let mut upf = pseudo_upf::default();
     dump::seed_upf(&mut upf);
@@ -36,9 +42,74 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !reader.messages.is_empty() {
         return Err("unexpected legacy section diagnostic".into());
     }
+    if complete {
+        return emit(output, &upf);
+    }
+
+    // The original file-wide reader cannot inspect the failed READ's
+    // destinations. Validate that the strict Rust reader retained the
+    // missing radii as undefined and never reached the orbital labels.
+    let nbeta = upf.nbeta.ok_or("missing projector count")?;
+    let n = usize::try_from(nbeta)?;
+    for array in [&upf.rcut, &upf.rcutus] {
+        let radii = array.as_ref().ok_or("unallocated projector radii")?;
+        if radii.shape() != [n]
+            || radii.lower_bounds() != [1]
+            || radii.defined().iter().any(|&defined| defined)
+        {
+            return Err("unexpected definition of an absent BETA radius".into());
+        }
+    }
+    let labels = upf
+        .els_beta
+        .as_ref()
+        .ok_or("unallocated projector labels")?;
+    if labels.shape() != [n]
+        || labels
+            .as_defined_slice()?
+            .iter()
+            .any(|label| *label != FChar::blank())
+    {
+        return Err("unexpected label in incomplete BETA record".into());
+    }
+    // Match the selected numerical fields, leaving BETA metadata out of
+    // this state. The complete-reader comparison still requires its dump.
+    let numerical = pseudo_upf {
+        rcut: None,
+        rcutus: None,
+        els_beta: None,
+        ..upf
+    };
+    emit(output, &numerical)?;
+
+    // PP_INFO has its own independently defined fixed-width record. Never
+    // copy these fields into the numerical or file-wide reader state.
+    let mut info = pseudo_upf::default();
+    dump::seed_upf(&mut info);
+    info.nbeta = Some(nbeta);
+    info.rcut = Some(FArray::uninitialized([n], [1])?);
+    info.rcutus = Some(FArray::uninitialized([n], [1])?);
+    info.els_beta = Some(FArray::uninitialized([n], [1])?);
+    if reader.scan_begin(b"INFO", true) != Some(0)
+        || reader.read_pseudo_ppinfo(&mut info)? != 0
+        || !reader.messages.is_empty()
+    {
+        return Err("invalid PP_INFO record".into());
+    }
+    emit(output, &info)
+}
+
+fn main() -> Result<()> {
     let mut stdout = io::stdout().lock();
-    writeln!(stdout, "@@UPF_DUMP_BEGIN")?;
-    stdout.write_all(&dump::dump_upf_v1(&upf, 0))?;
-    writeln!(stdout, "@@UPF_DUMP_END")?;
+    for request in io::stdin().lock().lines() {
+        let request = request?;
+        let (mode, path) = request.split_once(' ').ok_or("missing section input")?;
+        let complete = match mode {
+            "0" => true,
+            "1" => false,
+            _ => return Err("unknown section request".into()),
+        };
+        observe(path, complete, &mut stdout)?;
+    }
     Ok(())
 }

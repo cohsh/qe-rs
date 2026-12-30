@@ -13,7 +13,7 @@ class UpfComparison(unittest.TestCase):
 
     def test_complete_sections_require_all_arrays_and_no_skips(self):
         arrays = "".join(f"upf.{name} A\n" for name in sections.REQUIRED)
-        frame = f"@@UPF_DUMP_BEGIN\nIERR 0\n{arrays}@@UPF_DUMP_END\n"
+        frame = f"@@UPF_DUMP_BEGIN\nIERR 0\n{arrays}@@UPF_DUMP_END\n@@SECTION_END\n"
         cases = [sections.FIXTURE]
         parsed = sections.parse_output(frame, cases)
         with self.assertRaisesRegex(RuntimeError, "incomplete"):
@@ -21,6 +21,18 @@ class UpfComparison(unittest.TestCase):
         for replacement in ("", "upf.beta A\nupf.beta A\n", "SKIP\n", "UNDEFINED\n"):
             with self.assertRaises(RuntimeError):
                 sections.parse_output(frame.replace("upf.beta A\n", replacement), cases)
+
+    def test_real_projector_prefix_and_information_are_independent(self):
+        case = "tests/fixtures/upf/C.UPF"
+        def frame(arrays):
+            allocated = "".join(f"upf.{name} A\n" for name in arrays)
+            return f"@@UPF_DUMP_BEGIN\nIERR 0\n{allocated}@@UPF_DUMP_END\n@@SECTION_END\n"
+        numeric = frame(sections.NUMERIC)
+        info = frame(sections.INFO)
+        self.assertEqual(len(sections.parse_output(numeric+info,[case])),2)
+        for invalid in (numeric, info+numeric, numeric+numeric, frame(sections.REQUIRED)+info):
+            with self.assertRaises((RuntimeError, ValueError)):
+                sections.parse_output(invalid,[case])
 
     def test_only_the_unoptimized_reader_shares_objects_with_the_writer(self):
         files = ["types.f90", "upf_dump.f90", "upf_reader_driver.f90"]
