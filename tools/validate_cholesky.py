@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Compare all Cholesky and band factorization paths, including the blocked cases."""
-from collections import Counter
 import random
 
 import oracle as harness
 from validate_linear import check_native, expanded, native_data, variants
-from validate_norms import PRECISIONS
+from validate_linear import shape_coverage, variable_batch, variable_driver
 
 
 ROUTINES = variants("potf2", "potrf2", "potrf", "posv", "pbtf2", "pbtrf", "pbsv")
@@ -28,15 +27,8 @@ def output_width(key):
 
 
 def coverage(report):
-    counts = report["cases_by_shape"]
     required = {shape_key(*dims, part) for dims in SHAPES for part in "Ul"}
-    if not required.issubset(counts) or not all(type(n) is int and n > 0 for n in counts.values()):
-        return False
-    expected = sum(output_width(key) * count for key, count in counts.items())
-    return (counts == report["case_categories"] and sum(counts.values()) == report["cases"]
-            and expected == report["expected_output_values"]
-            and bool(report["comparisons"])
-            and all(row["output_values"] == expected for row in report["comparisons"]))
+    return shape_coverage(report, required, output_width)
 
 
 def native(p, kind, complex_type):
@@ -67,46 +59,17 @@ def native(p, kind, complex_type):
 
 
 def driver():
-    calls, bodies = [], []
-    for r, c, kind in PRECISIONS:
-        for p in (r, c):
-            words = "7+elements" if p == r else "7+2*elements"
-            calls.append(f"    call observe_{p}(values,results(first:first+{words}-1))")
-            calls.append(f"    first=first+{words}")
-            bodies.append(native(p, kind, p == c))
-    return """program factorization
-  use iso_fortran_env, only: real32,real64,int64,input_unit,output_unit,iostat_end
-  implicit none
-  integer :: n,kd,nrhs,ld,columns,slots,elements,status,first
-  character :: uplo
-  integer(int64) :: header(4)
-  integer(int64), allocatable :: bits(:)
-  real(real64) :: controls(4)
-  real(real64), allocatable :: values(:),results(:)
-  do
-    read(input_unit,'(4(Z16,1X))',iostat=status,advance='no') header
-    if (status==iostat_end) exit
-    if (status/=0) error stop 'invalid Cholesky header'
-    controls=transfer(header,controls)
-    n=int(controls(1))
+    declarations = """integer :: n,kd,nrhs,ld,columns,slots
+  character :: uplo"""
+    setup = """    n=int(controls(1))
     kd=int(controls(2))
     nrhs=int(controls(3))
     uplo=achar(int(controls(4)))
     ld=n+2
     columns=max(n,1)
     slots=ld*columns
-    elements=7*slots+6*ld
-    allocate(bits(2*(2*slots+3*ld)),results(28+6*elements))
-    read(input_unit,'(*(Z16,1X))') bits
-    values=transfer(bits,controls,size(bits))
-    first=1
-""" + "\n".join(calls) + """
-    if (first/=size(results)+1) error stop 'incomplete Cholesky record'
-    write(output_unit,'(*(Z16.16,1X))') transfer(results,bits,size(results))
-    deallocate(bits,values,results)
-  end do
-contains
-""" + "".join(bodies) + "end program\n"
+    elements=7*slots+6*ld"""
+    return variable_driver(native, 4, declarations, setup, "2*slots+3*ld", "7")
 
 
 def corpus(seed, random_cases):
@@ -136,21 +99,6 @@ def corpus(seed, random_cases):
         yield row(index+i, n, rng.randrange(n), rng.randrange(4), rng.choice("Ul"), i % 4 == 0)
 
 
-def parse(output, cases):
-    records = []
-    for line, case in zip(output.splitlines(), cases, strict=True):
-        record, = harness.parse_hex_records(line, [case], width=output_width(case[1]))
-        records.append(record)
-    return records
-
-
-def batch(args, source, compiler, env, report, *, cases, **kwargs):
-    counts = Counter(shape for _, shape, _ in cases)
-    report.update(cases_by_shape=dict(counts),
-                  expected_output_values=sum(output_width(key)*n for key, n in counts.items()))
-    return harness.vector_batch(args, source, compiler, env, report, cases=cases, parse_output=parse, **kwargs)
-
-
 def main():
     blas = (*variants("gemv", "gemm", "trsm", "tbsv"), *variants("scal", "dot", "syr", "syrk", prefixes="sd"),
             *variants("dotc", "her", "herk", prefixes="cz"), "csscal", "zdscal")
@@ -163,7 +111,7 @@ def main():
                                "complex_dot", "complex_update", "triangular", "complex_triangular_mv",
                                "triangular_band_solve_mv")))
     return check_native(__doc__, __file__, 0x504F5452, ROUTINES, corpus, driver(), extra=extra,
-                        dependencies=dependencies, blas=blas, batch=batch,
+                        dependencies=dependencies, blas=blas, batch=variable_batch(output_width),
                         scope="Orders zero through eight and blocked order 68 with bandwidth 65, partial and successful factors")
 
 

@@ -401,44 +401,44 @@
     },
     {
       "rust_paths": [
-        "src/lapack.rs"
+        "src/lapack/positive_tridiagonal.rs"
       ],
       "source_blob": "019ed4fbaef955b1a84f50ede474e51a6a640ec6",
       "source_path": "external/lapack/SRC/dptsv.f",
-      "status": "numerically_validated",
+      "status": "implemented",
       "translated_routines": [
         "DPTSV"
       ]
     },
     {
       "rust_paths": [
-        "src/lapack.rs"
+        "src/lapack/positive_tridiagonal.rs"
       ],
       "source_blob": "33a67adfa56ba525e040ffe5d9da1d8fa5957843",
       "source_path": "external/lapack/SRC/dpttrf.f",
-      "status": "numerically_validated",
+      "status": "implemented",
       "translated_routines": [
         "DPTTRF"
       ]
     },
     {
       "rust_paths": [
-        "src/lapack.rs"
+        "src/lapack/positive_tridiagonal.rs"
       ],
       "source_blob": "34cbe9b902cd7717a9be87b825fa17a362863661",
       "source_path": "external/lapack/SRC/dpttrs.f",
-      "status": "numerically_validated",
+      "status": "implemented",
       "translated_routines": [
         "DPTTRS"
       ]
     },
     {
       "rust_paths": [
-        "src/lapack.rs"
+        "src/lapack/positive_tridiagonal.rs"
       ],
       "source_blob": "99e212d60bcf7ad4de0c59056e66fcb70347e495",
       "source_path": "external/lapack/SRC/dptts2.f",
-      "status": "numerically_validated",
+      "status": "implemented",
       "translated_routines": [
         "DPTTS2"
       ]
@@ -2141,7 +2141,10 @@
         "pade_coeff",
         "pade_eval",
         "degenerate_average_cmplx",
-        "degenerate_average_real"
+        "degenerate_average_real",
+        "compute_dos",
+        "broadening",
+        "broadening_imp"
       ],
       "whole_source_implemented": false
     },
@@ -4486,10 +4489,13 @@
       ],
       "source_blob": "85e7498a89e43632a5392f11828da9b247212223",
       "source_path": "EPW/src/wigner.f90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "wigner_divide_ndegen",
-        "wigner_divide_ndegen_epmat"
+        "wigner_divide_ndegen_epmat",
+        "wigner_seitzkq",
+        "wigner_seitzg",
+        "wigner_seitz_wrap"
       ],
       "whole_source_implemented": false
     },
@@ -6795,11 +6801,11 @@
     },
     {
       "rust_paths": [
-        "src/lapack/hermitian.rs"
+        "src/lapack/reflector.rs"
       ],
       "source_blob": "f1be80d37bdd56e329efa9304cf1907f8653ba62",
       "source_path": "external/lapack/SRC/zlarf.f",
-      "status": "partially_numerically_validated",
+      "status": "implemented",
       "translated_routines": [
         "ZLARF"
       ],
@@ -6807,11 +6813,11 @@
     },
     {
       "rust_paths": [
-        "src/lapack/hermitian.rs"
+        "src/lapack/reflector.rs"
       ],
       "source_blob": "1a48c4d6bcc44c6aa4c79f91489334d0c31d0494",
       "source_path": "external/lapack/SRC/zung2l.f",
-      "status": "partially_numerically_validated",
+      "status": "implemented",
       "translated_routines": [
         "ZUNG2L"
       ],
@@ -6819,11 +6825,11 @@
     },
     {
       "rust_paths": [
-        "src/lapack/hermitian.rs"
+        "src/lapack/reduction_q.rs"
       ],
       "source_blob": "728854332f2aedeb2b84d0163268ffa4755fccc9",
       "source_path": "external/lapack/SRC/zungtr.f",
-      "status": "partially_numerically_validated",
+      "status": "implemented",
       "translated_routines": [
         "ZUNGTR"
       ],
@@ -7807,7 +7813,7 @@
       ],
       "source_blob": "e3749529c5bf55adcb18cbd887da8bbb390acc8a",
       "source_path": "EPW/src/utilities/low_lvl.f90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "s",
         "px",
@@ -7824,7 +7830,11 @@
         "fzx2my2",
         "fxyz",
         "fxx2m3y2",
-        "fy3x2my2"
+        "fy3x2my2",
+        "degen_sort",
+        "eqvect_strict",
+        "rotate_cart",
+        "s_crystocart"
       ],
       "whole_source_implemented": false
     },
@@ -8047,9 +8057,11 @@
       ],
       "source_blob": "d61b9a92d3753bc4cc6d86721922150a46fefc78",
       "source_path": "PW/src/c_bands.f90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
-        "diag_bands_k"
+        "diag_bands_k",
+        "test_exit_cond",
+        "c_bands_nscf"
       ],
       "whole_source_implemented": false
     },
@@ -8151,14 +8163,15 @@
       ],
       "source_blob": "9d591130a4d4b310c6e5c560d7ba38cd7fd26f97",
       "source_path": "external/wannier90/src/postw90/postw90_common.F90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "pw90common_get_occ",
         "kmesh_spacing_singleinteger",
         "kmesh_spacing_mesh",
         "pw90common_fourier_R_to_k",
         "pw90common_fourier_R_to_k_new",
-        "pw90common_fourier_R_to_k_new_second_d"
+        "pw90common_fourier_R_to_k_new_second_d",
+        "wigner_seitz"
       ],
       "whole_source_implemented": false
     },
@@ -8317,11 +8330,11 @@
     },
     {
       "rust_paths": [
-        "src/lapack/selected_eigen.rs"
+        "src/lapack/reflector.rs"
       ],
       "source_blob": "7e9a5cb710009406026c2a84ace5b557b93f2792",
       "source_path": "external/lapack/SRC/zunm2l.f",
-      "status": "partially_numerically_validated",
+      "status": "implemented",
       "translated_routines": [
         "ZUNM2L"
       ],
@@ -8410,11 +8423,4852 @@
         "ZUPMTR"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "9e31cbb46f3b134f4072a6c6f2908e670cd3dcd3",
+      "source_path": "external/lapack/SRC/ssytf2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SSYTF2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "ae4550f28cce7bc3e484cd27f32f5c62c7340f12",
+      "source_path": "external/lapack/SRC/ssytrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SSYTRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "31aa2dd1403fca96b9ede7912272ca3b3aa70a57",
+      "source_path": "external/lapack/SRC/ssytri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SSYTRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "167851adb77cd3ced04daadf3c9081db80a163f6",
+      "source_path": "external/lapack/SRC/ssytrs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SSYTRS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "dc3b85553dea4084d0ded5e2faf6f99554f7ba31",
+      "source_path": "external/lapack/SRC/ssptrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SSPTRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "d62937bf23525ea96858d9d6629b722a2244b6fe",
+      "source_path": "external/lapack/SRC/ssptri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SSPTRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "d1ff03c86692ae255425b162cdf365b3b8b34353",
+      "source_path": "external/lapack/SRC/ssptrs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SSPTRS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "1685af72243cf735038e07c207cbf5ce1daca5d6",
+      "source_path": "external/lapack/SRC/sspsv.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SSPSV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "39ef4de7cc13ddb74ac119327dba3dfd3be4f7b8",
+      "source_path": "external/lapack/SRC/dsytf2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DSYTF2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "a3bd30a2fdd315bf59addac23cc5f395b38cbe96",
+      "source_path": "external/lapack/SRC/dsytrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DSYTRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "f093a139924ec111e5572bc5dfd54fdad00a42c7",
+      "source_path": "external/lapack/SRC/dsytri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DSYTRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "e5988f20f3845febe72a30bc75284cea981ed358",
+      "source_path": "external/lapack/SRC/dsytrs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DSYTRS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "9158ff1f3834d01417a69add2ebdfd74db955b54",
+      "source_path": "external/lapack/SRC/dsptrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DSPTRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "e68efface80c692d245f27714733f6d123990598",
+      "source_path": "external/lapack/SRC/dsptri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DSPTRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "17f8c6a5f4b1287544ffdf1ec9f8929b2caa20cd",
+      "source_path": "external/lapack/SRC/dsptrs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DSPTRS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "e96943925ce06d5c16e0c4782e8126c87b84d8d4",
+      "source_path": "external/lapack/SRC/dspsv.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DSPSV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "15585bd2f8fadbbd8f4ec7e043cda8c49d28af87",
+      "source_path": "external/lapack/SRC/chetf2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CHETF2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "aa8f7f23b959ac0c5b0a72c0ab5aceeea7e93f14",
+      "source_path": "external/lapack/SRC/chetrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CHETRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "a5762b20d65bf758b6ed43568768794a7dde4faa",
+      "source_path": "external/lapack/SRC/chetri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CHETRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "a7864621a084da737195d7e4d3b10932a4b76859",
+      "source_path": "external/lapack/SRC/chetrs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CHETRS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "97c4e96edae22bfc274933ef2c604c73184537ca",
+      "source_path": "external/lapack/SRC/chptrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CHPTRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "878c88157e433f7fdb55de9d7ab0e65933995cf4",
+      "source_path": "external/lapack/SRC/chptri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CHPTRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "bfb8777e5f42520e337562fcbbb976c436d44a41",
+      "source_path": "external/lapack/SRC/chptrs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CHPTRS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "af62b5a1e548cc85e1eb7195a8cda87ef359fbdf",
+      "source_path": "external/lapack/SRC/chpsv.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CHPSV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "612d9c5df0c17b45a36602e2c6a6daea12c9a743",
+      "source_path": "external/lapack/SRC/zhetf2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHETF2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "3866abd73f0c01d9ea62542b29aeb24bcb768af7",
+      "source_path": "external/lapack/SRC/zhetrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHETRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "020fe65d9676ab57dfbf932de3a214c540612ab9",
+      "source_path": "external/lapack/SRC/zhetri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHETRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "5af9542d4afc71e42b52bd2d499427f9d1c6201d",
+      "source_path": "external/lapack/SRC/zhetrs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHETRS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "2fa2ee8edeb353a15bc581d8820015ca5e597045",
+      "source_path": "external/lapack/SRC/zhptrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHPTRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "4df455d2236c9d50b9294add15e1c3f908c5adb5",
+      "source_path": "external/lapack/SRC/zhptri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHPTRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "71289d57c6978717d70439745460b4e6f31217e7",
+      "source_path": "external/lapack/SRC/zhptrs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHPTRS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/indefinite.rs"
+      ],
+      "source_blob": "37ca126d640e3c42f1746e18e2a8079464997d8d",
+      "source_path": "external/lapack/SRC/zhpsv.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHPSV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cell/cell2ibrav.rs",
+        "src/bin/cell2ibrav.rs"
+      ],
+      "source_blob": "1868d18180fb1ab7201b93bce1256121f9877f2c",
+      "source_path": "PW/tools/cell2ibrav.f90",
+      "status": "implemented",
+      "translated_program": "cell2ibrav",
+      "translated_routines": [],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/lambda.rs",
+        "src/bin/lambda.rs"
+      ],
+      "source_blob": "2168e1e34dd0576c8dd3b250f126956035e1ca48",
+      "source_path": "PHonon/PH/lambda.f90",
+      "status": "implemented",
+      "translated_program": "elph",
+      "translated_routines": [
+        "remove_comments_from_string"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/sumpdos.rs",
+        "src/bin/sumpdos.rs"
+      ],
+      "source_blob": "2f1a5aae1feeff4387f8d4de6dbef7b77475796c",
+      "source_path": "PP/src/sumpdos.f90",
+      "status": "implemented",
+      "translated_program": "sumpdos",
+      "translated_routines": [
+        "errore"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "e59c575175a44480564e80d66d0b708ba1007e0f",
+      "source_path": "external/lapack/SRC/ilaslc.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ILASLC"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "910bc800d082f7e4d2c7ca05f899a7ba1ca2ed15",
+      "source_path": "external/lapack/SRC/ilaslr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ILASLR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "c6476113d1550202c781f019651ab7643f4f0cc5",
+      "source_path": "external/lapack/SRC/iladlc.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ILADLC"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "e8951d86cc288494faa54879b96ea50f187b0207",
+      "source_path": "external/lapack/SRC/iladlr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ILADLR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "35d86d2307300394ca69e7b5ea8cf55c6f24904c",
+      "source_path": "external/lapack/SRC/ilaclc.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ILACLC"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "3aad730b43e07fd39f5bd4d4ddfc1e8ffbbc8f4c",
+      "source_path": "external/lapack/SRC/ilaclr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ILACLR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "07dfc93e31af02affe9c3f3ed601d1a144b6dfc2",
+      "source_path": "external/lapack/SRC/ilazlc.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ILAZLC"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "4ca4ed1a44fe585f534375701fc5fd8945ba7b79",
+      "source_path": "external/lapack/SRC/ilazlr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ILAZLR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "d66c7bf39709454dc147e231fd28a11a69660dfd",
+      "source_path": "external/lapack/SRC/slarf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SLARF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "6a172b7b279c4c629eac9b5a42d3bcc2a6b262e4",
+      "source_path": "external/lapack/SRC/sgehd2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGEHD2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "2123ce25e31002499a826ecf6332f03d6e222589",
+      "source_path": "external/lapack/SRC/sgebd2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGEBD2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "e99d0bb2a914323352b61232d134999c36f6d0df",
+      "source_path": "external/lapack/SRC/dlarf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DLARF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "4521b66e1a6f23047257c9e8e30f8ad840a8b19b",
+      "source_path": "external/lapack/SRC/dgehd2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGEHD2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "2bec4e29c718a9bf98657cecd669de82ccadffb5",
+      "source_path": "external/lapack/SRC/dgebd2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGEBD2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "72140d52a272e9fd5d85903f7a7dddd01d76ebe0",
+      "source_path": "external/lapack/SRC/clarf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CLARF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "d4d78b4f2b919105126cc426cd5dcb9cffbf1da2",
+      "source_path": "external/lapack/SRC/cgehd2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGEHD2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "a234f36ac11269d737a446efe14b4a6b23d5f601",
+      "source_path": "external/lapack/SRC/cgebd2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGEBD2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "12bac62a3d01cb5a91d0569c28331e9a99f9bc87",
+      "source_path": "external/lapack/SRC/zgehd2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGEHD2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "3afe79ec526abf86d09e037c50066cf118c723b5",
+      "source_path": "external/lapack/SRC/zgebd2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGEBD2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "3b990f8253fce2a3d537af277e0cc9b9e7ab5828",
+      "source_path": "external/lapack/SRC/sgeqr2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGEQR2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "a301f6008fec100a156fa2f2866ab9866cf41e5d",
+      "source_path": "external/lapack/SRC/sorg2r.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORG2R"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "61560d656e4899cc229298fb5647ea01fe8cd134",
+      "source_path": "external/lapack/SRC/sorm2r.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORM2R"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "53009b9de4517755887e9c2ce6cdff7dccee4ad5",
+      "source_path": "external/lapack/SRC/sgeql2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGEQL2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "e26c70d77bed0dd52b432213a86c06cda7c04b98",
+      "source_path": "external/lapack/SRC/sorg2l.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORG2L"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "0542ae222a477838c8b81b132493f21becdb0caf",
+      "source_path": "external/lapack/SRC/sorm2l.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORM2L"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "5b1ad215a77df9fba66396945aba237e9c62f64a",
+      "source_path": "external/lapack/SRC/sgelq2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGELQ2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "276a01ec8cb7fae069a1b82e432e0c68d82d3878",
+      "source_path": "external/lapack/SRC/sorgl2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORGL2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "b9242ce6978abac7b8c28d7220e3f1aeb8c7256f",
+      "source_path": "external/lapack/SRC/sorml2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORML2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "68f78c6e2b4ee31a50b7a820a18ffd62a85e494e",
+      "source_path": "external/lapack/SRC/sgerq2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGERQ2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "5a03e7d7735e02e78e5829bddb8c3c81e99ece1e",
+      "source_path": "external/lapack/SRC/sorgr2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORGR2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "8062115e04af24cca7f0458f1e5bb7865565e792",
+      "source_path": "external/lapack/SRC/sormr2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORMR2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "c1e91e9bdeb3ce1807d8c1b5d25672b09b4c94b3",
+      "source_path": "external/lapack/SRC/dgeqr2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGEQR2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "4b71011a9ff65aaf9c4cc5cd0aea36143b8115b8",
+      "source_path": "external/lapack/SRC/dorg2r.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORG2R"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "632b70e740caa5d70026bda87b0cc7953af8567f",
+      "source_path": "external/lapack/SRC/dorm2r.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORM2R"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "539ef29f26fed29936f5eb30bdcfcc5231415110",
+      "source_path": "external/lapack/SRC/dgeql2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGEQL2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "36ff4e5d4b281c3f51ded4ae3f8b573dc2aab1c7",
+      "source_path": "external/lapack/SRC/dorg2l.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORG2L"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "1014cb2378398fd77d0c9c022e82faf2097e4701",
+      "source_path": "external/lapack/SRC/dorm2l.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORM2L"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "04aa57fc19324a4f018d1c1f791ac44a35606c7f",
+      "source_path": "external/lapack/SRC/dgelq2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGELQ2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "5d8985d7589f104d067a4cabd0ae797f142b76ba",
+      "source_path": "external/lapack/SRC/dorgl2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORGL2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "2c55c7f1fd380a03a831773bf01747dbdd5c25d3",
+      "source_path": "external/lapack/SRC/dorml2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORML2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "b1713c1fb7f6afecf28199e53226ebd3fd67eff2",
+      "source_path": "external/lapack/SRC/dgerq2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGERQ2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "7c5dce1d7a2abe2325f0b79be5de62a2046ec0ba",
+      "source_path": "external/lapack/SRC/dorgr2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORGR2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "129ee1b494210e268e8d0ffebe3969f0ab8d23f8",
+      "source_path": "external/lapack/SRC/dormr2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORMR2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "1b2030b4782a568f9ef5b36cf947ee5fe0ca8874",
+      "source_path": "external/lapack/SRC/cgeqr2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGEQR2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "eea37d18e05a26fc1662909f268b97d72b223d5e",
+      "source_path": "external/lapack/SRC/cung2r.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNG2R"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "569276f8c69f27b0d16706e068c3479c847357f2",
+      "source_path": "external/lapack/SRC/cunm2r.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNM2R"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "b9521ba4ad2b9996760ed37aaab61ec2001f72da",
+      "source_path": "external/lapack/SRC/cgeql2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGEQL2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "88d285e9fae2cfae35effc5c3398d06f8a4b0bc7",
+      "source_path": "external/lapack/SRC/cung2l.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNG2L"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "75dd5f911e05a51199cc4013c0f31ef7728fa447",
+      "source_path": "external/lapack/SRC/cunm2l.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNM2L"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "9742d359b32192d5f8996cf9f643e61993bd3c25",
+      "source_path": "external/lapack/SRC/cgelq2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGELQ2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "837354da23160a3887bb22ae63e4696618dcc0b1",
+      "source_path": "external/lapack/SRC/cungl2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNGL2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "b55b0c2442b4b453f5104953e7eca458dc905bff",
+      "source_path": "external/lapack/SRC/cunml2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNML2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "b0844ea7b2886b91758eef78d11a9ca23819dfb0",
+      "source_path": "external/lapack/SRC/cgerq2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGERQ2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "defc5859face21103e3a557c6bacaa796397dd5a",
+      "source_path": "external/lapack/SRC/cungr2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNGR2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "40b6583d19939db6b81499052191797347698ff1",
+      "source_path": "external/lapack/SRC/cunmr2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNMR2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "d2774d788998a6b9898c9563cb3977bb3e61fd03",
+      "source_path": "external/lapack/SRC/zgeqr2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGEQR2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "4a3fed0f0d8de3e2479a452464b49507b77ac795",
+      "source_path": "external/lapack/SRC/zung2r.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNG2R"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "e59caf96539dadb9631d466d6e5910328e7614cb",
+      "source_path": "external/lapack/SRC/zunm2r.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNM2R"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "90008c49a6b920270f4690c1033b6063c5e407f2",
+      "source_path": "external/lapack/SRC/zgeql2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGEQL2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "188c8f8c81eb8c95d86e784523cedd987dfd8bda",
+      "source_path": "external/lapack/SRC/zgelq2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGELQ2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "0774cc440541d5db32a99212ec8aeb502e0d6948",
+      "source_path": "external/lapack/SRC/zungl2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNGL2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "cb1eaf229c6ce98fda967868913e0f9e9e253d91",
+      "source_path": "external/lapack/SRC/zunml2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNML2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "73c1e53ed45373dc8e6ca1ef1d5a6db1dbd2421e",
+      "source_path": "external/lapack/SRC/zgerq2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGERQ2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "c65149dd6b5bd869358c2657cf9173242af8686c",
+      "source_path": "external/lapack/SRC/zungr2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNGR2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reflector.rs"
+      ],
+      "source_blob": "0a77773e3121661ac8d8bbd150ab3658788ec2ab",
+      "source_path": "external/lapack/SRC/zunmr2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNMR2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "657548e47e5dab1473dec71b1c9297756f3d6ba5",
+      "source_path": "external/lapack/SRC/sptsv.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SPTSV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "a3b4c1ba2369432573283dcc94f5bc56a3fe536d",
+      "source_path": "external/lapack/SRC/spttrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SPTTRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "2a7f4755d638049dd6199e29d54e3fb3ed985f76",
+      "source_path": "external/lapack/SRC/spttrs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SPTTRS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "ffd73b1e38ae91ea121c9fbf7efa1f08a0b2c8b9",
+      "source_path": "external/lapack/SRC/sptts2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SPTTS2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "c7789c89d8e8c787e57a0c788914b48609d4191c",
+      "source_path": "external/lapack/SRC/sptrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SPTRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "c293e547da94bcec79656205af905038715db32d",
+      "source_path": "external/lapack/SRC/sptsvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SPTSVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "ca038a8df28fe670e1dde3740db28934c5975d28",
+      "source_path": "external/lapack/SRC/dptrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DPTRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "59f344579ea07a0ee098bc7cf56976a74ddbf6a0",
+      "source_path": "external/lapack/SRC/dptsvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DPTSVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "7c6f1ede15d41ae46e5b2c2cca8a3d7b69d5aa29",
+      "source_path": "external/lapack/SRC/cptsv.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CPTSV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "2f7471435f4378bf6584b4e30b9d932e65c6a392",
+      "source_path": "external/lapack/SRC/cpttrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CPTTRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "8edf726836e62b72e2ccaf02a5dca3af9d28479e",
+      "source_path": "external/lapack/SRC/cpttrs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CPTTRS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "c2b2b041ec789e0ed0d12cadd813db9513be9c09",
+      "source_path": "external/lapack/SRC/cptts2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CPTTS2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "a01ef9003b35183c8bc95ad6d3d334806e6796da",
+      "source_path": "external/lapack/SRC/cptrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CPTRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "0482f7f35d20ff2e08b19f78b806eb434054feb7",
+      "source_path": "external/lapack/SRC/cptsvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CPTSVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "4ae2fcfbd5a6a13e60b116796ca3cdcb5bbff391",
+      "source_path": "external/lapack/SRC/zptsv.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZPTSV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "d46a1c3b3248cdcb60306f5f0207e9ab9b0adbbb",
+      "source_path": "external/lapack/SRC/zpttrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZPTTRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "146a8e222d2bc40e481f3eb171ed2421085a7cf7",
+      "source_path": "external/lapack/SRC/zpttrs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZPTTRS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "0d40d03d3cfecff32ea7d4d60d5d7a961db34867",
+      "source_path": "external/lapack/SRC/zptts2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZPTTS2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "f12ac3150a4644d0a1f75976d70effe5bba2a77e",
+      "source_path": "external/lapack/SRC/zptrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZPTRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/positive_tridiagonal.rs"
+      ],
+      "source_blob": "085fb2e5716dd43d4dcfeb3bd3a9f0f6fc632517",
+      "source_path": "external/lapack/SRC/zptsvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZPTSVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/estimates.rs"
+      ],
+      "source_blob": "45c28d50ab2943aafdd58bbd040b89dcd845ab3a",
+      "source_path": "external/lapack/SRC/slacon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SLACON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/estimates.rs"
+      ],
+      "source_blob": "78742812f1bb4245f49b9a98b15859d482f7ec81",
+      "source_path": "external/lapack/SRC/slacn2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SLACN2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/estimates.rs"
+      ],
+      "source_blob": "0077f7c8a364f0f283c5b7ac79338075de7194dd",
+      "source_path": "external/lapack/SRC/dlacon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DLACON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/estimates.rs"
+      ],
+      "source_blob": "952854043afc05418587f2e19d454dceb06c6b9b",
+      "source_path": "external/lapack/SRC/dlacn2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DLACN2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/estimates.rs"
+      ],
+      "source_blob": "2d67b9e695bc839f211ecd9c2149f76b1ad12fdb",
+      "source_path": "external/lapack/SRC/clacon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CLACON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/estimates.rs"
+      ],
+      "source_blob": "132712deb91d25f1869f4a132222a35dee59ee99",
+      "source_path": "external/lapack/SRC/clacn2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CLACN2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/estimates.rs"
+      ],
+      "source_blob": "c7c2f5f202a9731b2f2f2059364e701403e9a286",
+      "source_path": "external/lapack/SRC/zlacon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZLACON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/estimates.rs"
+      ],
+      "source_blob": "9d92773efca3bfb91f50dfff3dcd2b0118804b1c",
+      "source_path": "external/lapack/SRC/zlacn2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZLACN2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/estimates.rs"
+      ],
+      "source_blob": "41414738781a196762823939603e4560099461fc",
+      "source_path": "external/lapack/SRC/icmax1.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ICMAX1"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/estimates.rs"
+      ],
+      "source_blob": "bec5c68ea79540c41ebcd47d17c641dcf146bab6",
+      "source_path": "external/lapack/SRC/izmax1.f",
+      "status": "implemented",
+      "translated_routines": [
+        "IZMAX1"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/estimates.rs"
+      ],
+      "source_blob": "7fa03198ff5a5f2b2fad92043c1d771eb8532207",
+      "source_path": "external/lapack/SRC/scsum1.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SCSUM1"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/estimates.rs"
+      ],
+      "source_blob": "70a404283ea12b019cc76adf908b04e50f98558e",
+      "source_path": "external/lapack/SRC/dzsum1.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DZSUM1"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/block_reflector.rs"
+      ],
+      "source_blob": "05ee8b2efcad167793f9ea45c39ec7917ef04c07",
+      "source_path": "external/lapack/SRC/slarft.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SLARFT"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/block_reflector.rs"
+      ],
+      "source_blob": "d853a54ecf36156228c9e4dad8223635165ff8d6",
+      "source_path": "external/lapack/SRC/slarfb.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SLARFB"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/block_reflector.rs"
+      ],
+      "source_blob": "e69a6b792ee3005a544f26fdbbde8014b96d2620",
+      "source_path": "external/lapack/SRC/dlarft.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DLARFT"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/block_reflector.rs"
+      ],
+      "source_blob": "e63641213450d06468918a69f010ada751898f80",
+      "source_path": "external/lapack/SRC/dlarfb.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DLARFB"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/block_reflector.rs"
+      ],
+      "source_blob": "296467a9f230e0e24f30dbbbee514e00dff47d97",
+      "source_path": "external/lapack/SRC/clarft.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CLARFT"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/block_reflector.rs"
+      ],
+      "source_blob": "a4d429c09dc8f3f03951c1d0489791526472113f",
+      "source_path": "external/lapack/SRC/clarfb.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CLARFB"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/block_reflector.rs"
+      ],
+      "source_blob": "78ad2f1481d54304eca6927939864560e1df7d84",
+      "source_path": "external/lapack/SRC/zlarft.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZLARFT"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/block_reflector.rs"
+      ],
+      "source_blob": "3da49f2fce3f8e6215cfa6ac7756bc816db8efe0",
+      "source_path": "external/lapack/SRC/zlarfb.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZLARFB"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "0f79c2ca5f7c9c0561b81d4451f8950cf29da309",
+      "source_path": "external/lapack/SRC/sgeqrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGEQRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "dbc9faff46336bb119c979ccf55cc0962fbdcb74",
+      "source_path": "external/lapack/SRC/sorgqr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORGQR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "5132f1a696e87e8a3439df0382546fe498b676da",
+      "source_path": "external/lapack/SRC/sormqr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORMQR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "ccf7a0a0d88acf6773f8b4160e0341f3a52ad45f",
+      "source_path": "external/lapack/SRC/sgeqlf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGEQLF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "b46b00c27331d632c67765acbdc97222797bfb8a",
+      "source_path": "external/lapack/SRC/sorgql.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORGQL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "51625693cd14b2776848c8e69de19cd87255f908",
+      "source_path": "external/lapack/SRC/sormql.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORMQL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "99c03c0a3d553f53174e26b686d88028a4f5bf98",
+      "source_path": "external/lapack/SRC/sgelqf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGELQF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "90806fcc3b304c9eec6e2c0e65c6320c106b3946",
+      "source_path": "external/lapack/SRC/sorglq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORGLQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "5cc4b875c4188e0ff50bdbbb6b4f95f9ed3b2d84",
+      "source_path": "external/lapack/SRC/sormlq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORMLQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "8b842cbd896a7720bb4ab238aa60555f5fec8335",
+      "source_path": "external/lapack/SRC/sgerqf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGERQF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "b5ecdeac41857abc23e83c2f0d7de6f5d0815357",
+      "source_path": "external/lapack/SRC/sorgrq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORGRQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "ec7775b4fa1322ab806427ca1b98d2f8005a07fc",
+      "source_path": "external/lapack/SRC/sormrq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORMRQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "83d7d8dd713d469708945721db395e11c916bc72",
+      "source_path": "external/lapack/SRC/dgeqrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGEQRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "628eeacba702afe0b43b0b93ad7064274c0ecbcb",
+      "source_path": "external/lapack/SRC/dorgqr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORGQR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "7f2ebb9ace5f6116df657954cdd0591916376f91",
+      "source_path": "external/lapack/SRC/dormqr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORMQR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "e8c3f8e53e2505759bc12a25b1d420b57c3a05e2",
+      "source_path": "external/lapack/SRC/dgeqlf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGEQLF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "ea12be91b11112fe1489629001f9a91572e48871",
+      "source_path": "external/lapack/SRC/dorgql.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORGQL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "7d2b5d6c32bb618c026a305de7bca5d28a2cfd09",
+      "source_path": "external/lapack/SRC/dormql.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORMQL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "834c47168f1ce9f1e8d6bc9cb28ce19c13ccb04d",
+      "source_path": "external/lapack/SRC/dgelqf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGELQF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "912b5de84ed345ac1845e87d2668eabf75bdaead",
+      "source_path": "external/lapack/SRC/dorglq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORGLQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "bb5469d273bbb38697c0d67eb78f09102896b6bb",
+      "source_path": "external/lapack/SRC/dormlq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORMLQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "20f2668ef893c0d740803b9c155222f7378da529",
+      "source_path": "external/lapack/SRC/dgerqf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGERQF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "b76fb37ed76f958f98076eb8ee8a131ed6257d63",
+      "source_path": "external/lapack/SRC/dorgrq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORGRQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "421bd104bf1cf8b9547d553492445351902dca70",
+      "source_path": "external/lapack/SRC/dormrq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORMRQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "8333847077efb63eded7cfb4ba3d6c28f175fc47",
+      "source_path": "external/lapack/SRC/cgeqrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGEQRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "f8d06429a990963dc1b0a5acc4082b641facff9f",
+      "source_path": "external/lapack/SRC/cungqr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNGQR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "41fee718eabe1a08a4e4da993675838918e5a265",
+      "source_path": "external/lapack/SRC/cunmqr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNMQR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "fdd03f9e108e77771af871b24264c5be11bbbab5",
+      "source_path": "external/lapack/SRC/cgeqlf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGEQLF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "4a13826ebe5418e462806a0664136a4c6c9a1133",
+      "source_path": "external/lapack/SRC/cungql.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNGQL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "e7279607a82fbbb3a910b2c4a9ab14f2e59ef469",
+      "source_path": "external/lapack/SRC/cunmql.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNMQL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "216630e88e22893bd89c219a5edca60b1501ea17",
+      "source_path": "external/lapack/SRC/cgelqf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGELQF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "10c2deef32b869f864ddfc91efef18e8de08cb3f",
+      "source_path": "external/lapack/SRC/cunglq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNGLQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "8cf4442c27ae23a0c64e44c4942d24a1d3963292",
+      "source_path": "external/lapack/SRC/cunmlq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNMLQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "4ae26e817ccdd30f552ea2ca7343e294034d96ef",
+      "source_path": "external/lapack/SRC/cgerqf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGERQF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "50837445e3253cbbedcecb874a28f722a764172b",
+      "source_path": "external/lapack/SRC/cungrq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNGRQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "3513215a8e46ea65d2141d008302dc6111146835",
+      "source_path": "external/lapack/SRC/cunmrq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNMRQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "3ea1e71e1fad5bb7f4589bdf5c1fb39aee09b8ab",
+      "source_path": "external/lapack/SRC/zgeqrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGEQRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "5f95b64e883f60a521dd694ac106eaed1b00ae9d",
+      "source_path": "external/lapack/SRC/zungqr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNGQR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "e60f10a8228bf73403876ee15dbda5b5b39c4af5",
+      "source_path": "external/lapack/SRC/zunmqr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNMQR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "82bb9d1f7ef8956260f2d43b4f8931844492b7cf",
+      "source_path": "external/lapack/SRC/zgeqlf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGEQLF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "c63a47db56ad0a8973982f7d86266d74ef9992ab",
+      "source_path": "external/lapack/SRC/zungql.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNGQL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "abdc0e5db41b4a70a124cf5caa652dfdf7d41024",
+      "source_path": "external/lapack/SRC/zunmql.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNMQL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "8d9341a61f09afbdcfa840b1c252e8c3540e3217",
+      "source_path": "external/lapack/SRC/zgelqf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGELQF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "b0e5028322e8b8bdc933d3ff5a655a8edfc8c546",
+      "source_path": "external/lapack/SRC/zunglq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNGLQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "c12c06312a14fc03464bcefe065a93fc524ffb38",
+      "source_path": "external/lapack/SRC/zunmlq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNMLQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "ebc7d38aa34b49eb92f1ae11bd64756a78d25d32",
+      "source_path": "external/lapack/SRC/zgerqf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGERQF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "56cd3271fbf991477572c38d349bf7c5296e5aba",
+      "source_path": "external/lapack/SRC/zungrq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNGRQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/unitary.rs"
+      ],
+      "source_blob": "0d246de2140d6e8ca8a14b1bf66721f908621315",
+      "source_path": "external/lapack/SRC/zunmrq.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNMRQ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/cp_electronic_mass.rs"
+      ],
+      "source_blob": "489791ad9fef0fefce9a7327a9c466529de8d83b",
+      "source_path": "CPV/src/cp_emass.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "emass_precond"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/wave_base.rs"
+      ],
+      "source_blob": "49dceaccaf5943d67ba595268776626e26112f36",
+      "source_path": "CPV/src/wave_base.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "wave_steepest",
+        "wave_verlet",
+        "wave_speed2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/electrons_nose.rs"
+      ],
+      "source_blob": "02599f5595393a568eea41cac7243aeb2fca8a5d",
+      "source_path": "CPV/src/electrons_nose.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "electrons_nose_init",
+        "electrons_nose_nrg",
+        "electrons_nose_shiftvar",
+        "electrons_nosevel",
+        "electrons_noseupd"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/phasefactor.rs"
+      ],
+      "source_blob": "c00e6cc4b5731faacc9ca36d60cb00bb1a40209f",
+      "source_path": "CPV/src/phasefactor.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "phfacs_x",
+        "strucf_x"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cpv/entropy.rs"
+      ],
+      "source_blob": "bd1e01abcb1083dc6f7068f5a770114470671510",
+      "source_path": "CPV/src/entropy.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "entropy",
+        "entropy_s"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/gt_refine.rs"
+      ],
+      "source_blob": "e053265ed964f8df99fa1fe7ec6e97833c9446ff",
+      "source_path": "external/lapack/SRC/sgtcon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGTCON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/gt_refine.rs"
+      ],
+      "source_blob": "8d60da87e5c49b3d6b10adb9db23e1a58bf84c2b",
+      "source_path": "external/lapack/SRC/sgtrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGTRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/gt_refine.rs"
+      ],
+      "source_blob": "4f00934c2e7aff5438b88a581f3affa45f55e1ca",
+      "source_path": "external/lapack/SRC/sgtsvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGTSVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/gt_refine.rs"
+      ],
+      "source_blob": "4271823489d443e8473ff3614406534dfb1f2a61",
+      "source_path": "external/lapack/SRC/dgtcon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGTCON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/gt_refine.rs"
+      ],
+      "source_blob": "74889353f2e20d610aa2003cd909eda82b62a815",
+      "source_path": "external/lapack/SRC/dgtrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGTRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/gt_refine.rs"
+      ],
+      "source_blob": "92bc9eac3c05db9dec28882ef76c37ad0ba5f276",
+      "source_path": "external/lapack/SRC/dgtsvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGTSVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/gt_refine.rs"
+      ],
+      "source_blob": "ed3260532be84fd30a4676a1be6136dbafab5940",
+      "source_path": "external/lapack/SRC/cgtcon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGTCON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/gt_refine.rs"
+      ],
+      "source_blob": "22979a721f3afb0d6b9d82b47b64e703a3da43a3",
+      "source_path": "external/lapack/SRC/cgtrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGTRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/gt_refine.rs"
+      ],
+      "source_blob": "5ebb25dad7a851f7a60547e4fe86542f52edd4e8",
+      "source_path": "external/lapack/SRC/cgtsvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGTSVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/gt_refine.rs"
+      ],
+      "source_blob": "efa6a2c8d7ffd49f61997db42d0df2cef95582f1",
+      "source_path": "external/lapack/SRC/zgtcon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGTCON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/gt_refine.rs"
+      ],
+      "source_blob": "fedaaee5407c44d7b2f763cc59f74ed89ec60b39",
+      "source_path": "external/lapack/SRC/zgtrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGTRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/gt_refine.rs"
+      ],
+      "source_blob": "0b245520ff273515618229df20e8fc4449ac130e",
+      "source_path": "external/lapack/SRC/zgtsvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGTSVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/neb/path_base.rs"
+      ],
+      "source_blob": "accd49e8b030e6b47430813aec8f7f970d58c5e0",
+      "source_path": "NEB/src/path_base.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "initial_guess",
+        "real_space_tangent",
+        "elastic_constants",
+        "neb_gradient",
+        "smd_gradient",
+        "new_tangent",
+        "compute_error",
+        "fcp_compute_error",
+        "optimisation_step"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/neb/path_opt_routines.rs"
+      ],
+      "source_blob": "7a8fcb582acd945d6d377e7e71d7f5a8087af08c",
+      "source_path": "NEB/src/path_opt_routines.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "langevin",
+        "steepest_descent",
+        "quick_min"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/neb/path_reparametrisation.rs"
+      ],
+      "source_blob": "5a73a8952cd67c39377b775cbf55075bb40babed",
+      "source_path": "NEB/src/path_reparametrisation.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "spline_interpolation_1D",
+        "spline_interpolation_2D",
+        "reparametrise",
+        "cubic_interpolation"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/neb/fcp_opt_routines.rs"
+      ],
+      "source_blob": "cd4146f3a2200e50af485ebf3720879e5150736d",
+      "source_path": "NEB/src/fcp_opt_routines.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "fcp_line_minimization",
+        "step_newton",
+        "fcp_opt_scale"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/neb/engine.rs"
+      ],
+      "source_blob": "8f2bd3d955782f3979c291edcfb7f83d3614adef",
+      "source_path": "NEB/src/engine_to_path_pos.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "engine_to_path_pos"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/neb/engine.rs"
+      ],
+      "source_blob": "d7cb5e1af0ef278b9cdcff6fd401925683bbc32d",
+      "source_path": "NEB/src/engine_to_path_fix_atom_pos.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "engine_to_path_fix_atom_pos"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/neb/engine.rs"
+      ],
+      "source_blob": "163da6488cab86cc328b2c212740d058849954a9",
+      "source_path": "NEB/src/path_to_engine_fix_atom_pos.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "path_to_engine_fix_atom_pos"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/neb/path_variables.rs"
+      ],
+      "source_blob": "0efc90022bc9db04419129ff0009c0e3bea23044",
+      "source_path": "NEB/src/path_variables.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "path_allocation"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/basic_algebra_routines.rs"
+      ],
+      "source_blob": "3e07d3334858f7114539d374221c7b564a0455f6",
+      "source_path": "Modules/basic_algebra_routines.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "dot_product_",
+        "external_product_",
+        "norm",
+        "matrix_times_vector",
+        "vector_times_matrix",
+        "matrix",
+        "identity"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/electrons.rs"
+      ],
+      "source_blob": "b98ef975a702441e4a20d2af368323e861428e67",
+      "source_path": "PW/src/setup.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "setup"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/electrons.rs"
+      ],
+      "source_blob": "62699c2f3f25b2184de8f670bf53d3d4e8bf2132",
+      "source_path": "PW/src/wfcinit.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "init_wfc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/electrons.rs"
+      ],
+      "source_blob": "6d7d85d52d0456b15256c82cdb1ef6f295f7c4a9",
+      "source_path": "PW/src/rotate_wfc.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "rotate_wfc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/davidson.rs"
+      ],
+      "source_blob": "d4c4a146c2b241a292b76ba75d66a85f846c694e",
+      "source_path": "KS_Solvers/DENSE/rotate_wfc_k.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "rotate_wfc_k"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/random_numbers.rs"
+      ],
+      "source_blob": "59be10d174a06357e938c6b47ffdfdb0a364c05b",
+      "source_path": "Modules/random_numbers.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "randy"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/rhoat_mod.rs"
+      ],
+      "source_blob": "a2be229e7f34bdd64bd27f4a060a4835a883bb44",
+      "source_path": "upflib/rhoat_mod.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "init_tab_rhoat",
+        "interp_rhoat"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/rhoat_mod.rs"
+      ],
+      "source_blob": "ffe1f928e34cf567afb8006b127a9efda81591e0",
+      "source_path": "PW/src/atomic_rho.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "atomic_rho_g"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/rhoat_mod.rs"
+      ],
+      "source_blob": "9ff32c3856dec28da74be77d78b5cf81baad8b67",
+      "source_path": "PW/src/potinit.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "potinit"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/read_namelists_module.rs"
+      ],
+      "source_blob": "6ff37bbd5f700f61932dc49eb262700f703ca886",
+      "source_path": "Modules/read_namelists.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "read_namelists"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/read_cards_module.rs"
+      ],
+      "source_blob": "1b9a52ad22cdc81a1f367161d0b6f3a4cf8e2d2f",
+      "source_path": "Modules/read_cards.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "read_cards",
+        "card_atomic_species",
+        "card_atomic_positions",
+        "card_cell_parameters",
+        "card_kpoints"
+      ],
+      "whole_source_implemented": false,
+      "unimplemented_local_types": {
+        "occupancy_type": "card_ksout"
+      }
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "3efea72f28801f71454a6119440a1ca045587de4",
+      "source_path": "external/lapack/SRC/sorghr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORGHR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "da9a6558f6dee0d5bd19a0b92f38d12f074299be",
+      "source_path": "external/lapack/SRC/sorgtr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORGTR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "dccdbb58a7894b61f97af06f3e805b24c1c6c546",
+      "source_path": "external/lapack/SRC/sorgbr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORGBR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "10e0b3c602cea541484f7f965cbd09c7325938ea",
+      "source_path": "external/lapack/SRC/sormhr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORMHR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "5d46ff98fbb94fd52e27ead3c2e6fc4e21d9f3b8",
+      "source_path": "external/lapack/SRC/sormtr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORMTR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "425e04cd2df766616c29f593f5c4ba3a75b61b41",
+      "source_path": "external/lapack/SRC/sormbr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SORMBR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "7f60c685407372146a857933a8a3a2a481a99e0a",
+      "source_path": "external/lapack/SRC/dorghr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORGHR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "72623eac06d1876429075783549b24c8011fb4cd",
+      "source_path": "external/lapack/SRC/dorgtr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORGTR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "cfebda5abdbb8303a07a7d26bea47b1b11e269f2",
+      "source_path": "external/lapack/SRC/dorgbr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORGBR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "d1e214e0f2709216ee4e7dc97581c6d44cd67089",
+      "source_path": "external/lapack/SRC/dormhr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORMHR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "d2443c1dac51b6957a34bcc3342e695578969f8b",
+      "source_path": "external/lapack/SRC/dormtr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORMTR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "f035d0ae66fa2f9574bfe4ffc85e0865b9b8ea32",
+      "source_path": "external/lapack/SRC/dormbr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DORMBR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "40c71d4a7730bbb4a5768bc2afa100ad3b100eb2",
+      "source_path": "external/lapack/SRC/cunghr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNGHR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "2749bc366cd5af58c3e1333fb2c3a298d471558b",
+      "source_path": "external/lapack/SRC/cungtr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNGTR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "df25799ca146d1c58d8481907388567af1f13175",
+      "source_path": "external/lapack/SRC/cungbr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNGBR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "aa6588631e231b14834473de7226bdaa6ba232f4",
+      "source_path": "external/lapack/SRC/cunmhr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNMHR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "81d2ca6d2cb5f2370280538a54be77763c0104e1",
+      "source_path": "external/lapack/SRC/cunmtr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNMTR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "4136fcd4b983c2df68b366c65832d4deb4994cc1",
+      "source_path": "external/lapack/SRC/cunmbr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CUNMBR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "084ecebcd12dd0140273e06651e7a7596c85c02a",
+      "source_path": "external/lapack/SRC/zunghr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNGHR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "3cdb8127dda3baa2eaf3b7c28247b24f61ed1a31",
+      "source_path": "external/lapack/SRC/zungbr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNGBR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "49b7943e84b0a33099e33e08159da338b82d4b48",
+      "source_path": "external/lapack/SRC/zunmhr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNMHR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "1c857030f11d44bbc311e82071aba6182da0e291",
+      "source_path": "external/lapack/SRC/zunmtr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNMTR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/reduction_q.rs"
+      ],
+      "source_blob": "727aaeba170256c9e65517419bf286ca7b8103f9",
+      "source_path": "external/lapack/SRC/zunmbr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUNMBR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/cell/ibrav2cell.rs",
+        "src/bin/ibrav2cell.rs"
+      ],
+      "source_blob": "31582f09bb19f57dcc9d6be7fab3f7119e128cdf",
+      "source_path": "PW/tools/ibrav2cell.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "rotx",
+        "roty",
+        "rotz",
+        "rot"
+      ],
+      "whole_source_implemented": false,
+      "translated_program": "ibrav2cell"
+    },
+    {
+      "rust_paths": [
+        "src/cell/pwi2xsf.rs",
+        "src/bin/pwi2xsf.rs"
+      ],
+      "source_blob": "a816b28a7ee59813fe8f7ab1c9e00c88e4a273d5",
+      "source_path": "PW/tools/pwi2xsf.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "latgen_conventional",
+        "read_atoms",
+        "write_XSF_header",
+        "string_length"
+      ],
+      "whole_source_implemented": false,
+      "translated_program": "pwi2xsf"
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lu.rs"
+      ],
+      "source_blob": "8d28a4a0cd0b2b7c091a1c989718340e0eb34b03",
+      "source_path": "external/lapack/SRC/sgetf2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGETF2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lu.rs"
+      ],
+      "source_blob": "aa826f6e6be70a3b4278c1e5964e55d7d6c68153",
+      "source_path": "external/lapack/SRC/sgetrf2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGETRF2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lu.rs"
+      ],
+      "source_blob": "9e13f0fcaa7a2fedd1f5183387f29de1bdd134dc",
+      "source_path": "external/lapack/SRC/sgetrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGETRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lu.rs"
+      ],
+      "source_blob": "6ef2cf98b5740e9f561710ff936f4c3081bd3b3e",
+      "source_path": "external/lapack/SRC/sgesv.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGESV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "ecf10e31499b025c2b6c76c3227fbf64e55f0686",
+      "source_path": "external/lapack/SRC/sgbtf2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGBTF2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "2572f37b796ba8180c8a9335e45cb169c5ecc6c4",
+      "source_path": "external/lapack/SRC/sgbtrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGBTRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "477b0333186301cbe43740828520742fa71094dc",
+      "source_path": "external/lapack/SRC/sgbtrs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGBTRS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "9b922966ec4a2c87035e8b325f83b5cd0d22bb63",
+      "source_path": "external/lapack/SRC/sgbsv.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGBSV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lu.rs"
+      ],
+      "source_blob": "5458a5f3eb0e5099519539205cf0218fdf5b6862",
+      "source_path": "external/lapack/SRC/dgetf2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGETF2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lu.rs"
+      ],
+      "source_blob": "23999e167f4681c72ccd8f8227ef79dab41f52be",
+      "source_path": "external/lapack/SRC/dgesv.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGESV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "eae7d2794133ea2f704150c6ee18304a567cdeec",
+      "source_path": "external/lapack/SRC/dgbtf2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGBTF2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "86fad80e3f377facf19662d7cb5eb1da8ff8047d",
+      "source_path": "external/lapack/SRC/dgbtrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGBTRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "0837349613f97d55247cdae6777d2f266ad02d03",
+      "source_path": "external/lapack/SRC/dgbtrs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGBTRS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "b14fcaa5acf08f6fe91ee05f685b7dc0b005ea79",
+      "source_path": "external/lapack/SRC/dgbsv.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGBSV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lu.rs"
+      ],
+      "source_blob": "083e6cce1edc0346a09863655eb20cc971c0f549",
+      "source_path": "external/lapack/SRC/cgetf2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGETF2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lu.rs"
+      ],
+      "source_blob": "eda77e2270d3023072766f0d349ef134c6706cf4",
+      "source_path": "external/lapack/SRC/cgetrf2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGETRF2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lu.rs"
+      ],
+      "source_blob": "4e72995f53d887c009196dc07a909332bed0caf6",
+      "source_path": "external/lapack/SRC/cgetrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGETRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lu.rs"
+      ],
+      "source_blob": "2b0fb215360d8925bf5c5bd43c39107f43e58272",
+      "source_path": "external/lapack/SRC/cgesv.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGESV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "cd34d284dcbb72a2565db2d28444059d56e681f9",
+      "source_path": "external/lapack/SRC/cgbtf2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGBTF2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "601d063f242397615464a8b15101435e77149870",
+      "source_path": "external/lapack/SRC/cgbtrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGBTRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "75d195316e74371e4f5f790dc1c0fd0c616ce08c",
+      "source_path": "external/lapack/SRC/cgbtrs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGBTRS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "7368783ada61b1d0c9d4d07fb6e1add1394fcd89",
+      "source_path": "external/lapack/SRC/cgbsv.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGBSV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lu.rs"
+      ],
+      "source_blob": "a98e36e2ecd5445b341823ca091ebba1e3000206",
+      "source_path": "external/lapack/SRC/zgetf2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGETF2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lu.rs"
+      ],
+      "source_blob": "44e2731efea37e356835df28cfb98d8f319a9806",
+      "source_path": "external/lapack/SRC/zgetrf2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGETRF2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lu.rs"
+      ],
+      "source_blob": "c7b07b6589af9f9dc27b9be8c76d142e75958741",
+      "source_path": "external/lapack/SRC/zgetrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGETRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/lu.rs"
+      ],
+      "source_blob": "40dd14f063eb43c69bd221db1dc5ad696ddadb9e",
+      "source_path": "external/lapack/SRC/zgesv.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGESV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "cfddec898b4eebfd4e40340206cde34c0dfab75a",
+      "source_path": "external/lapack/SRC/zgbtf2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGBTF2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "533f5ee280aef05a9ac1bec5d10dd0223403ae79",
+      "source_path": "external/lapack/SRC/zgbtrf.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGBTRF"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "8dc9746ee683fb09aeab704a20d2c2417df1b9a8",
+      "source_path": "external/lapack/SRC/zgbtrs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGBTRS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/band_lu.rs"
+      ],
+      "source_blob": "7bc4c44ebfcd6bfdaa6069b8d12e4d07a009e498",
+      "source_path": "external/lapack/SRC/zgbsv.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGBSV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/forces.rs"
+      ],
+      "source_blob": "977784e4e4d2bf2953d75444486bfc3283f6a9ec",
+      "source_path": "PW/src/forces.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "forces"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/forces.rs"
+      ],
+      "source_blob": "516ae93e45babea1a78dadc813b974cb28c73f46",
+      "source_path": "PW/src/force_ew.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "force_ew"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/forces.rs"
+      ],
+      "source_blob": "ec730f681cfb85946166b0991a2ed3aa5701907c",
+      "source_path": "PW/src/force_us.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "force_us"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/forces.rs"
+      ],
+      "source_blob": "fff75dc504bf34224620e6d3066243f6d20bd9fd",
+      "source_path": "PW/src/force_corr.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "force_corr"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/forces.rs"
+      ],
+      "source_blob": "4b4914e5bac9e497fe6b8f17ef39601482450187",
+      "source_path": "PW/src/force_lc.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "force_lc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "e3de4a306b54a427fcf6a4834d1aba27102ff1da",
+      "source_path": "external/lapack/SRC/strti2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "STRTI2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "267de1a2fdc40eae2f060a00dbddab5864ae6ace",
+      "source_path": "external/lapack/SRC/strtri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "STRTRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "c9f774cc8f79d7e63b63789ba44c47b7ad43b1d1",
+      "source_path": "external/lapack/SRC/slauu2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SLAUU2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "c23c4b3e67f9560dad35cff3c573a3da86f89668",
+      "source_path": "external/lapack/SRC/slauum.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SLAUUM"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "bbd504ca2869ef0f8c18bf04067da2a327f43e7b",
+      "source_path": "external/lapack/SRC/spotri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SPOTRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "e6092477125c7d9f46686f53d12eaf15c27439b5",
+      "source_path": "external/lapack/SRC/sgetri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGETRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "59cff2561494033c92aff1d5dbab4837a476d5cd",
+      "source_path": "external/lapack/SRC/dlauu2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DLAUU2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "31b1ddd06f7ca3354405fb8fd831c2784b390841",
+      "source_path": "external/lapack/SRC/dlauum.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DLAUUM"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "4d2dcb43bafe0ff0324672c927c0f0e18ded3519",
+      "source_path": "external/lapack/SRC/dpotri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DPOTRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "55d8d1fa769ef80a951e926849a1f6b236d50664",
+      "source_path": "external/lapack/SRC/ctrti2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CTRTI2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "4c284d18dba454c03977b35e51737d089ea0db1e",
+      "source_path": "external/lapack/SRC/ctrtri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CTRTRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "930662d0f27418500f0b2058f1b2f94cb4290f38",
+      "source_path": "external/lapack/SRC/clauu2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CLAUU2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "eb9f894867163d6cf3a04903515038fb2e609f9f",
+      "source_path": "external/lapack/SRC/clauum.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CLAUUM"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "9b548953dd70d6a299a9eeabba8c36d04482b9cd",
+      "source_path": "external/lapack/SRC/cpotri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CPOTRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "bc83f74c66f7940d22a882df6c07b24e2081c10e",
+      "source_path": "external/lapack/SRC/cgetri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGETRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "87b871793af7a8cd3fd88b93099146a2e9aca037",
+      "source_path": "external/lapack/SRC/ztrti2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZTRTI2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "cb5bd450d7084f82f786ff8d3492891ccf8a9c6b",
+      "source_path": "external/lapack/SRC/ztrtri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZTRTRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "3e3623f2d34d7965f71013db4fd82f1df465858f",
+      "source_path": "external/lapack/SRC/zlauu2.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZLAUU2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "5afadda098e64b0746ac9802cf8a5a4e0cdd270c",
+      "source_path": "external/lapack/SRC/zlauum.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZLAUUM"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "68f61e87eb00d6c08340084bf8eb74552280749e",
+      "source_path": "external/lapack/SRC/zpotri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZPOTRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/inverse.rs"
+      ],
+      "source_blob": "deff71ff5fb2e01c11d8ec1bff404d8dd3984998",
+      "source_path": "external/lapack/SRC/zgetri.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGETRI"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/gradients.rs"
+      ],
+      "source_blob": "2f113a8614c0588f6b8e1002769f1b9510ece85c",
+      "source_path": "Modules/gradutils.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "fft_gradient_g2r",
+        "fft_graddot"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/gradients.rs"
+      ],
+      "source_blob": "c9b82621a9b55c66fbfb0d7b6ed7c34553cd8a16",
+      "source_path": "PW/src/gradcorr.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "gradcorr"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/xc/qe_drivers_gga.rs"
+      ],
+      "source_blob": "6142cc941c635f72e0d05339b348e830313e8512",
+      "source_path": "XClib/qe_drivers_gga.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "gcxc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/xc/wrapper_gga.rs"
+      ],
+      "source_blob": "30727fe2c2e27ab7a03f08be603a9ccc13574933",
+      "source_path": "XClib/xc_wrapper_gga.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "xc_gcx",
+        "xc_gcx_"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "498fe853338890b9553d09bd936c980dcb98fa19",
+      "source_path": "external/lapack/SRC/slapll.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SLAPLL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "6bb88c79415467a55f8efce8fa36fbc0ae6d7414",
+      "source_path": "external/lapack/SRC/slaqr1.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SLAQR1"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "e8fb73385ae76e4ac83c10d751cd9d8580749083",
+      "source_path": "external/lapack/SRC/dlapll.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DLAPLL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "4ccf997e7968a759b0ab3362bb8a6e0fee204a71",
+      "source_path": "external/lapack/SRC/dlaqr1.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DLAQR1"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "5465372da7a9c99fa0c79ebcc0afead0b0b37429",
+      "source_path": "external/lapack/SRC/clapll.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CLAPLL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "87d53871a7026ffd66a1ff8f90502d6fb3652929",
+      "source_path": "external/lapack/SRC/claqr1.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CLAQR1"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "2eebe88e4cec089fe4c4edc69fff492cef4269c8",
+      "source_path": "external/lapack/SRC/zlapll.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZLAPLL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "fc2df3cb46b40a6285db9d1a30460a2c158fc9ef",
+      "source_path": "external/lapack/SRC/zlaqr1.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZLAQR1"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "d6502bb92117486e961a8ab7d7c28f6f0540212a",
+      "source_path": "external/lapack/SRC/slabad.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SLABAD"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "b5168dd885862b42b15abcb91a5e538d6fe887d9",
+      "source_path": "external/lapack/SRC/srscl.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SRSCL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "29551daa729110e031c170ad631d8ee0b906c3cc",
+      "source_path": "external/lapack/SRC/slaed5.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SLAED5"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "a362b86c780c30da33aee92cfe2921e7651e867a",
+      "source_path": "external/lapack/SRC/slasd5.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SLASD5"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "dcb11df1f7e0a693872e115df538bb251f1ffe07",
+      "source_path": "external/lapack/SRC/slaneg.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SLANEG"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "01b8158f663ed049fa08241db067d8cc6c50988a",
+      "source_path": "external/lapack/SRC/dlabad.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DLABAD"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "cbd66dd27e513393cdaa6f167659d250c0112690",
+      "source_path": "external/lapack/SRC/drscl.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DRSCL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "3ea9e401cfbc2849e58344c4bd2e2b58c3d817c7",
+      "source_path": "external/lapack/SRC/dlaed5.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DLAED5"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "4896ba6b97933679049f70b83afa1f45cb7796db",
+      "source_path": "external/lapack/SRC/dlasd5.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DLASD5"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "3d13d316bb86deda1f268ebfa06f9071ff904a1b",
+      "source_path": "external/lapack/SRC/dlaneg.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DLANEG"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "1f7181791bee7dea4bbcc47294c56b926bb6251d",
+      "source_path": "external/lapack/SRC/clacrt.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CLACRT"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "3e849986ccbb0b49054986f0122430820db95477",
+      "source_path": "external/lapack/SRC/zlacrt.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZLACRT"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "e85168e7781e2984c6ef1f41001374936e3f69cb",
+      "source_path": "external/lapack/SRC/csrscl.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CSRSCL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/auxiliary.rs"
+      ],
+      "source_blob": "03b87d40935b83ef19f98bcc69e28510f39af6c6",
+      "source_path": "external/lapack/SRC/zdrscl.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZDRSCL"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/symm_base.rs"
+      ],
+      "source_blob": "581306a12f60739311b2f41157f2f5a59b1ed5d7",
+      "source_path": "PW/src/symm_base.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "set_sym_bl",
+        "inverse_s",
+        "sgam_at",
+        "checksym",
+        "find_sym",
+        "check_grid_sym"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/symm_base.rs"
+      ],
+      "source_blob": "4131f7c781c4f3d75014c9ed9f44b17d2cb40d0d",
+      "source_path": "PW/src/irreducible_BZ.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "irreducible_BZ",
+        "are_k_equivalent"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/symm_base.rs"
+      ],
+      "source_blob": "6ab5c786da309699281e16e92b8edbb966b882e3",
+      "source_path": "PW/src/multable.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "multable"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/symme.rs"
+      ],
+      "source_blob": "3a2aaa729481e25fe21ccc02af2e3e6594a8315a",
+      "source_path": "PW/src/symme.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "sym_rho_init",
+        "sym_rho_init_shells",
+        "sym_rho",
+        "sym_rho_serial",
+        "symvector"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/w90_hamiltonian.rs"
+      ],
+      "source_blob": "269e8086bfd8d603dd1296383ad3518de53a54d2",
+      "source_path": "external/wannier90/src/hamiltonian.F90",
+      "status": "implemented",
+      "translated_routines": [
+        "hamiltonian_wigner_seitz"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/w90_ws_distance.rs"
+      ],
+      "source_blob": "d987fe89d25afd0d0995cd8281aaa25145370470",
+      "source_path": "external/wannier90/src/ws_distance.F90",
+      "status": "implemented",
+      "translated_routines": [
+        "R_wz_sc",
+        "ws_translate_dist",
+        "clean_ws_translate"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "a0a999cf6a7663737a921debc083ffade0d76c94",
+      "source_path": "external/lapack/SRC/ssycon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SSYCON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "5745b72f563c77a1a63ef24257496023b70f2c46",
+      "source_path": "external/lapack/SRC/ssyrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SSYRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "3f0983747ad16ff72585f248184a7e07cc661d02",
+      "source_path": "external/lapack/SRC/ssysvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SSYSVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "9f79b01e310830042ad66bc3f131ee549d6e7c60",
+      "source_path": "external/lapack/SRC/sspcon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SSPCON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "862dbf35754ca02c6cc066c258cf8b274b986849",
+      "source_path": "external/lapack/SRC/ssprfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SSPRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "52819b139be4064a41b135a5cb9fb35fe31397b0",
+      "source_path": "external/lapack/SRC/sspsvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SSPSVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "66e453659cac176ebbc5b8111361d0de50599063",
+      "source_path": "external/lapack/SRC/dsycon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DSYCON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "2732f175beefebb976d44a31b989757c8406120e",
+      "source_path": "external/lapack/SRC/dsyrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DSYRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "cd059863e07b2fd0c7bee113e2e4f437fed35915",
+      "source_path": "external/lapack/SRC/dsysvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DSYSVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "b422f844c1fa907ce853fc46d44102f5e21fb34c",
+      "source_path": "external/lapack/SRC/dspcon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DSPCON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "9ad5a80b5d56a4af221f50c51e8290489a0dc5ff",
+      "source_path": "external/lapack/SRC/dsprfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DSPRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "62df170c065471cfeb0c4a941eaed8b51b7aa75a",
+      "source_path": "external/lapack/SRC/dspsvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DSPSVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "d305232723a086a7bf67c7f5eefdae5d85c7ea08",
+      "source_path": "external/lapack/SRC/checon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CHECON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "14844825e46682804876234435509399dd72468b",
+      "source_path": "external/lapack/SRC/cherfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CHERFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "b3b1e9ca5ac959e3bafa2638bae7aa0fdb10e3e0",
+      "source_path": "external/lapack/SRC/chesvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CHESVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "d48a8bd51c01eb9aae16e5ce4efe229b6fe76362",
+      "source_path": "external/lapack/SRC/chpcon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CHPCON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "9fe0532cd7332215afc7e66175781dee7014f3f6",
+      "source_path": "external/lapack/SRC/chprfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CHPRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "5783a189f727bee0fe4c067a99893c08d7e03a70",
+      "source_path": "external/lapack/SRC/chpsvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CHPSVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "bb8ee6d3fe3180ad396092c111645140564fe6ad",
+      "source_path": "external/lapack/SRC/zhecon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHECON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "2b4095b88f63f629a20bc040dd00f2b41e3f74fd",
+      "source_path": "external/lapack/SRC/zherfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHERFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "d706326943e7a287f9abb248d2a6d5de182935a8",
+      "source_path": "external/lapack/SRC/zhesvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHESVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "dcf3231411c35a51b6b0478224b873e9deb3696b",
+      "source_path": "external/lapack/SRC/zhpcon.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHPCON"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "277a6e7500c35f5b4fbd99ac067738de3374c6ca",
+      "source_path": "external/lapack/SRC/zhprfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHPRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "5dcb9f4fabe1a0717f004802a1cb340f9086fbdf",
+      "source_path": "external/lapack/SRC/zhpsvx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHPSVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "32a69b0742f368b66894e78f1bbd92ca462493c6",
+      "source_path": "external/lapack/SRC/sporfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SPORFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "760620e0a436043110e0f9ead188588538eb3201",
+      "source_path": "external/lapack/SRC/spprfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SPPRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "1f832443376204fb294c5f7bf56c6a9e751be08c",
+      "source_path": "external/lapack/SRC/spbrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SPBRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "8fc74fde14e3f2c6340c59b5ff2cd5d9a78245b8",
+      "source_path": "external/lapack/SRC/dporfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DPORFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "1c068e21c27652f71ddacc1b628141394fbb2668",
+      "source_path": "external/lapack/SRC/dpprfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DPPRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "6bc522fa8dad7b8da40e2dbfce2687137a09a01d",
+      "source_path": "external/lapack/SRC/dpbrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DPBRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "bd4054cecdd50c551d0374afe201641f86abbdaf",
+      "source_path": "external/lapack/SRC/cporfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CPORFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "5206b9526bf9c896a58961f385a3974f35ee9ee1",
+      "source_path": "external/lapack/SRC/cpprfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CPPRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "7bf13e92742f33f3ec12eec702768d3c00babf4d",
+      "source_path": "external/lapack/SRC/cpbrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CPBRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "3b9753e0fd38b1a4f7d37ccebe7e51b4e8865bc9",
+      "source_path": "external/lapack/SRC/zporfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZPORFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "ae6a76ead8e381d35f81a347d3615fd86a8d9507",
+      "source_path": "external/lapack/SRC/zpprfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZPPRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/structured_refine.rs"
+      ],
+      "source_blob": "4e622453801525cde607fa01014d728b77e928f3",
+      "source_path": "external/lapack/SRC/zpbrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZPBRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/electrons.rs"
+      ],
+      "source_blob": "e8f888c823b18377898813750ed3e6c75e520c08",
+      "source_path": "PW/src/non_scf.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "non_scf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/epw/screening.rs"
+      ],
+      "source_blob": "b83b22828f3aa06871aab2735a554ca56009eb1c",
+      "source_path": "EPW/src/utilities/screening.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "H_eps",
+        "rpa_epsilon",
+        "tf_epsilon",
+        "calc_qtf2_therm",
+        "calc_epstf_therm"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/epw/selfen.rs"
+      ],
+      "source_blob": "be4858854d1ab26d27b3acf52a9a30c21fa8b472",
+      "source_path": "EPW/src/selfen.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "get_eps_mahan",
+        "get_vbm_cbm",
+        "omega_dyn_sc",
+        "selfen_phon_q"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/epw/transport_mag.rs"
+      ],
+      "source_blob": "bdb9c721e83acdf00cdec7449f87936a67ae300c",
+      "source_path": "EPW/src/transport_mag.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "select_k",
+        "unfold_k",
+        "create_all",
+        "unfold_all",
+        "k_derivative_cart",
+        "k_derivative_crys"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "aba761de10c10758306254edbb0873c8e5cfb7c9",
+      "source_path": "external/lapack/SRC/sgerfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGERFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "593c1586133d82bfe806195716eacfb8034e4ac7",
+      "source_path": "external/lapack/SRC/sgbrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "SGBRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "9b21910af55eaa450c3c823ed3d956874d99f091",
+      "source_path": "external/lapack/SRC/strrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "STRRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "76ae10dc7ce66b918829e4ba23789ad669e05175",
+      "source_path": "external/lapack/SRC/stprfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "STPRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "85cd312b58492e0558ac9299847a602cf479a2be",
+      "source_path": "external/lapack/SRC/stbrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "STBRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "a6f14e2b58ab43e1bdbf463c0716c1dc5a1bde96",
+      "source_path": "external/lapack/SRC/dgerfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGERFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "179ddfe572735188aed7c8e8a1bd7c246ec92d83",
+      "source_path": "external/lapack/SRC/dgbrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DGBRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "c9fe55c7217684f8a1274d8eadb211f13fc85cb9",
+      "source_path": "external/lapack/SRC/dtrrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DTRRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "2dc427e459d8de167272b199f9e68d7e2f7e676e",
+      "source_path": "external/lapack/SRC/dtprfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DTPRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "05bfb7348f1e8b3002a414ec9b7801009176b4db",
+      "source_path": "external/lapack/SRC/dtbrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "DTBRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "6178321daacde8d628a8a6e2841aca17eef8a39d",
+      "source_path": "external/lapack/SRC/cgerfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGERFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "464128b8489f9566325e266591f77e5064bee5f3",
+      "source_path": "external/lapack/SRC/cgbrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CGBRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "840f9b5096ce59ffa3b20cfcf4633cba44b28fe5",
+      "source_path": "external/lapack/SRC/ctrrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CTRRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "b66bd7c88775efed79a89406cd997394adb2c148",
+      "source_path": "external/lapack/SRC/ctprfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CTPRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "c6cb9f9c460212d981afa91b4b87680d6bb64e9c",
+      "source_path": "external/lapack/SRC/ctbrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "CTBRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "4d09922405bef039189fbb4b55ac683373d4dcab",
+      "source_path": "external/lapack/SRC/zgerfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGERFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "bb7d58eb7d5a28ce3c5b0ab0b4de1c2d6d4e1a0c",
+      "source_path": "external/lapack/SRC/zgbrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZGBRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "42c2592e4492711692bbc8d78c38063aa4d6839e",
+      "source_path": "external/lapack/SRC/ztrrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZTRRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "d6a29d40c7be4ff5016736ff64d72aa13b09ec0c",
+      "source_path": "external/lapack/SRC/ztprfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZTPRFS"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/general_refine.rs"
+      ],
+      "source_blob": "50d9a57be27de27c11bc7ff57aa9925c223f1f89",
+      "source_path": "external/lapack/SRC/ztbrfs.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZTBRFS"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 1128,
+  "standalone_translated_routine_count": 1603,
   "supported_qe_executables": [
     "fqha.x"
   ],

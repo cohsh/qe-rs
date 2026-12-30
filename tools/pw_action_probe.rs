@@ -2,8 +2,8 @@
 pub mod probe_values;
 
 use probe_values::{complex_pairs, complex_words, integer_fields, parse_values, word_record};
-use qe_rs::fortran::{Complex64, FArray};
-use qe_rs::pw::{FftDimensions, geometry::kpoint_grid, hamiltonian::PlaneWaveBasis};
+use qe_rs::fortran::Complex64;
+use qe_rs::pw::{FftDimensions, electrons::CUBIC, geometry::kpoint_grid};
 
 fn main() -> probe_values::ProbeResult {
     probe_values::records(|line, lines, out| {
@@ -13,19 +13,11 @@ fn main() -> probe_values::ProbeResult {
         }
         let [nr1, nr2, nr3, ngm, nk1, k1, ik, m, lda] = integer_fields(&v[..9])?;
         let (gcutm, gcutw, tpiba2) = (v[9], v[10], v[11]);
-        let at = FArray::from_vec([3, 3], [1, 1], vec![1., 0., 0., 0., 1., 0., 0., 0., 1.])?;
-        let bg = probe_values::vectors(at.as_defined_slice()?, 0);
+        let bg = CUBIC;
         let s = bg.map(|col| col.map(|x| x as i32));
         let grid = kpoint_grid(1, true, false, &[s], &[0], &bg, nk1, k1, 0, 0, nk1, 1, 1, 0)?;
-        let basis = PlaneWaveBasis::new(
-            &at,
-            &at,
-            gcutm,
-            gcutw,
-            FftDimensions { nr1, nr2, nr3 },
-            ngm,
-            grid,
-        )?;
+        let basis =
+            probe_values::cubic_basis(grid, FftDimensions { nr1, nr2, nr3 }, ngm, gcutm, gcutw)?;
         let h = basis.at_k(ik, tpiba2)?;
         let n = h.g2kin().len();
         let (lda, m) = (usize::try_from(lda)?, usize::try_from(m)?);

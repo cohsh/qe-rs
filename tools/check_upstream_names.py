@@ -125,6 +125,7 @@ def main():
     entries = port["entries"]
     rows, module_rows, type_rows, constant_rows, candidates, source_hashes = [], [], [], [], [], {}
     program_rows = []
+    omitted_types = []
     module_parent_hashes, module_reads_consistent = {}, True
     generated_reports = {}
     interface_reports = {}
@@ -251,7 +252,22 @@ def main():
                             found.append(parent_key)
             module_rows.append({"source": source_path, "declared_name": expected, "declaration_files": sorted(set(found)), "passed": bool(found)})
         if is_fortran:
-            types = re.findall(r"(?im)^\s*TYPE(?:(?:\s*,\s*(?:PUBLIC|PRIVATE))?\s*::\s*|\s+)([A-Za-z_]\w*)\s*(?:!.*)?$", original)
+            local = entry.get("unimplemented_local_types", {})
+            assert not local or entry["whole_source_implemented"] is False
+            pending = dict(local)
+            types = []
+            for match in re.finditer(r"(?im)^\s*TYPE(?:(?:\s*,\s*(?:PUBLIC|PRIVATE))?\s*::\s*|\s+)([A-Za-z_]\w*)\s*(?:!.*)?$", original):
+                declared = match[1]
+                if declared not in pending:
+                    types.append(declared)
+                    continue
+                owner = pending.pop(declared)
+                line = original.count("\n", 0, match.start(1)) + 1
+                procedures = [r for r in definitions if r["name"] == owner and r["end_line"]
+                              and r["line"] < line < r["end_line"]]
+                assert len(procedures) == 1 and owner not in entry["translated_routines"], (source_path, owner)
+                omitted_types.append(dict(source=source_path, procedure=owner, name=declared))
+            assert not pending, (source_path, pending)
             kind = "enum"
         elif source_path == "UtilXlib/md5.h":
             types = ["md5_byte_t", "md5_word_t", "md5_state_s", "md5_state_t"]
@@ -282,6 +298,7 @@ def main():
         "programs": program_rows,
         "modules": module_rows,
         "derived_types": type_rows,
+        "unimplemented_local_types": omitted_types,
         "constants": constant_rows,
         "local_name_review_candidates": candidates,
         "source_hashes": source_hashes,

@@ -23,14 +23,15 @@ MODULES = {
     "postw90/boltzwann": ("MinusFermiDerivative", "TDF_kpt"),
 }
 ROUTINES = ("utility_diagonalize", *(name for names in MODULES.values() for name in names))
-RUST = ("tools/w90_interpolation_probe.rs", "src/precision.rs", "src/fortran/mod.rs", "src/fortran/array.rs",
+RUST = ("src/cell/ws.rs", "src/w90_ws_distance.rs", "src/w90_hamiltonian.rs",
+        "tools/w90_interpolation_probe.rs", "src/precision.rs", "src/fortran/mod.rs", "src/fortran/array.rs",
         "src/cell/mod.rs", "src/ph/geometry.rs", "src/constants.rs", "src/smearing.rs",
         "src/w90_utility.rs", "src/w90_matrix.rs", "src/w90_operations.rs",
         *(f"src/w90_{path.split('/')[-1]}.rs" for path in MODULES),
         "src/lapack.rs", "src/blas.rs", "src/dense.rs",
-        *(f"src/lapack/{name}.rs" for name in ("hermitian", "linear", "orthogonal", "norms", "aux_matrix",
+        *(f"src/lapack/{name}.rs" for name in ("hermitian", "linear", "orthogonal", "reflector", "triangle_solve", "norms", "aux_matrix",
                                               "storage_norms", "other_norms", "selected_eigen", "tridiagonal",
-                                              "lu", "complex_division")),
+                                              "lu", "complex_division", "block_reflector", "unitary", "reduction_q")),
         *(f"src/blas/{name}.rs" for name in ("access", "vector", "matrix", "symmetric_mv", "rotations", "complex_dot",
                                             "complex_matrix", "complex_mv", "complex_rank1", "complex_update",
                                             "complex_vector", "complex_hermitian_packed_mv",

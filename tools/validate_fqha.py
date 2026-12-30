@@ -1,17 +1,12 @@
 #!/usr/bin/env python3
 """Run both complete fqha programs from standard input and compare their output files."""
 
-from hashlib import sha256
-from pathlib import Path
-import tempfile
-
 import oracle as harness
+import standalone
 
 
 SOURCE = "PHonon/PH/fqha.f90"
-FILES = ("src/bin/fqha.rs","src/ph/fqha.rs","src/ph/mod.rs","src/upf/read_ps.rs","src/upf/xml.rs",
-         "src/blas/vector.rs","src/fortran/mod.rs","src/fortran/chars.rs","src/fortran/format.rs",
-         "src/fortran/formatted_write.rs","src/fortran/list_read.rs")
+FILES = ("src/ph/fqha.rs", "src/ph/mod.rs", "src/upf/read_ps.rs", "src/upf/xml.rs", "src/blas/vector.rs")
 
 
 def corpus():
@@ -34,73 +29,29 @@ def corpus():
     ]
 
 
-def observe(executable, root, env, case):
-    name, dos, answers = case
-    with tempfile.TemporaryDirectory(dir=root,prefix="fqha-") as work:
-        folder = Path(work)
-        path = folder / "phonon dos.dat"
-        path.write_bytes(dos)
-        process = harness.run([executable],folder,path.name.encode("ascii")+b"\n"+answers,
-                              env=env,check=False,text=False)
-        if process.returncode!=0 or path.read_bytes()!=dos:
-            raise RuntimeError(f"unexpected fqha exit or changed input in {name}")
-        files = {entry.name:entry.read_bytes() for entry in folder.iterdir() if entry!=path}
-        return process.stdout,process.stderr,files
+def session(case):
+    _, dos, answers = case
+    filename = "phonon dos.dat"
+    outputs = ()
+    if answers:
+        outputs = (answers.split(b"\n", 1)[0].strip().decode("ascii") or "fqha.out",)
+    return standalone.Session(filename.encode("ascii")+b"\n"+answers, ((filename, dos),), outputs=outputs)
 
 
 def compare(cases, expected, actual):
-    failed = 0
-    file_count = 0
-    rows = 0
-    examples = []
-    for (name,_,_), (out,err,files), (got,diag,written) in zip(cases,expected,actual,strict=True):
-        file_count += len(files)
-        rows += sum(len(data.splitlines()) for data in files.values())
-        differences = []
-        for stream,left,right in (("stdout",out,got),("stderr",err,diag)):
-            if left!=right:
-                offset = next((i for i,(a,b) in enumerate(zip(left,right)) if a!=b), min(len(left),len(right)))
-                differences.append(dict(stream=stream,byte=offset,fortran=left[offset:offset+12].hex(),
-                                        rust=right[offset:offset+12].hex()))
-        if files!=written:
-            differences.append(dict(stream="files",fortran={k:harness.sha(v) for k,v in files.items()},
-                                    rust={k:harness.sha(v) for k,v in written.items()}))
-        if differences:
-            failed += 1
-            examples.append(dict(case=name,differences=differences))
-    if not rows or not file_count:
+    result = standalone.compare(cases, expected, actual)
+    result["free_energy_rows"] = result.pop("output_rows")
+    if not result["free_energy_rows"] or not result["output_files"]:
         raise RuntimeError("missing reference free-energy files")
-    return dict(cases=len(cases),failed_cases=failed,output_files=file_count,free_energy_rows=rows,
-                failure_examples=examples)
+    return result
 
 
 def main():
-    args,source,compiler,env = harness.prepare(harness.comparison_parser(__doc__),serial=True,c_locale=True)
-    report = harness.metadata(compiler,env,__file__,FILES)
-    cases = corpus()
-    digest = sha256()
-    for name,dos,answers in cases:
-        for value in (name.encode("ascii"),dos,answers):
-            digest.update(len(value).to_bytes(8,"little"))
-            digest.update(value)
-    with tempfile.TemporaryDirectory(prefix="qe-rs-fqha-") as temporary:
-        root = Path(temporary)
-        units = harness.stage_sources(source,root,[SOURCE],report)
-        report.update(cases=len(cases),comparisons=[],case_names=[name for name,_,_ in cases],
-                      corpus_sha256=digest.hexdigest(),oracle_driver_sha256=report["source_sha256"][SOURCE],
-                      acceptance="Identical standard streams, successful exits, output filenames and complete file bytes",
-                      scope="Unmodified fqha program with regular DOS files and scripted temperatures")
-        compiled = harness.compile_oracles(compiler,root,units,env,(*harness.FORTRAN_FLAGS,"-fcheck=bounds"))
-
-        def run_all(executable):
-            return harness.map_cases(lambda case: observe(executable,root,env,case),cases,env)
-
-        expected = {opt:run_all(executable) for opt,(executable,_) in compiled.items()}
-        for profile in args.profiles:
-            executable = harness.build_rust(harness.PROJECT,profile,harness.probe_name(__file__),env)
-            harness.compare_profile(report,profile,compiled,cases,expected,run_all(executable),compare)
-    return harness.finish(args,report)
+    return standalone.check(__doc__, __file__, [SOURCE], FILES, corpus(),
+                            "Unmodified fqha program with regular DOS files and scripted temperatures",
+                            session=session, contract=compare, flags=(*harness.FORTRAN_FLAGS, "-fcheck=bounds"),
+                            old_digest=True)
 
 
-if __name__=="__main__":
-    harness.cli(main,"Phonon free energies")
+if __name__ == "__main__":
+    harness.cli(main, "Phonon free energies")

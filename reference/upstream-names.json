@@ -1,12 +1,12 @@
 {
   "canonical_spelling": "Lexical spelling in the original declaration, including capitalization.",
   "expected_implemented_subset_counts": {
-    "artifacts": 662,
+    "artifacts": 1059,
     "constants": 91,
-    "derived_types": 14,
-    "modules": 66,
-    "procedures": 1128,
-    "programs": 1
+    "derived_types": 15,
+    "modules": 87,
+    "procedures": 1603,
+    "programs": 6
   },
   "schema_version": 1,
   "upstream_commit": "9f93ddec427d2b9a45bb72d828c6d324f62fcabd"

@@ -129,7 +129,7 @@ def corpus(seed, random_cases):
 
 def check_batch(description, file, seed, generate, files, sources, routines, reference, sizes,
                 tolerance, scope, *, exact=(), padded=(), layout=(0, 0), build=harness.compile_program,
-                provenance=None):
+                provenance=None, options=()):
     """Run fixed-width operator batches with an independent original and named output sections."""
     args, source, compiler, env = harness.prepare(
         harness.comparison_parser(description, seed=seed, random_cases=96), serial=True)
@@ -150,7 +150,7 @@ def check_batch(description, file, seed, generate, files, sources, routines, ref
     harness.compare_batches(args, source, compiler, env, report, name=harness.probe_name(file),
                             sources=sources, driver=driver, cases=cases, inputs=inputs, build=build,
                             parse_output=partial(harness.parse_hex_records, width=sum(sizes.values())),
-                            compare=compare, flags=("-ffree-line-length-none", *harness.FP_FLAGS, *harness.SECTION_FLAGS))
+                            compare=compare, flags=(*options, "-ffree-line-length-none", *harness.FP_FLAGS, *harness.SECTION_FLAGS))
     return harness.finish(args, report, values="output_values")
 
 

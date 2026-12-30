@@ -197,3 +197,18 @@ pub fn integer_fields<const N: usize>(
     let fields: [f64; N] = v.try_into()?;
     Ok(fields.map(|x| x as i32))
 }
+
+/// Build the unscaled cubic basis shared by operator and symmetry checks.
+pub fn cubic_basis(
+    mesh: qe_rs::pw::klist::KlistState,
+    dimensions: qe_rs::pw::FftDimensions,
+    ngm: i32,
+    gcutm: f64,
+    gcutw: f64,
+) -> Result<qe_rs::pw::hamiltonian::PlaneWaveBasis, Box<dyn Error>> {
+    let at =
+        qe_rs::fortran::FArray::from_vec([3, 3], [1, 1], qe_rs::pw::electrons::CUBIC.concat())?;
+    Ok(qe_rs::pw::hamiltonian::PlaneWaveBasis::new(
+        &at, &at, gcutm, gcutw, dimensions, ngm, mesh,
+    )?)
+}

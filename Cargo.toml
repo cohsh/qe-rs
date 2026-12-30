@@ -550,3 +550,88 @@ required-features = ["oracle-probe"]
 name = "scf-probe"
 path = "tools/scf_probe.rs"
 required-features = ["oracle-probe"]
+
+[[bin]]
+name = "indefinite-probe"
+path = "tools/indefinite_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "reflector-probe"
+path = "tools/reflector_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "cp-dynamics-probe"
+path = "tools/cp_dynamics_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "positive-tridiagonal-probe"
+path = "tools/positive_tridiagonal_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "estimates-probe"
+path = "tools/estimates_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "unitary-probe"
+path = "tools/unitary_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "gt-refine-probe"
+path = "tools/gt_refine_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "path-dynamics-probe"
+path = "tools/path_dynamics_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "reduction-q-probe"
+path = "tools/reduction_q_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "lu-panel-probe"
+path = "tools/lu_panel_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "inverse-panels-probe"
+path = "tools/inverse_panels_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "auxiliary-probe"
+path = "tools/auxiliary_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "wigner-cells-probe"
+path = "tools/wigner_cells_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "cubic-symmetry-probe"
+path = "tools/cubic_symmetry_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "structured-refine-probe"
+path = "tools/structured_refine_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "epw-transport-probe"
+path = "tools/epw_transport_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
+name = "general-refine-probe"
+path = "tools/general_refine_probe.rs"
+required-features = ["oracle-probe"]

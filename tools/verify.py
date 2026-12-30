@@ -16,7 +16,7 @@ from oracle import (BUILT_PROBES, COMPILERS, DEFAULT_JOBS, PROBES, PROJECT, REFE
 from port2rust_pin import core
 
 DRIVERS = tuple(PROBES)
-ROUTINE_BATCHES = ("linear", "triangle_solve", "equilibration", "tridiagonal",
+ROUTINE_BATCHES = ("general_refine", "epw_transport", "structured_refine", "auxiliary", "inverse_panels", "lu_panel", "reduction_q", "path_dynamics", "gt_refine", "unitary", "estimates", "positive_tridiagonal", "reflector", "indefinite", "linear", "triangle_solve", "equilibration", "tridiagonal",
                    "davidson", "projectors", "electrons", "scf", "factor_ops", "ph_symmetry", "cholesky",
                    "w90_interpolation",
                    "norms", "storage_norms", "other_norms", "division", "structured_blas",
@@ -24,7 +24,7 @@ ROUTINE_BATCHES = ("linear", "triangle_solve", "equilibration", "tridiagonal",
 DEPENDENCIES = {
     "lapack": (*ROUTINE_BATCHES, "blas_vector", "rgen", "rotations", "aux_matrix", "ph_geometry",
                "w90_operations"),
-    "wannier90": ("w90_utility", "w90_matrix", "w90_operations", "w90_interpolation"),
+    "wannier90": ("w90_utility", "w90_matrix", "w90_operations", "w90_interpolation", "wigner_cells"),
 }
 
 
@@ -84,15 +84,17 @@ def report_counts(name, report, *, details=None, require_pass=True):
             if (not core.case_coverage(ROUTINES, report["routines"])["complete"]
                     or any(row.get("real_values") != REAL_VALUES or row.get("explicit_skip_lines", 0) != 0 for row in rows)):
                 raise ValueError("incomplete defined UPF sections")
+        if name in ("fqha", "lambda", "cell2ibrav", "ibrav2cell", "pwi2xsf", "sumpdos"):
+            driver = import_module("validate_" + name)
+            expected = [case[0] for case in driver.corpus()]
+            if report["cases"] != len(expected) or not core.case_coverage(expected, report["case_names"])["complete"]:
+                raise ValueError(f"incomplete {name} input selection")
         if name == "fqha":
-            from validate_fqha import corpus
-            required = [case[0] for case in corpus()]
-            if (report["cases"] != len(required) or not core.case_coverage(required, report["case_names"])["complete"]
-                    or any(row["output_files"] <= 0 or row["free_energy_rows"] <= 0
+            if any(row["output_files"] <= 0 or row["free_energy_rows"] <= 0
                            or (row["output_files"], row["free_energy_rows"])
-                           != (rows[0]["output_files"], rows[0]["free_energy_rows"]) for row in rows)):
+                           != (rows[0]["output_files"], rows[0]["free_energy_rows"]) for row in rows):
                 raise ValueError("incomplete phonon free-energy comparison")
-        if name in ("wannier_projection", "w90_interpolation"):
+        if name in ("wannier_projection", "w90_interpolation", "cp_dynamics", "path_dynamics", "wigner_cells", "cubic_symmetry", "epw_transport"):
             sizes = import_module("validate_" + name).SIZES
             if any(row["stage_values"] != {key: n*report["cases"] for key,n in sizes.items()}
                    or row["output_values"] != sum(sizes.values())*report["cases"] for row in rows):
@@ -119,7 +121,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
                     raise ValueError("missing electronic state measurements")
             if any(row["output_values"] != driver.WIDTH * report["cases"] for row in rows):
                 raise ValueError(f"incomplete {name} comparison")
-        if name in (*ROUTINE_BATCHES, "ph_asr", "wannier_projection"):
+        if name in (*ROUTINE_BATCHES, "ph_asr", "wannier_projection", "cp_dynamics", "wigner_cells", "cubic_symmetry"):
             required = import_module("validate_" + name).ROUTINES
             if not core.case_coverage(required, report["routines"])["complete"]:
                 raise ValueError("incomplete matrix or vector routine coverage")
@@ -136,15 +138,34 @@ def report_counts(name, report, *, details=None, require_pass=True):
             if any(row["output_values"] != WIDTH * report["cases"] or row["retained_values"] <= 0
                    for row in rows):
                 raise ValueError("incomplete BLAS rotation coverage")
+        if name == "crystal":
+            from validate_crystal import BAND_CASES, CASES, LIMITS
+            if report["cases"]!=len(CASES):
+                raise ValueError("missing direct PW input")
+            for row in rows:
+                cases = [r["case"] for r in row["results"]]
+                if not core.case_coverage(CASES, cases)["complete"]:
+                    raise ValueError("incomplete crystal selection")
+                for r in row["results"]:
+                    counts = r["measurements"]
+                    expected = set(LIMITS)
+                    if r["case"] in BAND_CASES:
+                        expected.add("path")
+                        if counts.get("path") != 72:
+                            raise ValueError("incomplete band path")
+                    if (not core.case_coverage(expected, counts)["complete"] or min(counts.values())<=0
+                            or counts["rho"]!=2*r["ngm"] or len(r["npw"])<2
+                            or counts["eigenvalues"]!=counts["occupation"]
+                            or counts["occupation"]!=len(r["npw"])*(CASES[r["case"]][1]//2)):
+                        raise ValueError("incomplete SCF measurements")
         if name == "scf":
             for row in rows:
                 reached = (record["case"] for record in row["converged_states"])
                 if not core.case_coverage(range(report["cases"]), reached)["complete"]:
                     raise ValueError("missing SCF convergence record")
-        if name == "cholesky":
-            from validate_cholesky import coverage
-            if not coverage(report):
-                raise ValueError("incomplete Cholesky shapes or output")
+        if name in ("cholesky", "lu_panel", "inverse_panels"):
+            if not import_module("validate_"+name).coverage(report):
+                raise ValueError(f"incomplete {name} shapes or output")
         if name == "fermi":
             from validate_fermi import coverage
             if not coverage(report):
@@ -165,6 +186,8 @@ def report_counts(name, report, *, details=None, require_pass=True):
         count, scale, failed = {
             **{driver: ("output_values", width, "failures") for driver, width in VECTOR_WIDTHS.items()},
             "cholesky": ("output_values", None, "failures"),
+            "lu_panel": ("output_values", None, "failures"),
+            "inverse_panels": ("output_values", None, "failures"),
             "quadrature": ("asum_values", 1, "failures"),
             "sort": ("cases_compared", 1, "failed_cases"),
             "ylmr2": ("cases_compared", 1, "failures"),

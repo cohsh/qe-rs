@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Compare full, packed and rectangular full packed conversions and permutations."""
+from collections import Counter
 from itertools import product
 import random
 
 import oracle as harness
-from validate_norms import check_norms, norm_driver
+from validate_norms import PRECISIONS, check_norms, norm_driver
+
+
+def uniform_block(rng, count, lo=-2., hi=2.):
+    return [rng.uniform(lo, hi) for _ in range(count)]
 
 
 def variants(*suffixes, prefixes="sdcz"):
@@ -30,8 +35,73 @@ def expanded(complex_type, array, count):
     return f"real({array},real64)"
 
 
+def shape_coverage(report, required, output_width):
+    counts = report["cases_by_shape"]
+    if not required.issubset(counts) or not all(type(n) is int and n > 0 for n in counts.values()):
+        return False
+    expected = sum(output_width(key) * count for key, count in counts.items())
+    return (counts == report["case_categories"] and sum(counts.values()) == report["cases"]
+            and expected == report["expected_output_values"]
+            and bool(report["comparisons"])
+            and all(row["output_values"] == expected for row in report["comparisons"]))
+
+
+def variable_batch(output_width):
+    def parse(output, cases):
+        records = []
+        for line, case in zip(output.splitlines(), cases, strict=True):
+            record, = harness.parse_hex_records(line, [case], width=output_width(case[1]))
+            records.append(record)
+        return records
+
+    def batch(args, source, compiler, env, report, *, cases, **kwargs):
+        counts = Counter(shape for _, shape, _ in cases)
+        report.update(cases_by_shape=dict(counts),
+                      expected_output_values=sum(output_width(key)*n for key, n in counts.items()))
+        return harness.vector_batch(args, source, compiler, env, report, cases=cases, parse_output=parse, **kwargs)
+
+    return batch
+
+
+def variable_driver(native, header, declarations, setup, inputs, common):
+    """Frame variable-size matrix observations in the same four precision order."""
+    calls, bodies = [], []
+    for r, c, kind in PRECISIONS:
+        for p in (r, c):
+            words = f"{common}+elements" if p == r else f"{common}+2*elements"
+            calls.append(f"    call observe_{p}(values,results(first:first+{words}-1))")
+            calls.append(f"    first=first+{words}")
+            bodies.append(native(p, kind, p == c))
+    return f"""program factorization
+  use iso_fortran_env, only: real32,real64,int64,input_unit,output_unit,iostat_end
+  implicit none
+  integer :: elements,status,first
+  {declarations}
+  integer(int64) :: header({header})
+  integer(int64), allocatable :: bits(:)
+  real(real64) :: controls({header})
+  real(real64), allocatable :: values(:),results(:)
+  do
+    read(input_unit,'({header}(Z16,1X))',iostat=status,advance='no') header
+    if (status==iostat_end) exit
+    if (status/=0) error stop 'invalid matrix header'
+    controls=transfer(header,controls)
+{setup}
+    allocate(bits(2*({inputs})),results(4*({common})+6*elements))
+    read(input_unit,'(*(Z16,1X))') bits
+    values=transfer(bits,controls,size(bits))
+    first=1
+""" + "\n".join(calls) + """
+    if (first/=size(results)+1) error stop 'incomplete matrix record'
+    write(output_unit,'(*(Z16.16,1X))') transfer(results,bits,size(results))
+    deallocate(bits,values,results)
+  end do
+contains
+""" + "".join(bodies) + "end program\n"
+
+
 def check_linear(description, file, seed, routines, cases, observe, inputs, width,
-                 extra=(), dependencies=(), install=(), blas=(), scope=""):
+                 extra=(), dependencies=(), install=(), blas=(), helpers=(), scope=""):
     def pair(r, c, kind):
         steps = []
         first = 1
@@ -49,16 +119,16 @@ def check_linear(description, file, seed, routines, cases, observe, inputs, widt
 """ + "\n".join(steps) + "\n  end subroutine\n"
 
     return check_native(description, file, seed, routines, cases, norm_driver(pair, inputs, width),
-                        extra=extra, dependencies=dependencies, install=install, blas=blas, scope=scope)
+                        extra=extra, dependencies=dependencies, install=install, blas=blas, helpers=helpers, scope=scope)
 
 
 def check_native(description, file, seed, routines, cases, driver, *, extra=(), dependencies=(),
-                 install=(), blas=(), scope="", batch=harness.vector_batch):
+                 install=(), blas=(), helpers=(), scope="", batch=harness.vector_batch):
     shared = ("src/lapack/linear.rs", "src/lapack/storage_norms.rs", "src/blas/access.rs",
               "src/blas/complex_vector.rs", "tools/paired_probe.rs")
     return check_norms(description, file, seed, routines, cases, driver,
                        extra=(*shared, *extra), dependencies=("xerbla", *dependencies),
-                       helpers=() if file == __file__ else ("tools/validate_linear.py",),
+                       helpers=helpers if file == __file__ else ("tools/validate_linear.py", *helpers),
                        install=install, blas=blas, scope=scope, batch=batch)
 
 
@@ -108,7 +178,7 @@ def corpus(seed, random_cases):
         return rng.sample(range(1, n+1), n) + [-17] * (6-n)
 
     def row(index, label, m, n, part, trans, forward):
-        data = [rng.uniform(-4, 4) for _ in range(84)]
+        data = uniform_block(rng, 84, -4, 4)
         data[0:2] = [0.0, -0.0]
         words = [m, n, ord(part), trans, forward, *permutation(m), *permutation(n), *data]
         return f"{label}-{index}", label, tuple(map(harness.float_bits, words))
