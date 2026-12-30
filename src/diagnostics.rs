@@ -63,3 +63,62 @@ pub(crate) fn stop_records(
     .concat();
     (routine, message, stdout)
 }
+
+impl std::fmt::Display for QeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {} ({})", self.routine, self.message, self.code)
+    }
+}
+impl std::error::Error for QeError {}
+
+impl QeError {
+    /// Serial branch of QE 7.6 UtilXlib/error_handler.f90. Copyright (C)
+    /// 2002-2025 Quantum ESPRESSO Foundation. GPL-2.0-or-later.
+    /// Rust translation, 2026-12-30. Only a program entry writes CRASH.
+    pub fn serial_stop(
+        &self,
+        output: &mut impl std::io::Write,
+        diagnostics: &mut impl std::io::Write,
+    ) -> std::io::Result<u8> {
+        use std::io::Write;
+        if self.code <= 0 {
+            return Ok(0);
+        }
+        let (routine, message, stdout) =
+            stop_records(self.routine.as_bytes(), self.message.as_bytes(), self.code);
+        output.write_all(&stdout)?;
+        output.flush()?;
+        let mut crash = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("CRASH")?;
+        error_report(&mut crash, b'%', &routine, &message, self.code)?;
+        crash.flush()?;
+        diagnostics.write_all(b"STOP 1\n")?;
+        Ok(1)
+    }
+}
+
+pub(crate) fn error_report(
+    output: &mut impl std::io::Write,
+    symbol: u8,
+    routine: &[u8],
+    message: &[u8],
+    ierr: i32,
+) -> std::io::Result<()> {
+    let separator = [symbol; 78];
+    output.write_all(b"\n ")?;
+    output.write_all(&separator)?;
+    output.write_all(b"\n     from ")?;
+    output.write_all(routine)?;
+    output.write_all(b" : error #")?;
+    output.write_all(
+        &crate::fortran::formatted_write::integer_field(ierr, 10, None)
+            .expect("constant field width"),
+    )?;
+    output.write_all(b"\n     ")?;
+    output.write_all(message)?;
+    output.write_all(b"\n ")?;
+    output.write_all(&separator)?;
+    output.write_all(b"\n\n")
+}

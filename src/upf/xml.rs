@@ -14,6 +14,7 @@
     reason = "Preserve exact QE declaration spelling"
 )]
 
+use crate::fortran::formatted_write::{exponent_parts, scientific_field};
 use crate::fortran::list_read::{ListValue, RecordFile};
 use crate::fortran::{Complex64, FArray, FChar, find, trim};
 use std::collections::BTreeMap;
@@ -74,16 +75,6 @@ pub fn l2c(l: bool) -> Vec<u8> {
         b"false".to_vec()
     }
 }
-fn exponent_parts(value: f64, precision: usize) -> (String, i32) {
-    let text = format!("{value:.precision$E}");
-    let (mantissa, exponent) = text
-        .split_once('E')
-        .expect("finite scientific representation");
-    (
-        mantissa.into(),
-        exponent.parse().expect("scientific exponent"),
-    )
-}
 /// GNU binary64 list-directed character conversion used by the oracle build.
 /// Byte compatibility is processor dependent and is validated separately.
 #[must_use]
@@ -111,27 +102,7 @@ pub fn r2c(f: f64) -> Vec<u8> {
     }
 }
 fn es24(value: f64) -> Vec<u8> {
-    let text = if value.is_nan() {
-        "NaN".into()
-    } else if value.is_infinite() {
-        if value.is_sign_negative() {
-            "-Infinity".into()
-        } else {
-            "Infinity".into()
-        }
-    } else {
-        let (mantissa, exp) = exponent_parts(value, 15);
-        if exp.abs() > 99 {
-            format!("{mantissa}{exp:+04}")
-        } else {
-            format!("{mantissa}E{exp:+03}")
-        }
-    };
-    if text.len() > 24 {
-        vec![b'*'; 24]
-    } else {
-        [vec![b' '; 24 - text.len()], text.into_bytes()].concat()
-    }
+    scientific_field(value, 24, 15, true).expect("fixed ES24.15 width")
 }
 pub(crate) fn list_field(value: f64) -> Vec<u8> {
     let text = r2c(value);

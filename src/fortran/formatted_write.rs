@@ -32,7 +32,11 @@ fn padded(field: &[u8], width: usize) -> Result<Vec<u8>, FormatError> {
     Ok(out)
 }
 
-fn integer_field(value: i32, width: usize, minimum: Option<usize>) -> Result<Vec<u8>, FormatError> {
+pub(crate) fn integer_field(
+    value: i32,
+    width: usize,
+    minimum: Option<usize>,
+) -> Result<Vec<u8>, FormatError> {
     if value == 0 && minimum == Some(0) {
         return padded(b"", width.max(1));
     }
@@ -176,7 +180,7 @@ fn fixed_decimal(value: f64, precision: usize, scale: i32) -> Result<Vec<u8>, Fo
     Ok(field)
 }
 
-fn real_field(
+pub(crate) fn real_field(
     value: f64,
     width: usize,
     precision: usize,
@@ -205,6 +209,53 @@ fn real_field(
         field.remove(zero);
     }
     padded(&field, width)
+}
+
+pub(crate) fn exponent_parts(value: f64, precision: usize) -> (String, i32) {
+    let text = format!("{value:.precision$E}");
+    let (mantissa, exponent) = text
+        .split_once('E')
+        .expect("finite scientific representation");
+    (
+        mantissa.into(),
+        exponent.parse().expect("scientific exponent"),
+    )
+}
+
+/// Unscaled Ew.d and ESw.d with the default exponent width.
+pub(crate) fn scientific_field(
+    value: f64,
+    width: usize,
+    precision: usize,
+    normalized: bool,
+) -> Result<Vec<u8>, FormatError> {
+    if !value.is_finite() {
+        return real_field(value, width, precision, 0);
+    }
+    if precision == 0 && !normalized || precision > 1074 {
+        return Err(failure(FormatErrorKind::UnsupportedEdit(
+            b"E precision".to_vec(),
+        )));
+    }
+    let (mut mantissa, mut exp) = exponent_parts(value, precision - usize::from(!normalized));
+    if !normalized {
+        if value != 0. {
+            exp += 1;
+        }
+        mantissa.retain(|c| c != '.');
+        mantissa.insert_str(usize::from(value.is_sign_negative()), "0.");
+    } else if precision == 0 {
+        mantissa.push('.');
+    }
+    if exp.abs() > 99 {
+        mantissa.push_str(&format!("{exp:+04}"));
+    } else {
+        mantissa.push_str(&format!("E{exp:+03}"));
+    }
+    if !normalized && width > 0 && mantissa.len() > width {
+        mantissa.remove(usize::from(value.is_sign_negative()));
+    }
+    padded(mantissa.as_bytes(), width)
 }
 
 struct Output {
@@ -344,6 +395,20 @@ fn execute(
                             },
                             ListValue::Real(value),
                         ) => real_field(value.ok_or_else(undefined)?, *width, *precision, scale)?,
+                        (
+                            Edit::Real {
+                                width,
+                                precision,
+                                kind: kind @ (RealKind::E | RealKind::Es),
+                                exponent: None,
+                            },
+                            ListValue::Real(value),
+                        ) if scale == 0 => scientific_field(
+                            value.ok_or_else(undefined)?,
+                            *width,
+                            *precision,
+                            *kind == RealKind::Es,
+                        )?,
                         (Edit::Character { width }, ListValue::Character { width: len, value }) => {
                             let value = value.as_ref().ok_or_else(undefined)?;
                             let field_width = width.unwrap_or(*len);

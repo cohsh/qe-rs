@@ -7,6 +7,7 @@ pub mod dynamics;
 pub mod fqha;
 pub mod geometry;
 pub mod ifconstants;
+pub mod lambda;
 pub mod rigid;
 pub mod symmetry;
 

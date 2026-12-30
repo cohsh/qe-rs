@@ -77,6 +77,10 @@ pub fn parse_i32(bytes: &[u8]) -> Result<i32, LexError> {
 
 /// Parse a binary64 token, including D/Q and markerless signed exponents.
 pub fn parse_f64(bytes: &[u8]) -> Result<f64, LexError> {
+    parse_real(bytes, false)
+}
+
+fn parse_real(bytes: &[u8], single: bool) -> Result<f64, LexError> {
     let bytes = trim(bytes);
     if bytes.is_empty() {
         return Err(LexError::Empty);
@@ -153,11 +157,14 @@ pub fn parse_f64(bytes: &[u8]) -> Result<f64, LexError> {
     if i != bytes.len() {
         return Err(invalid());
     }
-    let result = std::str::from_utf8(&normalized)
-        .map_err(|_| invalid())?
-        .parse::<f64>()
-        .map_err(|_| invalid())?;
-    Ok(result)
+    let text = std::str::from_utf8(&normalized).map_err(|_| invalid())?;
+    if single {
+        // Round decimal input to the destination kind before widening it
+        // for the common list-value transport.
+        text.parse::<f32>().map(f64::from).map_err(|_| invalid())
+    } else {
+        text.parse::<f64>().map_err(|_| invalid())
+    }
 }
 
 /// GNU list-directed logical input accepts a leading T/F, optionally dotted.
@@ -218,7 +225,7 @@ impl ListValue {
             Self::Complex(v) => *v = None,
         }
     }
-    fn assign(&mut self, value: &Token) -> Result<(), LexError> {
+    fn assign(&mut self, value: &Token, single: bool) -> Result<(), LexError> {
         match self {
             Self::Integer(slot) => {
                 if value.quoted {
@@ -230,7 +237,7 @@ impl ListValue {
                 if value.quoted {
                     return Err(LexError::InvalidReal(value.bytes.clone()));
                 }
-                *slot = Some(parse_f64(&value.bytes)?);
+                *slot = Some(parse_real(&value.bytes, single)?);
             }
             Self::Logical(slot) => {
                 if value.quoted {
@@ -590,8 +597,19 @@ impl RecordFile {
     }
 
     pub fn read_values(&mut self, destinations: &mut [ListValue]) -> ReadResult {
+        self.read_list_kind(destinations, false)
+    }
+
+    /// External list READ with binary32 REAL destinations and ordinary
+    /// integer and character fields.
+    pub(crate) fn read_single(&mut self, destinations: &mut [ListValue]) -> ReadResult {
+        self.read_list_kind(destinations, true)
+    }
+
+    fn read_list_kind(&mut self, destinations: &mut [ListValue], single: bool) -> ReadResult {
         self.discard_counted_remainder();
-        if self.internal
+        if !single
+            && self.is_internal()
             && destinations.iter().all(|v| {
                 matches!(
                     v,
@@ -602,7 +620,8 @@ impl RecordFile {
             self.next_record = 1;
             return NumericStatement::new(&self.records[0], true).read(destinations);
         }
-        if !self.internal
+        if !single
+            && !self.is_internal()
             && !destinations.is_empty()
             && destinations.iter().all(|v| {
                 matches!(
@@ -703,7 +722,7 @@ impl RecordFile {
                     result.iostat = -1;
                     break;
                 }
-                match destination.assign(&token) {
+                match destination.assign(&token, single) {
                     Ok(()) => result.assigned += 1,
                     Err(error) => {
                         result.iostat = error.iostat();

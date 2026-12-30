@@ -11,59 +11,15 @@
 )]
 
 use crate::blas::DDOT;
-use crate::fortran::FChar;
 use crate::fortran::format::Format;
 use crate::fortran::formatted_write::write_formatted;
-use crate::fortran::list_read::{ListValue, RecordFile};
+use crate::fortran::list_read::ListValue;
+use crate::fortran::stream::{Result, filename_record, prompt, read_reals};
 use crate::upf::{read_ps::filename_path, xmltools::list_field};
 use std::fs::{File, OpenOptions};
-use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::io::{BufRead, BufReader, BufWriter, Write};
 
 const ndivx: usize = 10000;
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-
-/// One list-directed statement can span several physical records.
-/// Retry an incomplete statement against its original destinations.
-fn read_reals<const N: usize>(
-    input: &mut impl BufRead,
-    previous: [Option<f64>; N],
-) -> io::Result<(i32, [Option<f64>; N])> {
-    let mut bytes = Vec::new();
-    loop {
-        if input.read_until(b'\n', &mut bytes)? == 0 {
-            return Ok((-1, [None; N]));
-        }
-        let mut values = previous.map(ListValue::Real);
-        let status = RecordFile::from_bytes(&bytes)
-            .read_values(&mut values)
-            .iostat;
-        if status < 0 && bytes.last() == Some(&b'\n') {
-            continue;
-        }
-        return Ok((
-            status,
-            values.map(|value| match value {
-                ListValue::Real(real) => real,
-                _ => unreachable!("real input destinations"),
-            }),
-        ));
-    }
-}
-
-fn prompt(output: &mut impl Write, message: &[u8]) -> io::Result<()> {
-    output.write_all(message)?;
-    output.flush()
-}
-
-fn filename_record(input: &mut impl BufRead) -> Result<FChar<256>> {
-    let mut line = Vec::new();
-    input.read_until(b'\n', &mut line)?;
-    let bytes = RecordFile::from_bytes(&line)
-        .read_record()
-        .ok_or("end of input while reading filename")?;
-    Ok(FChar::from_bytes(&bytes))
-}
-
 struct Spectrum {
     nu: Vec<f64>,
     dos: Vec<f64>,
@@ -161,13 +117,13 @@ pub fn fqha(
     diagnostics: &mut impl Write,
 ) -> Result<()> {
     prompt(output, b"File containing the dos >>> ")?;
-    let filename = filename_record(input)?;
+    let filename = filename_record::<256>(input)?;
     let dos_file = File::open(filename_path(filename.trimmed_bytes())?)?;
     let Some(spectrum) = Spectrum::read(BufReader::new(dos_file), output, diagnostics)? else {
         return Ok(());
     };
     prompt(output, b"Output file for the Free energy >>> ")?;
-    let mut filename = filename_record(input)?;
+    let mut filename = filename_record::<256>(input)?;
     if filename.trimmed_bytes().is_empty() {
         filename.assign(b"fqha.out");
         output.write_all(b" output to file ")?;
