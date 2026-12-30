@@ -1,0 +1,23 @@
+&CONTROL
+  tprnfor=.true.,
+  calculation = 'scf', prefix = 'crystal', pseudo_dir = './', outdir = './',
+  verbosity = 'high', disk_io = 'low'
+/
+&SYSTEM
+  ibrav = 1, celldm(1) = 10.0, nat = 2, ntyp = 1,
+  ecutwfc = 2.6, occupations = 'fixed', input_dft = 'PZ',
+  nosym = .true., noinv = .true.
+/
+&ELECTRONS
+  startingpot = 'atomic', startingwfc = 'random', diagonalization = 'david',
+  conv_thr = 1.0d-12, diago_thr_init = 1.0d-9, mixing_beta = 0.3, mixing_ndim = 4
+/
+ATOMIC_SPECIES
+Ar 39.948 Ar_ONCV_PBE-1.0.upf
+ATOMIC_POSITIONS crystal
+Ar 0.0 0.0 0.0
+Ar 0.45 0.40 0.37
+K_POINTS crystal
+2
+0.125 0.250 0.0 1.0
+0.250 0.125 0.3125 2.0
