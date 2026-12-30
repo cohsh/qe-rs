@@ -9,7 +9,7 @@
 use crate::cell::{cartesian_component, cross_row, dot};
 use crate::constants::tpi as twopi;
 use crate::fortran::{ArrayError, integer_conversion, workspace};
-use crate::lapack::{aux_matrix::ZLACPY, hermitian::ZHEEV};
+use crate::lapack::{hermitian::ZHPEVX, linear::ZTRTTP, storage_norms::packed_size};
 use crate::w90_matrix::Matrix;
 use crate::w90_operations::{OperationError, square_matrices};
 
@@ -101,25 +101,31 @@ pub fn utility_cart_to_frac(cart: &[f64; 3], frac: &mut [f64; 3], recip_lat: &La
     }
 }
 
-/// Full spectrum and column eigenvectors from the upper triangle. The
-/// Rust path uses the dense Hermitian reduction and QR iteration for small
-/// matrices. The pinned caller uses packed ZHPEVX and has a fallback on
-/// nonconvergence, which is reported as an error here.
+/// Full spectrum and column eigenvectors from the upper triangle. Preserve
+/// the caller's matrix while ZHPEVX overwrites the packed workspace.
 pub fn utility_diagonalize(mat: &Matrix, dim: i32) -> Result<(Vec<f64>, Matrix), OperationError> {
     square_matrices(&[mat], dim)?;
     let n = mat.shape()[0];
     let mut eig = workspace(n, ArrayError::AllocationFailure)?;
-    let mut data = workspace(mat.len(), ArrayError::AllocationFailure)?;
+    let mut rot = workspace(mat.len(), ArrayError::AllocationFailure)?;
     let error = OperationError::Io("Error in utility_diagonalize");
     if n > 0 {
-        ZLACPY(b'U', dim, dim, mat.as_defined_slice()?, dim, &mut data, dim)
-            .map_err(|_| error.clone())?;
-        let info = ZHEEV(n, &mut data, &mut eig).map_err(|_| error.clone())?;
+        // Only the stored triangle must be defined. A lower-triangle
+        // sentinel cannot affect the packing or the eigensystem.
+        for (j, column) in mat.defined().chunks_exact(n).enumerate() {
+            if let Some(i) = column[..=j].iter().position(|&defined| !defined) {
+                return Err(ArrayError::UndefinedElement { offset: i + j * n }.into());
+            }
+        }
+        let len = packed_size(dim).map_err(|_| ArrayError::SizeOverflow)?;
+        let mut mat_pack = workspace(len, ArrayError::AllocationFailure)?;
+        ZTRTTP(b'U', dim, mat.data(), dim, &mut mat_pack).map_err(|_| error.clone())?;
+        let info = ZHPEVX(n, &mut mat_pack, &mut eig, &mut rot).map_err(|_| error.clone())?;
         if info != 0 {
             return Err(error);
         }
     }
-    Ok((eig, Matrix::from_vec([n, n], [1; 2], data)?))
+    Ok((eig, Matrix::from_vec([n, n], [1; 2], rot)?))
 }
 
 /// A translation exceeds the range of the reference default INTEGER.
@@ -175,6 +181,25 @@ pub fn utility_translate_home(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_diagonalization_only_reads_the_upper_triangle() {
+        use crate::fortran::Complex64;
+        let mut mat = Matrix::uninitialized([2; 2], [1; 2]).unwrap();
+        mat.set([1, 1], Complex64::from_real(2.)).unwrap();
+        mat.set([2, 2], Complex64::from_real(2.)).unwrap();
+        assert!(matches!(
+            utility_diagonalize(&mat, 2),
+            Err(OperationError::Array(ArrayError::UndefinedElement {
+                offset: 2
+            }))
+        ));
+        mat.set([1, 2], Complex64 { re: 0., im: 1. }).unwrap();
+        let (eig, rot) = utility_diagonalize(&mat, 2).unwrap();
+        assert_eq!(eig, [1., 3.]);
+        assert_eq!(rot.shape(), [2; 2]);
+        assert_eq!(mat.defined(), &[true, false, true, true]);
+    }
 
     const REAL: [[f64; 3]; 3] = [[1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 2.0]];
     const RECIP: [[f64; 3]; 3] = [

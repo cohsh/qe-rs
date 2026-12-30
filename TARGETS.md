@@ -16,10 +16,10 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `KCW` | 0 / 189 | 0.00% | 0 | 0 | 0 |
 | `KS_Solvers` | 1 / 28 | 3.57% | 0 | 0 | 1 |
 | `LAXlib` | 1 / 39 | 2.56% | 0 | 0 | 1 |
-| `LR_Modules` | 4 / 79 | 5.06% | 0 | 0 | 4 |
+| `LR_Modules` | 4 / 79 | 5.06% | 4 | 0 | 0 |
 | `Modules` | 16 / 205 | 7.80% | 10 | 2 | 4 |
 | `NEB` | 0 / 38 | 0.00% | 0 | 0 | 0 |
-| `PHonon` | 21 / 260 | 8.08% | 12 | 0 | 9 |
+| `PHonon` | 21 / 260 | 8.08% | 20 | 0 | 1 |
 | `PIOUD` | 0 / 22 | 0.00% | 0 | 0 | 0 |
 | `PP` | 1 / 150 | 0.67% | 1 | 0 | 0 |
 | `PW` | 33 / 325 | 10.15% | 10 | 5 | 18 |
@@ -37,7 +37,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `external/devxlib` | 0 / 61 | 0.00% | 0 | 0 | 0 |
 | `external/fox` | 0 / 603 | 0.00% | 0 | 0 | 0 |
 | `external/initialize_external_repos.sh` | 0 / 1 | 0.00% | 0 | 0 | 0 |
-| `external/lapack` | 510 / 6,249 | 8.16% | 444 | 0 | 66 |
+| `external/lapack` | 514 / 6,249 | 8.23% | 492 | 0 | 22 |
 | `external/mbd` | 0 / 50 | 0.00% | 0 | 0 | 0 |
 | `external/pw2qmcpack` | 0 / 2 | 0.00% | 0 | 0 | 0 |
 | `external/qe-gipaw` | 0 / 56 | 0.00% | 0 | 0 | 0 |

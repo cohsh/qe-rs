@@ -4,9 +4,9 @@
 // University of Colorado Denver. See licenses/lapack-LICENSE.
 // Rust translation, 2026-12-30.
 
-//! Lowest eigenpairs of a real symmetric tridiagonal matrix for ZHEEVX.
-//! The Davidson path selects IL=1, IU=M, ORDER='B', ABSTOL=0. It uses
-//! scalar Sturm counts, inverse iteration, then the upper QL reflectors.
+//! Real symmetric tridiagonal eigenpairs for ZHEEVX and ZHPEVX.
+//! The Davidson path selects IL=1, IU=M. The packed fallback selects all
+//! roots. Both use ORDER='B', nonpositive ABSTOL and upper QL reflectors.
 #![allow(
     non_snake_case,
     clippy::needless_range_loop,
@@ -15,7 +15,7 @@
 
 use super::LapackError;
 use super::hermitian::ZLARF;
-use super::linear::Outcome;
+use super::linear::{Outcome, Triangle};
 use super::lu::DLAMCH;
 use super::tridiagonal::{forward, pivot, substitute_with};
 use crate::blas::{DNRM2, DSCAL, IDAMAX};
@@ -192,21 +192,26 @@ fn DSTEBZ(d: &[f64], e: &[f64], m: usize) -> Outcome<Vec<Root>> {
     }
     isplit.push(n);
     pivmin *= safemn;
-    let (gl, gu, tnorm) = bounds(d, e2.iter().map(|x| x.sqrt()));
-    let gl = gl - FUDGE * tnorm * ulp * n as f64 - FUDGE * 2. * pivmin;
-    let gu = gu + FUDGE * tnorm * ulp * n as f64 + FUDGE * pivmin;
-    let all = Sturm {
-        d,
-        e2: &e2,
-        pivmin,
-        atol: ulp * tnorm,
+    let (wl, wu, wul) = if m == n {
+        // RANGE='A' enters each block with its full Gershgorin interval.
+        (f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY)
+    } else {
+        let (gl, gu, tnorm) = bounds(d, e2.iter().map(|x| x.sqrt()));
+        let gl = gl - FUDGE * tnorm * ulp * n as f64 - FUDGE * 2. * pivmin;
+        let gu = gu + FUDGE * tnorm * ulp * n as f64 + FUDGE * pivmin;
+        let all = Sturm {
+            d,
+            e2: &e2,
+            pivmin,
+            atol: ulp * tnorm,
+        };
+        let low = all.DLAEBZ(gl, gu, tnorm, Some((0, gl)))?[0];
+        let high = all.DLAEBZ(gl, gu, tnorm, Some((m as i32, gu)))?[0];
+        if low.below != 0 || high.through < 1 || high.through > n as i32 {
+            return Err(LapackError::InvalidArgument("DSTEBZ index interval"));
+        }
+        (low.lo, high.hi, high.lo)
     };
-    let low = all.DLAEBZ(gl, gu, tnorm, Some((0, gl)))?[0];
-    let high = all.DLAEBZ(gl, gu, tnorm, Some((m as i32, gu)))?[0];
-    let (wl, wu, wul) = (low.lo, high.hi, high.lo);
-    if low.below != 0 || high.through < 1 || high.through > n as i32 {
-        return Err(LapackError::InvalidArgument("DSTEBZ index interval"));
-    }
     let mut roots = Vec::with_capacity(n);
     let mut begin = 0;
     for end in isplit {
@@ -472,15 +477,46 @@ fn ZSTEIN(d: &[f64], e: &[f64], roots: &[Root], z: &mut [Z]) -> Outcome<usize> {
 // ZUNMTR uses ZUNMQL on rows 1:N-1. Its unblocked left, no-transpose
 // path applies the stored reflectors in ascending order.
 fn ZUNM2L(n: usize, m: usize, a: &mut [Z], tau: &[Z], z: &mut [Z]) -> Outcome<()> {
+    apply_upper(Triangle::Dense(n as i32), n, m, a, tau, z)
+}
+
+/// The packed fallback applies N-1 reflectors to all N columns from the left.
+pub(super) fn ZUPMTR(n: usize, ap: &mut [Z], tau: &[Z], z: &mut [Z]) -> Outcome<()> {
+    apply_upper(Triangle::Packed, n, n, ap, tau, z)
+}
+
+fn apply_upper(
+    layout: Triangle,
+    n: usize,
+    m: usize,
+    a: &mut [Z],
+    tau: &[Z],
+    z: &mut [Z],
+) -> Outcome<()> {
     let mut work = workspace(m, LapackError::AllocationFailure)?;
     for (i, &taui) in tau.iter().enumerate() {
-        let v = &mut a[(i + 1) * n..][..=i];
+        let start = layout.position(true, n, 0, i + 1);
+        let v = &mut a[start..][..=i];
         let aii = std::mem::replace(&mut v[i], Z::from_real(1.));
         let result = ZLARF(v, taui, z, n, &mut work);
         v[i] = aii;
         result?;
     }
     Ok(())
+}
+
+pub(super) fn inverse_iteration(
+    d: &[f64],
+    e: &[f64],
+    w: &mut [f64],
+    z: &mut [Z],
+) -> Outcome<usize> {
+    let roots = DSTEBZ(d, e, w.len())?;
+    let info = ZSTEIN(d, e, &roots, z)?;
+    for (entry, root) in w.iter_mut().zip(roots) {
+        *entry = root.value;
+    }
+    Ok(info)
 }
 
 /// ZHEEVX after the shared scaling and upper tridiagonal reduction. Keep
@@ -493,13 +529,9 @@ pub(super) fn ZHEEVX(
     w: &mut [f64],
 ) -> Outcome<usize> {
     let (n, m) = (d.len(), w.len());
-    let roots = DSTEBZ(d, e, m)?;
     let mut z = workspace(n * m, LapackError::AllocationFailure)?;
-    let info = ZSTEIN(d, e, &roots, &mut z)?;
+    let info = inverse_iteration(d, e, w, &mut z)?;
     ZUNM2L(n, m, a, tau, &mut z)?;
-    for (entry, root) in w.iter_mut().zip(roots) {
-        *entry = root.value;
-    }
     a[..z.len()].copy_from_slice(&z);
     Ok(info)
 }

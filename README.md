@@ -8,12 +8,12 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**658 / 9,988 source files (6.59%)** have Rust mappings covering 1,124 routines.
+**662 / 9,988 source files (6.63%)** have Rust mappings covering 1,128 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | `PW` | `██··················` | 33 / 325 | 10.15% | 10 | 5 | 18 |
-| `PHonon` | `█▋··················` | 21 / 260 | 8.08% | 12 | 0 | 9 |
+| `PHonon` | `█▋··················` | 21 / 260 | 8.08% | 20 | 0 | 1 |
 | `PP` | `▏···················` | 1 / 150 | 0.67% | 1 | 0 | 0 |
 | `EPW` | `█···················` | 7 / 142 | 4.93% | 5 | 2 | 0 |
 | `external/wannier90` | `█▎··················` | 8 / 129 | 6.20% | 0 | 1 | 7 |
@@ -24,8 +24,8 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 0 | 4 | 1 |
 | `upflib` | `████████▌···········` | 26 / 61 | 42.62% | 9 | 11 | 6 |
 | `XClib` | `███████████▋········` | 18 / 31 | 58.06% | 8 | 6 | 4 |
-| `external/lapack` | `█▋··················` | 510 / 6,249 | 8.16% | 444 | 0 | 66 |
-| `Other sources` | `▏···················` | 6 / 2,143 | 0.28% | 0 | 0 | 6 |
+| `external/lapack` | `█▋··················` | 514 / 6,249 | 8.23% | 492 | 0 | 22 |
+| `Other sources` | `▏···················` | 6 / 2,143 | 0.28% | 4 | 0 | 2 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
 | --- | --- | --- | --- |
@@ -41,7 +41,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 500 have numerical comparisons for the mapped scope, 34 have partial checks and 124 have implementation records only.
+Of the mapped files, 560 have numerical comparisons for the mapped scope, 34 have partial checks and 68 have implementation records only.
 
 <!-- port-status:end -->
 

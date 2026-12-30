@@ -29,10 +29,12 @@ RUST = ("tools/w90_interpolation_probe.rs", "src/precision.rs", "src/fortran/mod
         *(f"src/w90_{path.split('/')[-1]}.rs" for path in MODULES),
         "src/lapack.rs", "src/blas.rs", "src/dense.rs",
         *(f"src/lapack/{name}.rs" for name in ("hermitian", "linear", "orthogonal", "norms", "aux_matrix",
+                                              "storage_norms", "other_norms", "selected_eigen", "tridiagonal",
                                               "lu", "complex_division")),
         *(f"src/blas/{name}.rs" for name in ("access", "vector", "matrix", "symmetric_mv", "rotations", "complex_dot",
                                             "complex_matrix", "complex_mv", "complex_rank1", "complex_update",
-                                            "complex_vector", "complex_hermitian_mv", "complex_hermitian_rank")))
+                                            "complex_vector", "complex_hermitian_packed_mv",
+                                            "complex_hermitian_packed_rank", "complex_hermitian_rank")))
 SIZES = dict(grid=43, spacing=4, operator=24, hamiltonian=8, gradient=24, combined=32,
              second=104, gauge=16, bands=8, connections=56, spin=8, fermi=2,
              fixed_dos=51, adaptive_dos=51, distribution=306)

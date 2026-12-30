@@ -4,9 +4,9 @@
 // University of Colorado Denver. See licenses/lapack-LICENSE.
 // Rust translation, 2026-12-30.
 
-//! Small Hermitian definite eigensystems for serial subspace diagonalization.
-//! The internal routines specialize the upper-triangle, ITYPE=1, JOBZ='V'
-//! path. The full and selected spectra share the unblocked reduction.
+//! Hermitian eigenproblems for serial Davidson and Wannier interpolation.
+//! The upper-triangle eigenvector paths share the unblocked reduction.
+//! Generalized problems use ITYPE=1. The packed solver uses RANGE='A'.
 #![allow(
     non_snake_case,
     clippy::needless_range_loop,
@@ -15,17 +15,20 @@
 
 use super::aux_matrix::{DLASCL, ZLACGV, ZLASCL};
 use super::cholesky::ZPOTRF2;
-use super::linear::Field;
+use super::linear::{Field, Triangle};
 use super::lu::DLAMCH;
 use super::norms::{DLANST, DLAPY2, ZLANHE};
 use super::orthogonal::{DLAEV2, DLARTG, ZLARFG, ZLASR};
-use super::selected_eigen::ZHEEVX;
+use super::other_norms::ZLANHP;
+use super::selected_eigen::{ZHEEVX, ZUPMTR, inverse_iteration};
+use super::storage_norms::packed_size;
 use super::{LapackError, storage};
 use crate::blas::{
-    DSCAL, ZAXPY, ZDOTC, ZDSCAL, ZGEMV, ZGERC, ZHEMV, ZHER2, ZSCAL, ZSWAP, ZTRSM, ZTRSV,
+    DSCAL, ZAXPY, ZDOTC, ZDSCAL, ZGEMV, ZGERC, ZHEMV, ZHER2, ZHPMV, ZHPR2, ZSCAL, ZSWAP, ZTRSM,
+    ZTRSV,
 };
 use crate::fortran::{Complex64 as Z, workspace};
-use crate::precision::{complex_difference, complex_product, real_complex_product, square};
+use crate::precision::{complex_difference, complex_product, square};
 use std::cell::Cell;
 
 type Result<T = ()> = std::result::Result<T, LapackError>;
@@ -84,36 +87,60 @@ fn ZHEGS2(N: usize, A: &mut [Z], B: &[Z]) -> Result {
     Ok(())
 }
 
-// The upper tridiagonal reduction stores the reflectors above the first
-// superdiagonal. The beginning of TAU is also ZHEMV's scratch vector.
 fn ZHETD2(N: usize, A: &mut [Z], D: &mut [f64], E: &mut [f64], TAU: &mut [Z]) -> Result {
-    A[N * N - 1].im = 0.;
+    tridiagonalize(Triangle::Dense(N as i32), A, D, E, TAU)
+}
+
+fn ZHPTRD(AP: &mut [Z], D: &mut [f64], E: &mut [f64], TAU: &mut [Z]) -> Result {
+    tridiagonalize(Triangle::Packed, AP, D, E, TAU)
+}
+
+// The upper tridiagonal reduction stores the reflectors above the first
+// superdiagonal. TAU doubles as the matrix-vector product workspace.
+fn tridiagonalize(
+    layout: Triangle,
+    A: &mut [Z],
+    D: &mut [f64],
+    E: &mut [f64],
+    TAU: &mut [Z],
+) -> Result {
+    let N = D.len();
+    let packed = matches!(layout, Triangle::Packed);
+    A[layout.position(true, N, N - 1, N - 1)].im = 0.;
     for I in (1..N).rev() {
-        let (leading, column) = A.split_at_mut(I * N);
+        let (leading, column) = A.split_at_mut(layout.position(true, N, 0, I));
         let mut ALPHA = column[I - 1];
         let n = I as i32;
         let TAUI = ZLARFG(n, &mut ALPHA, &mut column[..I - 1], 1)?;
         E[I - 1] = ALPHA.re;
         if TAUI != ZERO {
             column[I - 1] = ONE;
-            ZHEMV(b'U', n, TAUI, leading, N as i32, column, 1, ZERO, TAU, 1)?;
+            if packed {
+                ZHPMV(b'U', n, TAUI, leading, column, 1, ZERO, TAU, 1)?;
+            } else {
+                ZHEMV(b'U', n, TAUI, leading, N as i32, column, 1, ZERO, TAU, 1)?;
+            }
             ALPHA = complex_product(
-                real_complex_product(-0.5, TAUI),
+                complex_product(Z::from_real(0.5).negative(), TAUI),
                 ZDOTC(n, TAU, 1, column, 1)?,
             );
             ZAXPY(n, &Cell::new(ALPHA), cells(column), 1, cells(TAU), 1)?;
-            ZHER2(
-                b'U',
-                n,
-                ONE.negative(),
-                column,
-                1,
-                TAU,
-                1,
-                leading,
-                N as i32,
-            )?;
-        } else {
+            if packed {
+                ZHPR2(b'U', n, ONE.negative(), column, 1, TAU, 1, leading)?;
+            } else {
+                ZHER2(
+                    b'U',
+                    n,
+                    ONE.negative(),
+                    column,
+                    1,
+                    TAU,
+                    1,
+                    leading,
+                    N as i32,
+                )?;
+            }
+        } else if !packed {
             leading[(I - 1) * (N + 1)].im = 0.;
         }
         column[I - 1] = Z::from_real(E[I - 1]);
@@ -154,8 +181,21 @@ fn ZUNG2L(N: usize, A: &mut [Z], LDA: usize, TAU: &[Z]) -> Result {
 }
 
 fn ZUNGTR(N: usize, A: &mut [Z], TAU: &[Z]) -> Result {
+    generate_upper(N, None, TAU, A)
+}
+
+fn ZUPGTR(N: usize, AP: &[Z], TAU: &[Z], Q: &mut [Z]) -> Result {
+    generate_upper(N, Some(AP), TAU, Q)
+}
+
+fn generate_upper(N: usize, packed: Option<&[Z]>, TAU: &[Z], A: &mut [Z]) -> Result {
     for J in 0..N - 1 {
-        A.copy_within((J + 1) * N..(J + 1) * N + J, J * N);
+        if let Some(ap) = packed {
+            let start = Triangle::Packed.position(true, N, 0, J + 1);
+            A[J * N..J * N + J].copy_from_slice(&ap[start..start + J]);
+        } else {
+            A.copy_within((J + 1) * N..(J + 1) * N + J, J * N);
+        }
         A[(J + 1) * N - 1] = ZERO;
     }
     A[(N - 1) * N..N * N - 1].fill(ZERO);
@@ -316,8 +356,43 @@ fn order_pairs(N: usize, D: &mut [f64], Z: &mut [Z]) -> Result {
     Ok(())
 }
 
+fn scale_factor(ANRM: f64, expert: bool) -> f64 {
+    let safmin = DLAMCH(b'S');
+    let SMLNUM = safmin / DLAMCH(b'P');
+    let RMIN = SMLNUM.sqrt();
+    let mut RMAX = (1. / SMLNUM).sqrt();
+    if expert {
+        RMAX = RMAX.min(1. / safmin.sqrt().sqrt());
+    }
+    if ANRM > 0. && ANRM < RMIN {
+        RMIN / ANRM
+    } else if ANRM > RMAX {
+        RMAX / ANRM
+    } else {
+        1.
+    }
+}
+
+fn finish(
+    N: usize,
+    W: &mut [f64],
+    A: &mut [Z],
+    SIGMA: f64,
+    INFO: usize,
+    expert: bool,
+) -> Result<usize> {
+    if SIGMA != 1. {
+        let IMAX = if INFO == 0 { W.len() } else { INFO - 1 };
+        DSCAL(IMAX as i32, 1. / SIGMA, W, 1)?;
+    }
+    if expert {
+        order_pairs(N, W, A)?;
+    }
+    Ok(INFO)
+}
+
 // A shorter W requests the first W.len() eigenpairs through ZHEEVX.
-pub(crate) fn ZHEEV(N: usize, A: &mut [Z], W: &mut [f64]) -> Result<usize> {
+fn ZHEEV(N: usize, A: &mut [Z], W: &mut [f64]) -> Result<usize> {
     if N == 0 {
         return Ok(0);
     }
@@ -328,21 +403,7 @@ pub(crate) fn ZHEEV(N: usize, A: &mut [Z], W: &mut [f64]) -> Result<usize> {
     }
     let n = N as i32;
     let selected = W.len() < N;
-    let safmin = DLAMCH(b'S');
-    let SMLNUM = safmin / DLAMCH(b'P');
-    let RMIN = SMLNUM.sqrt();
-    let mut RMAX = (1. / SMLNUM).sqrt();
-    if selected {
-        RMAX = RMAX.min(1. / safmin.sqrt().sqrt());
-    }
-    let ANRM = ZLANHE(b'M', b'U', n, A, n, &mut [])?;
-    let SIGMA = if ANRM > 0. && ANRM < RMIN {
-        RMIN / ANRM
-    } else if ANRM > RMAX {
-        RMAX / ANRM
-    } else {
-        1.
-    };
+    let SIGMA = scale_factor(ZLANHE(b'M', b'U', n, A, n, &mut [])?, selected);
     if SIGMA != 1. {
         if selected {
             for (j, column) in A.chunks_exact_mut(N).enumerate() {
@@ -368,14 +429,60 @@ pub(crate) fn ZHEEV(N: usize, A: &mut [Z], W: &mut [f64]) -> Result<usize> {
         ZUNGTR(N, A, &TAU)?;
         ZSTEQR(W, &mut E, A)?
     };
+    finish(N, W, A, SIGMA, INFO, selected)
+}
+
+/// Wannier90's ZHPEVX('V','A','U') with ABSTOL=-1 and LDZ=N.
+/// AP stores the upper triangle by columns. On success W is ascending
+/// and each corresponding column of Z is a normalized eigenvector.
+/// Return the LAPACK convergence count without exposing the IFAIL array.
+pub fn ZHPEVX(N: usize, AP: &mut [Z], W: &mut [f64], Z: &mut [Z]) -> Result<usize> {
+    let n = i32::try_from(N).map_err(|_| LapackError::IntegerOverflow)?;
+    let len = packed_size(n)?;
+    let square = N.checked_mul(N).ok_or(LapackError::IntegerOverflow)?;
+    storage("AP", AP.len(), len)?;
+    storage("W", W.len(), N)?;
+    storage("Z", Z.len(), square)?;
+    if N == 0 {
+        return Ok(0);
+    }
+    let (AP, W, Z) = (&mut AP[..len], &mut W[..N], &mut Z[..square]);
+    if N == 1 {
+        W[0] = AP[0].re;
+        Z[0] = ONE;
+        return Ok(0);
+    }
+    let SIGMA = scale_factor(ZLANHP(b'M', b'U', n, AP, &mut [])?, true);
     if SIGMA != 1. {
-        let IMAX = if INFO == 0 { W.len() } else { INFO - 1 };
-        DSCAL(IMAX as i32, 1. / SIGMA, W, 1)?;
+        ZDSCAL(len as i32, &Cell::new(SIGMA), cells(AP), 1)?;
     }
-    if selected {
-        order_pairs(N, W, A)?;
+    let mut D = workspace(N, LapackError::AllocationFailure)?;
+    let mut E = workspace(N - 1, LapackError::AllocationFailure)?;
+    let mut TAU = workspace(N - 1, LapackError::AllocationFailure)?;
+    ZHPTRD(AP, &mut D, &mut E, &mut TAU)?;
+    W.copy_from_slice(&D);
+    ZUPGTR(N, AP, &TAU, Z)?;
+    // Keep the original tridiagonal matrix intact for the fallback.
+    let mut trial = workspace(E.len(), LapackError::AllocationFailure)?;
+    trial.copy_from_slice(&E);
+    let mut INFO = ZSTEQR(W, &mut trial, Z)?;
+    if INFO != 0 {
+        INFO = packed_iteration(AP, &D, &E, &TAU, W, Z)?;
     }
-    Ok(INFO)
+    finish(N, W, Z, SIGMA, INFO, true)
+}
+
+fn packed_iteration(
+    AP: &mut [Z],
+    D: &[f64],
+    E: &[f64],
+    TAU: &[Z],
+    W: &mut [f64],
+    Z: &mut [Z],
+) -> Result<usize> {
+    let info = inverse_iteration(D, E, W, Z)?;
+    ZUPMTR(D.len(), AP, TAU, Z)?;
+    Ok(info)
 }
 
 /// Solve A v = lambda B v in dense column-major storage (LDA=LDB=N).
@@ -419,6 +526,61 @@ fn generalized(N: usize, M: usize, A: &mut [Z], B: &mut [Z], W: &mut [f64]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::precision::real_complex_product;
+
+    #[test]
+    fn upper_packed_reflectors_work_with_qr_and_inverse_iteration() {
+        let imaginary = Z { re: 0., im: 1. };
+        let two = Z::from_real(2.);
+        let original = [
+            Z::from_real(3.),
+            imaginary.negative(),
+            two,
+            imaginary,
+            ZERO,
+            two,
+        ];
+        for fallback in [false, true] {
+            let mut ap = original;
+            let mut z = [ZERO; 9];
+            let mut w = [0.; 3];
+            let info = if fallback {
+                let mut d = [0.; 3];
+                let mut e = [0.; 2];
+                let mut tau = [ZERO; 2];
+                ZHPTRD(&mut ap, &mut d, &mut e, &mut tau).unwrap();
+                let count = packed_iteration(&mut ap, &d, &e, &tau, &mut w, &mut z).unwrap();
+                finish(3, &mut w, &mut z, 1., count, true).unwrap()
+            } else {
+                ZHPEVX(3, &mut ap, &mut w, &mut z).unwrap()
+            };
+            assert_eq!(info, 0);
+            for (j, lambda) in [1., 2., 4.].into_iter().enumerate() {
+                assert!((w[j] - lambda).abs() < 1e-13);
+                let v = &z[3 * j..][..3];
+                let mut hv = [ZERO; 3];
+                ZHPMV(b'U', 3, ONE, &original, v, 1, ZERO, &mut hv, 1).unwrap();
+                assert!((ZDOTC(3, v, 1, v, 1).unwrap().re - 1.).abs() < 1e-13);
+                for i in 0..3 {
+                    let delta = complex_difference(hv[i], real_complex_product(lambda, v[i]));
+                    assert!(delta.re.hypot(delta.im) < 1e-13);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn packed_scaling_preserves_the_output_suffix() {
+        for scale in [1.0e-200, 1.0e160] {
+            let mut ap = [Z::from_real(3. * scale), ZERO, Z::from_real(-scale)];
+            let mut w = [-7.; 3];
+            let mut z = [ONE; 5];
+            assert_eq!(ZHPEVX(2, &mut ap, &mut w, &mut z).unwrap(), 0);
+            assert!((w[0] / scale + 1.).abs() < 1.0e-14);
+            assert!((w[1] / scale - 3.).abs() < 1.0e-14);
+            assert_eq!((w[2], z[4]), (-7., ONE));
+        }
+    }
 
     #[test]
     fn upper_triangle_and_metric_control_the_normalization() {

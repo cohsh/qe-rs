@@ -81,7 +81,7 @@ fn lantp<R: Real, T: Entry<R>>(
     packed(NORM, UPLO, N, AP, WORK, Stored::Triangular(DIAG))
 }
 
-pub(super) fn packed_size(N: i32) -> NormResult<usize> {
+pub(crate) fn packed_size(N: i32) -> NormResult<usize> {
     if N < 0 {
         return Err(LapackError::InvalidArgument("N"));
     }

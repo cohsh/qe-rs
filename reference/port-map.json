@@ -6763,7 +6763,7 @@
       ],
       "source_blob": "85c434d477e72d534a77a034c59c6dad9f23b040",
       "source_path": "external/lapack/SRC/zpotrf2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "ZPOTRF2"
       ],
@@ -7027,7 +7027,7 @@
       ],
       "source_blob": "e423dc91cd8f5dc39150878682a2d24bb57529a2",
       "source_path": "external/lapack/SRC/slagtm.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "SLAGTM"
       ],
@@ -7039,7 +7039,7 @@
       ],
       "source_blob": "f9846dd85d316cabcf7e8e43e4146afd624788e0",
       "source_path": "external/lapack/SRC/sgttrf.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "SGTTRF"
       ],
@@ -7051,7 +7051,7 @@
       ],
       "source_blob": "4f302da7a165077df240be7c4f8885dcf02dc811",
       "source_path": "external/lapack/SRC/sgttrs.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "SGTTRS"
       ],
@@ -7063,7 +7063,7 @@
       ],
       "source_blob": "0cefb29e34405cd210b5ff61711a4b2943aac4d3",
       "source_path": "external/lapack/SRC/sgtts2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "SGTTS2"
       ],
@@ -7075,7 +7075,7 @@
       ],
       "source_blob": "d18f9e5e3d094a105b1b80897eb18edbd232ea2a",
       "source_path": "external/lapack/SRC/sgtsv.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "SGTSV"
       ],
@@ -7087,7 +7087,7 @@
       ],
       "source_blob": "bb330e85825a6ebaf6bef4db25e06131c61aed11",
       "source_path": "external/lapack/SRC/dlagtm.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "DLAGTM"
       ],
@@ -7099,7 +7099,7 @@
       ],
       "source_blob": "3c9808fdb49857a876b82b3e90d0e57d9b8bb060",
       "source_path": "external/lapack/SRC/dgttrf.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "DGTTRF"
       ],
@@ -7111,7 +7111,7 @@
       ],
       "source_blob": "3bbeb1d1dd6089b14de9b8d7cbc80e6be4315e51",
       "source_path": "external/lapack/SRC/dgttrs.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "DGTTRS"
       ],
@@ -7123,7 +7123,7 @@
       ],
       "source_blob": "39e7b0075c1ae3758888f634efd02b1a99c92c1f",
       "source_path": "external/lapack/SRC/dgtts2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "DGTTS2"
       ],
@@ -7135,7 +7135,7 @@
       ],
       "source_blob": "b683eaafb6ec6d41d1d0ecdfa1b82c52cfd0171a",
       "source_path": "external/lapack/SRC/dgtsv.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "DGTSV"
       ],
@@ -7147,7 +7147,7 @@
       ],
       "source_blob": "dcf47a1e38a6118770a117638dc8d37df6415f73",
       "source_path": "external/lapack/SRC/clagtm.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "CLAGTM"
       ],
@@ -7159,7 +7159,7 @@
       ],
       "source_blob": "04a7a3f8611d4e86f0e105f2842b09b9b381cd1e",
       "source_path": "external/lapack/SRC/cgttrf.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "CGTTRF"
       ],
@@ -7171,7 +7171,7 @@
       ],
       "source_blob": "64d675c2660483a9da3477af979b678f7a3c7858",
       "source_path": "external/lapack/SRC/cgttrs.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "CGTTRS"
       ],
@@ -7183,7 +7183,7 @@
       ],
       "source_blob": "68d81cae870342d1884fb585593f3df8ea02a0d8",
       "source_path": "external/lapack/SRC/cgtts2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "CGTTS2"
       ],
@@ -7195,7 +7195,7 @@
       ],
       "source_blob": "6063db0cd39e3c3a3a6b1d4dfb5521f48c2cbb14",
       "source_path": "external/lapack/SRC/cgtsv.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "CGTSV"
       ],
@@ -7207,7 +7207,7 @@
       ],
       "source_blob": "5c3e99abe6ee67180ae1a3c802d6c8f8be7350c5",
       "source_path": "external/lapack/SRC/zlagtm.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "ZLAGTM"
       ],
@@ -7219,7 +7219,7 @@
       ],
       "source_blob": "0d4c48dd7f7c6a3c0f183e6b06c31e2ba9adf6ed",
       "source_path": "external/lapack/SRC/zgttrf.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "ZGTTRF"
       ],
@@ -7231,7 +7231,7 @@
       ],
       "source_blob": "f37c35a679fedecf26c966a8df45d09961ac2dd1",
       "source_path": "external/lapack/SRC/zgttrs.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "ZGTTRS"
       ],
@@ -7243,7 +7243,7 @@
       ],
       "source_blob": "c8c1797c1288f69027665a6badff145c83772345",
       "source_path": "external/lapack/SRC/zgtts2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "ZGTTS2"
       ],
@@ -7255,7 +7255,7 @@
       ],
       "source_blob": "96ef9db771c43da8127ce33740f5b6e0c7be27e0",
       "source_path": "external/lapack/SRC/zgtsv.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "ZGTSV"
       ],
@@ -7483,7 +7483,7 @@
       ],
       "source_blob": "474bd39a8cd5a4cbc8d0a0da5d45904c84d1c35a",
       "source_path": "external/lapack/SRC/spotrf2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "SPOTRF2"
       ],
@@ -7495,7 +7495,7 @@
       ],
       "source_blob": "0d419c4f008595bc8e86d8e128a789d138d1b25d",
       "source_path": "external/lapack/SRC/dpotrf2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "DPOTRF2"
       ],
@@ -7507,7 +7507,7 @@
       ],
       "source_blob": "ed4f12cba12246f8d891e7039257edac34b2b67e",
       "source_path": "external/lapack/SRC/cpotrf2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "CPOTRF2"
       ],
@@ -7519,7 +7519,7 @@
       ],
       "source_blob": "968365c9a2a1b13282104198d510c8bbd1cb6ffd",
       "source_path": "external/lapack/SRC/spotrf.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "SPOTRF"
       ],
@@ -7531,7 +7531,7 @@
       ],
       "source_blob": "1fa75a465424f69d9df88f695c41fb79efe79729",
       "source_path": "external/lapack/SRC/dpotrf.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "DPOTRF"
       ],
@@ -7543,7 +7543,7 @@
       ],
       "source_blob": "1d981bf7b02e3e79dc95fc0d40fc7b3600cab0a7",
       "source_path": "external/lapack/SRC/cpotrf.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "CPOTRF"
       ],
@@ -7555,7 +7555,7 @@
       ],
       "source_blob": "044cb90d7ec5cfa7b362e153ca780efc464dd652",
       "source_path": "external/lapack/SRC/zpotrf.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "ZPOTRF"
       ],
@@ -7567,7 +7567,7 @@
       ],
       "source_blob": "4af49997a3477ee8c86568ab6266e80352a7e4d0",
       "source_path": "external/lapack/SRC/spotf2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "SPOTF2"
       ],
@@ -7579,7 +7579,7 @@
       ],
       "source_blob": "1fb60a903b42cae801ac8ca984b09c45140d392b",
       "source_path": "external/lapack/SRC/dpotf2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "DPOTF2"
       ],
@@ -7591,7 +7591,7 @@
       ],
       "source_blob": "16b917ad459f79f4e9c6705dfe856932982236a5",
       "source_path": "external/lapack/SRC/cpotf2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "CPOTF2"
       ],
@@ -7603,7 +7603,7 @@
       ],
       "source_blob": "0aa457fbfab6033c815db074c87fee35f10b0a12",
       "source_path": "external/lapack/SRC/zpotf2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "ZPOTF2"
       ],
@@ -7615,7 +7615,7 @@
       ],
       "source_blob": "2a9565d85ca25cfe48d58c4583c828a816b375f3",
       "source_path": "external/lapack/SRC/sposv.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "SPOSV"
       ],
@@ -7627,7 +7627,7 @@
       ],
       "source_blob": "ab8f00775c53aea9e3e204aaa91eb628354e7a43",
       "source_path": "external/lapack/SRC/dposv.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "DPOSV"
       ],
@@ -7639,7 +7639,7 @@
       ],
       "source_blob": "ecd61ec0a48e4d75c21b4372aca6f949f4028b53",
       "source_path": "external/lapack/SRC/cposv.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "CPOSV"
       ],
@@ -7651,7 +7651,7 @@
       ],
       "source_blob": "07ee5b14eae05bb1112a0e4a71c25b1339e8ddc5",
       "source_path": "external/lapack/SRC/zposv.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "ZPOSV"
       ],
@@ -7663,7 +7663,7 @@
       ],
       "source_blob": "6da0108501b15910d8c1338cce2874bc204aef50",
       "source_path": "external/lapack/SRC/spbtf2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "SPBTF2"
       ],
@@ -7675,7 +7675,7 @@
       ],
       "source_blob": "fd385322b1a74849585c50ea685d6ee4c21577ca",
       "source_path": "external/lapack/SRC/dpbtf2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "DPBTF2"
       ],
@@ -7687,7 +7687,7 @@
       ],
       "source_blob": "f871dd7ddd218241e94c3c73199a34afac81afd4",
       "source_path": "external/lapack/SRC/cpbtf2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "CPBTF2"
       ],
@@ -7699,7 +7699,7 @@
       ],
       "source_blob": "b39f1de81f94572813c405e6635089cca6e83b09",
       "source_path": "external/lapack/SRC/zpbtf2.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "ZPBTF2"
       ],
@@ -7711,7 +7711,7 @@
       ],
       "source_blob": "3cd39fa879b582cc2ec50838c22db23c01e72f29",
       "source_path": "external/lapack/SRC/spbtrf.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "SPBTRF"
       ],
@@ -7723,7 +7723,7 @@
       ],
       "source_blob": "269e973628a60930e9f1127739b3e65c96fe555e",
       "source_path": "external/lapack/SRC/dpbtrf.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "DPBTRF"
       ],
@@ -7735,7 +7735,7 @@
       ],
       "source_blob": "8854cbee70d81c4d0f3928465625cb3cdc0c058a",
       "source_path": "external/lapack/SRC/cpbtrf.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "CPBTRF"
       ],
@@ -7747,7 +7747,7 @@
       ],
       "source_blob": "0eee3b6bdf1c6fd9a80224aeb61b60decc334309",
       "source_path": "external/lapack/SRC/zpbtrf.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "ZPBTRF"
       ],
@@ -7759,7 +7759,7 @@
       ],
       "source_blob": "aab1c74f5b1638b21d4bb3a21acfbd84419282a8",
       "source_path": "external/lapack/SRC/spbsv.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "SPBSV"
       ],
@@ -7771,7 +7771,7 @@
       ],
       "source_blob": "535a2d40ec7f0a6b149158028a4d7379a6a4de99",
       "source_path": "external/lapack/SRC/dpbsv.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "DPBSV"
       ],
@@ -7783,7 +7783,7 @@
       ],
       "source_blob": "b1a1fab0f26c31839c1a1205cd6974058df36a4a",
       "source_path": "external/lapack/SRC/cpbsv.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "CPBSV"
       ],
@@ -7795,7 +7795,7 @@
       ],
       "source_blob": "4daf6b3e409597473becaa71152a1e73b2f4b5d2",
       "source_path": "external/lapack/SRC/zpbsv.f",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "ZPBSV"
       ],
@@ -7862,7 +7862,7 @@
       ],
       "source_blob": "400f7101600fcd4d61fb7f625629a2910871f134",
       "source_path": "LR_Modules/star_q.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "star_q1",
         "star_q"
@@ -7875,7 +7875,7 @@
       ],
       "source_blob": "9a1fcb02b2ae4348da2c21ecd558da6394110691",
       "source_path": "LR_Modules/smallgq.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "set_giq"
       ],
@@ -7887,7 +7887,7 @@
       ],
       "source_blob": "bdd9528e5f1a5bb8e27e6dc38afe00164edb56a5",
       "source_path": "LR_Modules/check_q_points_sym.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "check_q_points_sym"
       ],
@@ -7899,7 +7899,7 @@
       ],
       "source_blob": "c8a46a1a0552d1548c0e470aa15514c586b09646",
       "source_path": "LR_Modules/sym_def.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "sym_def"
       ],
@@ -7911,7 +7911,7 @@
       ],
       "source_blob": "ec548b8c774414aba1a937e7947b75a7814f4175",
       "source_path": "PHonon/PH/set_asr_c.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "set_asr_c"
       ],
@@ -7923,7 +7923,7 @@
       ],
       "source_blob": "c355dcd9375c9d13a265329807b8077a9eb44ba0",
       "source_path": "PHonon/PH/set_irr_nosym.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "set_irr_nosym_new"
       ],
@@ -7935,7 +7935,7 @@
       ],
       "source_blob": "6d4dd1d807e6b0db7a6bfb5b26ffef5d64db7c1a",
       "source_path": "PHonon/PH/symmorphic_or_nzb.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "symmorphic_or_nzb"
       ],
@@ -7947,7 +7947,7 @@
       ],
       "source_blob": "6cfea2fff68b23a7311ecc31d216637be90998ee",
       "source_path": "PHonon/PH/symdynph_gq.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "symdynph_gq_new"
       ],
@@ -7959,7 +7959,7 @@
       ],
       "source_blob": "856afc47b90c7c69e6700ccbc01bb1c361ad3f73",
       "source_path": "PHonon/PH/symdyn_munu.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "symdyn_munu_new"
       ],
@@ -7971,7 +7971,7 @@
       ],
       "source_blob": "5043dd091549ead9270ae4cfb1c195e66825de70",
       "source_path": "PHonon/PH/symm.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "symm"
       ],
@@ -7983,7 +7983,7 @@
       ],
       "source_blob": "6084be4b21b61dd5de2011ba3390b215599eb3b1",
       "source_path": "PHonon/PH/generate_effective_charges_c.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "generate_effective_charges_c"
       ],
@@ -7995,7 +7995,7 @@
       ],
       "source_blob": "382847fd1076d1ba14e20efd91773a89943f3ff7",
       "source_path": "PHonon/Gamma/generate_effective_charges.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_routines": [
         "generate_effective_charges"
       ],
@@ -8362,11 +8362,59 @@
       "translated_program": "fqha",
       "translated_routines": [],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/hermitian.rs"
+      ],
+      "source_blob": "a230e3dadcc338dc694b367c6ff458650e4ea148",
+      "source_path": "external/lapack/SRC/zhptrd.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHPTRD"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/hermitian.rs"
+      ],
+      "source_blob": "eeff364180fe939501a24a26bf1152407fbf39a6",
+      "source_path": "external/lapack/SRC/zupgtr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUPGTR"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/hermitian.rs"
+      ],
+      "source_blob": "7e32a3728c4e855ab480ca4cf0a6f464ccf81910",
+      "source_path": "external/lapack/SRC/zhpevx.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZHPEVX"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/lapack/selected_eigen.rs"
+      ],
+      "source_blob": "a2efa6e66ef271d0a6adfc78a3496a2c9a9b45e9",
+      "source_path": "external/lapack/SRC/zupmtr.f",
+      "status": "implemented",
+      "translated_routines": [
+        "ZUPMTR"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 1124,
+  "standalone_translated_routine_count": 1128,
   "supported_qe_executables": [],
   "upstream_commit": "9f93ddec427d2b9a45bb72d828c6d324f62fcabd",
   "whole_project_complete": false
