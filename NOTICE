@@ -326,3 +326,13 @@ PHonon electron-phonon utilities (2026-12-30):
   Copyright (C) 2001-2018 Quantum ESPRESSO group
   The local sum shares the EPW implementation in src/epw/utilities.rs.
   The fixed QE commit and GPL terms above apply.
+
+PW electron counts, Fermi energy and band-weight wrappers (2026-12-30):
+  PW/src/sumkg.f90 -> src/pw/sumkg.rs
+  Copyright (C) 2001-2003 PWSCF group
+  PW/src/efermig.f90 -> src/pw/efermig.rs
+  Copyright (C) 2001-2025 Quantum ESPRESSO Foundation
+  The source credits Flaviano José dos Santos (EPFL) for the improved bisection algorithm.
+  PW/src/gweights.f90 -> src/pw/gweights.rs (gweights and gweights_mix)
+  Copyright (C) 2001-2014 Quantum ESPRESSO group
+  The fixed QE commit and GPL terms above apply.

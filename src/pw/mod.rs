@@ -4,6 +4,7 @@
 //! These routines are not yet connected to a complete `pw.x` executable.
 
 mod allocate_wfc;
+mod efermig;
 pub mod fft_ggen;
 pub mod fft_param;
 pub mod fft_support;
@@ -17,11 +18,16 @@ mod input;
 mod kinetic;
 pub mod klist;
 pub mod recvec_subs;
+mod sumkg;
 pub mod wavefunctions;
 
-pub use allocate_wfc::{AllocateWfcKContext, allocate_wfc_k};
-pub use gk_sort::{gk_sort, n_plane_waves};
-pub use gweights::gweights_only;
-pub use init_run::{PreInitContext, pre_init};
-pub use input::{FftDimensions, SetCutoffContext, set_cutoff};
-pub use kinetic::{G2KinContext, PwKernelError, g2_kin};
+pub use self::{
+    allocate_wfc::{AllocateWfcKContext, allocate_wfc_k},
+    efermig::{FermiOutput, FermiWarning, efermig},
+    gk_sort::{gk_sort, n_plane_waves},
+    gweights::{gweights, gweights_mix, gweights_only},
+    init_run::{PreInitContext, pre_init},
+    input::{FftDimensions, SetCutoffContext, set_cutoff},
+    kinetic::{G2KinContext, PwKernelError, g2_kin},
+    sumkg::{BandGrid, sumkg, sumkg1, sumkg2},
+};

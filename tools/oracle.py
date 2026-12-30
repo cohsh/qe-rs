@@ -43,6 +43,7 @@ PROBES = {
     "blas_vector": ("blas-vector-probe",),
     "upf": ("upf-probe", "upf-v1-probe"),
     "smearing": ("smearing-probe",),
+    "fermi": ("fermi-probe",),
     "w90_utility": ("w90-utility-probe",),
     "d2mxc": ("d2mxc-probe",),
     "pz": ("xc-corr-lda-probe",),

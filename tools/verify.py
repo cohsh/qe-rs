@@ -60,6 +60,10 @@ def report_counts(name, report, *, details=None, require_pass=True):
             raise ValueError("diagnostics cannot replace the default rgen comparison")
         if name == "smearing" and any(3 * row["retained_values"] != 4 * report["cases"] for row in rows):
             raise ValueError("incomplete inactive spin coverage")
+        if name == "fermi":
+            from validate_fermi import coverage
+            if not coverage(report):
+                raise ValueError("incomplete Fermi observations")
         if name in ("pz", "pbecor"):
             counts = report["cases_by_routine"]
             if sum(counts.values()) != report["cases"] or len(counts) != 3 or min(counts.values()) <= 0:

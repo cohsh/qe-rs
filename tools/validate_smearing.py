@@ -8,14 +8,16 @@ import sys
 import oracle as harness
 import translation
 
-SOURCES = ("Modules/kind.f90", "Modules/constants.f90", "Modules/wgauss.f90",
-           "Modules/w0gauss.f90", "Modules/w1gauss.f90", "PW/src/gweights.f90",
-           "EPW/src/ep_constants.f90", "UtilXlib/parallel_include.f90",
-           "UtilXlib/util_param.f90", "UtilXlib/mp.f90", "Modules/mp_pools.f90")
+BAND_SOURCES = ("Modules/kind.f90", "Modules/constants.f90", "Modules/wgauss.f90",
+                "Modules/w0gauss.f90", "Modules/w1gauss.f90", "PW/src/gweights.f90")
+POOL_SOURCES = ("UtilXlib/parallel_include.f90", "UtilXlib/util_param.f90", "UtilXlib/mp.f90",
+                "Modules/mp_pools.f90")
+SOURCES = (*BAND_SOURCES, "EPW/src/ep_constants.f90", *POOL_SOURCES)
 UTILITIES = "EPW/src/utilities/utilities.f90"
 ELPHON = "PHonon/PH/elphon.f90"
-RUST_FILES = ("src/constants.rs", "src/math.rs", "src/smearing.rs", "src/pw/gweights.rs",
-              "src/fortran/array.rs", "src/epw/utilities.rs", "src/ph.rs", "tools/smearing_probe.rs")
+BAND_RUST = ("src/constants.rs", "src/math.rs", "src/smearing.rs", "src/pw/gweights.rs",
+             "src/fortran/array.rs", "src/pw/sumkg.rs", "src/pw/efermig.rs")
+RUST_FILES = (*BAND_RUST, "src/epw/utilities.rs", "src/ph.rs", "tools/smearing_probe.rs")
 # Allow for the recurrence through order ten, intrinsic functions and four additions.
 TOL = 64 * sys.float_info.epsilon
 DRIVER = """program smearing_oracle
@@ -42,7 +44,8 @@ DRIVER = """program smearing_oracle
      write(output_unit, '(14(Z16.16,1X))') transfer(results, words, 14)
   end do
 end program smearing_oracle
-
+"""
+ERROR_DRIVER = """
 subroutine errore(routine, message, code)
   implicit none
   character(*), intent(in) :: routine, message
@@ -72,7 +75,7 @@ def reference_driver(source, report):
     return ("module utilities\n  implicit none\ncontains\n"
             + selected(UTILITIES, "epw_lines", "dos_ef_seq", "fermi_dirac")
             + "end module utilities\n"
-            + selected(ELPHON, "phonon_lines", "dos_ef") + DRIVER)
+            + selected(ELPHON, "phonon_lines", "dos_ef") + DRIVER + ERROR_DRIVER)
 
 
 def corpus(seed, random_cases):
@@ -89,6 +92,11 @@ def corpus(seed, random_cases):
             values = [x, ef, width, 0.25, 0.75, *et, -0.0, 3.0, -7.0, 11.0]
             for spin in (0, 1, 2):
                 yield n, spin, tuple(map(harness.float_bits, values))
+
+
+def encode(cases):
+    return "".join(f"{n} {spin}\n" + " ".join(f"{word:016x}" for word in words) + "\n"
+                     for n, spin, words in cases)
 
 
 def compare(cases, expected, actual):
@@ -126,8 +134,7 @@ def main():
     parser = harness.comparison_parser(__doc__, seed=0x51455747, random_cases=32)
     args, source, compiler, env = harness.prepare(parser, serial=True)
     cases = list(corpus(args.seed, args.random_cases))
-    inputs = "".join(f"{n} {spin}\n" + " ".join(f"{word:016x}" for word in words) + "\n"
-                     for n, spin, words in cases)
+    inputs = encode(cases)
     report = dict(harness.metadata(compiler, env, __file__, RUST_FILES),
                   seed=args.seed, cases=len(cases), comparisons=[],
                   corpus_sha256=harness.sha(inputs.encode()),

@@ -39,6 +39,19 @@ Use `same_name_candidates` to find declarations in the group and mapped owners e
 
 Assign each shared implementation to one owner. Work on independent callers and comparison inputs together, then run the [affected comparisons](VERIFY.md#run-a-comparison-suite) against one fixed candidate. A batch report never updates the source map.
 
+## Follow a change through the serial occupations
+
+Use [the occupation planner](tools/plan_occupations.py) to see the confirmed dependencies between the QE smearing functions, PW electron sums and Fermi search, band weights, EPW occupations and PHonon density of states.
+
+```sh
+python3 -B tools/plan_occupations.py --changed PW/src/sumkg.f90
+python3 -B tools/plan_occupations.py --changed src/smearing.rs --changed src/epw/utilities.rs
+```
+
+Omit `--changed` for all six groups. The adapter checks declarations against the source map and supplies their pinned inputs, Rust owners and direct dependencies to Port2Rust. Read `waves` in order. Groups in one wave have no mutual dependencies in this graph. Use `suggested_cases` only for focused tests.
+
+The scope covers the serial routines listed in the adapter. It excludes other uses of the same files, MPI reductions and full programs. A change to `src/ph.rs`, for example, can affect both `dos_ef` and the unrelated `d2mxc`. Run the full suite when the impact extends beyond the graph. The plan grants no verification status.
+
 ## Complete a group in one verification run
 
 1. Trace the paths to a common result. For example, Wannier90 computes reciprocal vectors and then passes them with the direct lattice to the metric calculation. Exercise the two routines in order with one reference driver.

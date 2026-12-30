@@ -2078,7 +2078,9 @@
       "source_path": "PW/src/gweights.f90",
       "status": "numerically_validated",
       "translated_routines": [
-        "gweights_only"
+        "gweights_only",
+        "gweights",
+        "gweights_mix"
       ],
       "whole_source_implemented": false
     },
@@ -2135,11 +2137,47 @@
         "dos_ef"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/sumkg.rs"
+      ],
+      "source_blob": "5fd1c62792b12217593dffc453ca806f0146fae5",
+      "source_path": "PW/src/sumkg.f90",
+      "status": "numerically_validated",
+      "translated_routines": [
+        "sumkg",
+        "sumkg1",
+        "sumkg2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/efermig.rs"
+      ],
+      "source_blob": "e3d68b3668e565eed3de513779aa9de3ad99bb7a",
+      "source_path": "PW/src/efermig.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "efermig",
+        "num_electrons_minus_nelec",
+        "num_electrons",
+        "abs_num_electrons_minus_nelec",
+        "sq_num_electrons_minus_nelec",
+        "dev1_num_electrons",
+        "dev2_num_electrons",
+        "dev1_sq_num_electrons",
+        "dev2_sq_num_electrons",
+        "newton_minimization",
+        "bisection_find_efermi"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 478,
+  "standalone_translated_routine_count": 494,
   "supported_qe_executables": [],
   "upstream_commit": "9f93ddec427d2b9a45bb72d828c6d324f62fcabd",
   "whole_project_complete": false

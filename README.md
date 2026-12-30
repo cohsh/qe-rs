@@ -1,6 +1,6 @@
 # qe-rs
 
-An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/tree/qe-7.6). The library implements parts of the plane-wave startup sequence, lattice calculations, pseudopotential readers, exchange and correlation, the PHonon second density derivative of the exchange-correlation potential, occupations and band weights at a supplied Fermi energy, linear algebra, and selected EPW and Wannier90 routines.
+An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/tree/qe-7.6). The library implements parts of the plane-wave startup sequence, lattice calculations, pseudopotential readers, exchange and correlation, the PHonon second density derivative of the exchange-correlation potential, occupations, the serial Fermi energy search and band weights, linear algebra, and selected EPW and Wannier90 routines.
 
 **Early development.** The Rust library and its test probes are available. The port cannot yet run a complete density functional theory calculation or replace a Quantum ESPRESSO executable.
 
@@ -8,11 +8,11 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**151 / 9,988 source files (1.51%)** have Rust mappings covering 478 routines.
+**153 / 9,988 source files (1.53%)** have Rust mappings covering 494 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `▌···················` | 8 / 325 | 2.46% | 1 | 0 | 7 |
+| `PW` | `▋···················` | 10 / 325 | 3.08% | 2 | 1 | 7 |
 | `PHonon` | `▏···················` | 2 / 260 | 0.77% | 2 | 0 | 0 |
 | `PP` | `····················` | 0 / 150 | 0.00% | 0 | 0 | 0 |
 | `EPW` | `▏···················` | 1 / 142 | 0.70% | 1 | 0 | 0 |
@@ -40,13 +40,17 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 65 have numerical comparisons for the mapped scope, 22 have partial checks and 64 have implementation records only.
+Of the mapped files, 66 have numerical comparisons for the mapped scope, 23 have partial checks and 64 have implementation records only.
 
 <!-- port-status:end -->
 
 A mapping means that at least part of a source file has a Rust counterpart. The denominator counts source files, headers and source templates in the [pinned inventory](reference/inventory.json), including the eight submodules. It excludes build scripts and data. Each path counts once. Shared libraries appear separately from program directories.
 
 Each bar spans zero to 100%. A narrow sliver indicates a nonzero share below the chart resolution. The bars measure coverage of the [source map](reference/port-map.json). A mapped file can contain untranslated branches. Numerical checks cover particular routines, inputs and configurations. The table distinguishes a mapped entry point from a usable workflow. See [all source groups](TARGETS.md), including the pinned dependencies.
+
+## PW band weights
+
+Given band energies, k-point weights and an electron count, the serial [PW solver](src/pw/efermig.rs) finds the Fermi energy. The [weight routines](src/pw/gweights.rs) use either the solution or a mixture with a previous energy. The [occupation plan](PORTING.md#follow-a-change-through-the-serial-occupations) follows the shared dependencies into PW, PHonon and EPW. The self-consistent PW calculation and distributed k-point reductions remain open.
 
 ## EPW and Wannier90
 

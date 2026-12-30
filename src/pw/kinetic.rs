@@ -37,6 +37,8 @@ pub enum PwKernelError {
     ZeroDivisor(&'static str),
     Pointer(PointerError),
     UnsupportedMpi,
+    /// The final bisection left its output undefined.
+    UndefinedFermiEnergy,
     IntegerOverflow,
 }
 

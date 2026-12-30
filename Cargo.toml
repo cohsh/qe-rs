@@ -31,6 +31,11 @@ path = "tools/smearing_probe.rs"
 required-features = ["oracle-probe"]
 
 [[bin]]
+name = "fermi-probe"
+path = "tools/fermi_probe.rs"
+required-features = ["oracle-probe"]
+
+[[bin]]
 name = "w90-utility-probe"
 path = "tools/w90_utility_probe.rs"
 required-features = ["oracle-probe"]

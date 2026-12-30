@@ -25,6 +25,8 @@ A search miss exits with 1. A valid group can return an empty JSON array while p
 
 Use [batch inspection](../../PORTING.md#plan-a-group-of-related-procedures) to check related files together. Include partially mapped sources. Use `--batch --drafts` for multiple candidate signatures, separating unresolved contracts from the work that can proceed independently. Choose a [group that shares a caller, input and measurable result](../../PORTING.md#complete-a-group-in-one-verification-run). Use the previous step timings to distinguish build, comparison and queue costs. Assign shared routines once before splitting independent changes.
 
+For a change to the [serial occupation path](../../PORTING.md#follow-a-change-through-the-serial-occupations), use `tools/plan_occupations.py` with the affected paths. Keep confirmed edges and ownership in the QE adapter. Use Port2Rust for dependency selection and ordering. A focused plan cannot certify unrelated callers.
+
 ## Trace the input
 
 - For PWscf, follow input and pseudopotentials through cell and basis setup, FFTs, Hamiltonian application, diagonalization, occupations, charge update, convergence and energy output. Identify the first missing producer or consumer.

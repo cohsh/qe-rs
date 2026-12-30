@@ -1,0 +1,68 @@
+"""Exercise the occupation adapter with synthetic maps and the pinned planner."""
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
+import unittest
+from unittest.mock import patch
+
+import plan_occupations as occupations
+
+
+class OccupationPlan(unittest.TestCase):
+    def setUp(self):
+        self.mapped = {}
+
+        def entry(source, owners, *routines):
+            self.mapped[source] = dict(rust_paths=owners, translated_routines=routines,
+                                       source_blob="blob-" + source)
+
+        for name in ("wgauss", "w0gauss", "w1gauss"):
+            routines = (name, "w2gauss") if name == "w0gauss" else (name,)
+            entry(f"Modules/{name}.f90", ["src/smearing.rs"], *routines)
+        entry("PW/src/sumkg.f90", ["src/pw/sumkg.rs"], "sumkg", "sumkg1", "sumkg2")
+        entry("PW/src/efermig.f90", ["src/pw/efermig.rs"], "efermig")
+        entry("PW/src/gweights.f90", ["src/pw/gweights.rs"], "gweights_only", "gweights", "gweights_mix")
+        entry("epw.f90", ["src/epw/utilities.rs"], "dos_ef_seq", "fermi_dirac")
+        entry("elphon.f90", ["src/ph.rs", "src/epw/utilities.rs"], "dos_ef")
+        entry("d2mxc.f90", ["src/ph.rs"], "d2mxc")
+        for replacement in (
+            patch.object(occupations.port_status, "read_map", return_value=({}, self.mapped, 0, set())),
+            patch.object(occupations.oracle, "source_hashes", side_effect=lambda paths: dict.fromkeys(paths, "hash")),
+            patch.object(occupations.oracle, "PROBES", {"fermi": (), "smearing": ()}),
+        ):
+            replacement.start()
+            self.addCleanup(replacement.stop)
+
+    def test_shared_kernel_reaches_every_group_once(self):
+        result = occupations.plan(["Modules/w0gauss.f90"])
+        self.assertEqual(result, occupations.plan())
+        self.assertTrue(result["planning_only"])
+        self.assertEqual(result["waves"], [["smearing"], ["epw", "sumkg"],
+                                           ["efermig", "ph_dos_ef"], ["gweights"]])
+        self.assertEqual(result["suggested_cases"], ["fermi", "smearing"])
+        self.assertEqual(len(result["groups"]["smearing"]["sources"]), 3)
+        self.assertTrue(all("keys" not in group for group in result["groups"].values()))
+
+    def test_leaf_and_mixed_changes(self):
+        result = occupations.plan(["src/epw/utilities.rs"])
+        self.assertEqual(result["waves"], [["epw"], ["ph_dos_ef"]])
+        self.assertEqual(result["suggested_cases"], ["smearing"])
+        self.assertEqual(result["groups"]["ph_dos_ef"]["sources"], {"elphon.f90": "blob-elphon.f90"})
+        self.assertEqual(result["groups"]["epw"]["outputs"], {"src/epw/utilities.rs": "hash"})
+        result = occupations.plan(["src/pw/efermig.rs"])
+        self.assertEqual(result["waves"], [["efermig"], ["gweights"]])
+        self.assertEqual(result["suggested_cases"], ["fermi", "smearing"])
+        out = io.StringIO()
+        with redirect_stdout(out):
+            occupations.main(["--changed", "src/ph.rs", "--changed", "PW/src/gweights.f90"])
+        self.assertEqual(set(json.loads(out.getvalue())["groups"]), {"ph_dos_ef", "gweights"})
+
+    def test_reject_unknown_or_ambiguous_scope(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            occupations.main(["--changed", "epw.f90", "--changed", "d2mxc.f90"])
+        self.mapped["other.f90"] = self.mapped["epw.f90"]
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            occupations.plan()
+        del self.mapped["PW/src/efermig.f90"]
+        with self.assertRaisesRegex(ValueError, "efermig"):
+            occupations.plan()
