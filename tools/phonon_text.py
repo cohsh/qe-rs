@@ -6,6 +6,10 @@ status and write the same files with the same lines. Everything outside the real
 exact. The last column, the number of decimals and the form of each real number are exact
 too. The sign of a zero is not compared.
 
+A list-directed number has one of two forms, which its magnitude selects. Each program has to
+print the form that belongs to its own number. The two forms were compared as text until the
+first run refused the components of degenerate modes, which have no unique magnitude.
+
 Each printed value is the nearest decimal number. Two of them differ at most by one unit of
 the last digit plus the difference of the values before printing. A comparison therefore
 states for every kind of number only how far rounding errors may move the latter.
@@ -26,7 +30,14 @@ HEADER = "MiB available memory on the printing compute node when the environment
 RULER = "=" + 78 * "-" + "=\n"
 FOOTER = f"   JOB DONE.\n{RULER}"
 # An unsigned number does not continue a word such as the name of a file.
-NUMBER = re.compile(r" *(?:(?<![\w.])|(?=[-+]))([-+]?\d*\.\d+(?:[ED][-+]?\d+)?)")
+START = r" *(?:(?<![\w.])|(?=[-+]))"
+REAL = r"([-+]?\d*\.\d+(?:[ED][-+]?\d+)?)"
+NUMBER = re.compile(START + REAL)
+# gfortran writes list-directed numbers with 17 digits. Magnitudes below 0.1 have an exponent and
+# the others, like zero, leave its five columns blank.
+SMALL = re.compile(r"[-+]?[1-9]\.\d{16}E-(?!00[01])\d{3}")
+LARGE = r"([-+]?(?:0\.0{16}|0\.[1-9]\d{16}|(?=[\d.]{18} )[1-9]\d*\.\d+)) {5}"
+FIELD = re.compile(f"{START}(?:{LARGE}|{REAL})")
 TAG = re.compile(r" *<(\w[\w.]*)")
 # Longer lines of asterisks separate the sections of a file.
 UNDEFINED = re.compile(r"NaN|Infinity|(?<!\*)\*{4,40}(?!\*)")
@@ -91,12 +102,14 @@ def split(line):
     numbers = []
 
     def mark(found):
-        text = found[1].replace("D", "E")
+        text = (found[1] or found[2]).replace("D", "E")
         numbers.append(Printed.read(text))
+        if found[1] or SMALL.fullmatch(text):
+            return f"<{found.end()}:listed>"
         mantissa, _, exponent = text.partition("E")
         return f"<{found.end()}:{len(mantissa.partition('.')[2])}:{len(exponent)}>"
 
-    return NUMBER.sub(mark, line), numbers
+    return FIELD.sub(mark, line), numbers
 
 
 def nearby(noise):

@@ -105,6 +105,7 @@ from fractions import Fraction
 from functools import partial
 from itertools import pairwise, product, repeat
 import math
+from pathlib import Path
 import re
 from typing import NamedTuple
 from xml.etree import ElementTree
@@ -619,11 +620,19 @@ def bands(directory):
     return crystal.band_blocks(root, True), 2.0 * float(root.findtext("band_structure/fermi_energy"))
 
 
+def bands_directory(vector, iq):
+    """Where prepare_q.f90 keeps the bands of a q point, which has the number `iq` in a list.
+
+    Every point of a list has a directory of its own except the zone center at its start.
+    """
+    return Path("_ph0", *([f"crystal.q_{iq}"] if iq and (iq > 1 or any(vector)) else []))
+
+
 def original(work, output, cell, iq=None):
     """Read the observables of unmodified ph.x at one q point: restart files, XML matrix and text.
 
-    `iq` is the position in a grid of q points, whose files carry this number. Beyond the first
-    point every one has its own directory. `output` is the text of this point.
+    `iq` is the position in a grid of q points, whose files carry this number. `output` is the
+    text of this point.
     """
     modes = range(1, MODES + 1)
     position = iq or 1
@@ -653,8 +662,7 @@ def original(work, output, cell, iq=None):
     npert, u = displacements(info, cell.crystal)
     field = cell.field
     alpha, rows, shifts = iterations(output, npert, cell.shifted, field)
-    run = work / "_ph0" / (f"crystal.q_{iq}" if position > 1 else "")
-    points, fermi = bands(run) if cell.nscf else ([], None)
+    points, fermi = bands(work / bands_directory(cell.vector, iq)) if cell.nscf else ([], None)
     return dict(
         bands=points,
         fermi=fermi,

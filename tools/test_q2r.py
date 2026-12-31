@@ -32,6 +32,20 @@ class TextComparison(unittest.TestCase):
         # Tags of XML files contain points.
         self.assertEqual(phonon_text.split("<PHI.1.2>"), ("<PHI.1.2>", []))
 
+    def test_a_list_directed_number_has_the_form_of_its_magnitude(self):
+        def form(*numbers):
+            return phonon_text.split("  " + "  ".join(numbers))[0]
+        small, large = " 9.4853179329310630E-002", "0.49209690776124582     "
+        for number in (large, " 0.0000000000000000     ", " 12.500000000000000     ", "-1.2500000000000000     "):
+            self.assertEqual(form(small, small), "<26:listed><52:listed>")
+            self.assertEqual(form(number, small), form(small, small), number)
+            self.assertEqual(form(small, number), form(small, small), number)
+        # The wrong form for the magnitude, a digit less, another column and a missing blank.
+        for number in ("0.04853179329310630     ", " 4.9209690776124582E-001", " 0.4920969077612458     ",
+                       " 9.485317932931063E-0002", "0.49209690776124582    ", " " + small):
+            self.assertNotEqual(form(small, number), form(small, small), number)
+        self.assertEqual(phonon_text.split(" 0.1250000     x")[0], "<10:7:0>     x")
+
     def test_the_messages_of_the_environment_are_removed(self):
         for body, rest in (("\n  text\n", ""), ("", "\n  a citation\n")):
             self.assertEqual(phonon_text.messages(HEADER + body + FOOTER + rest, "Q2R"), body + rest)

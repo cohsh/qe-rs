@@ -230,7 +230,7 @@ def reference_run(work, found, iq=None, *, types=1):
     save.mkdir(parents=True, exist_ok=True)
     at = iq or 1
     if "bands" in found:
-        path = work.joinpath("_ph0", *([f"crystal.q_{iq}"] if at > 1 else []), phonon.BANDS)
+        path = work / phonon.bands_directory(found["ph_star"][1,], iq) / phonon.BANDS
         path.parent.mkdir(parents=True)
         path.write_text(bands_file(found["bands"]))
     if any(tensor.record in found for tensor in phonon.TENSORS.values()):
