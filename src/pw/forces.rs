@@ -103,6 +103,25 @@ impl StationaryIons {
         })
     }
 
+    /// Cartesian G vectors of the plane waves at the zero-based k point
+    /// ik, in units of 2 pi / alat and in the order of igk_k.
+    pub(crate) fn g_at_k(&self, ik: usize) -> Result<Vec<[f64; 3]>> {
+        let igk_k = self
+            .basis
+            .klist()
+            .igk_k
+            .as_ref()
+            .ok_or("missing wave basis")?;
+        let point = self.points.get(ik).ok_or("k point outside the list")?;
+        let k_index = dimension(ik + 1)?;
+        (1..=dimension(point.h_diag.len())?)
+            .map(|ig| {
+                let j = *igk_k.get([ig, k_index])?;
+                Ok(cartesian_column(self.basis.g(), j)?)
+            })
+            .collect::<Result<Vec<_>>>()
+    }
+
     /// Lattice shells of every ordered ion pair inside rmax, in rgen
     /// order. The visitor receives the pair, dtau, the squared length and
     /// the shifted lattice vector, all in units of alat.
@@ -232,12 +251,6 @@ impl StationaryIons {
         let count = product(lda, nbnd)?;
         storage(evc.len(), product(count, nks)?)?;
         let tpiba = tpi / self.cell.alat;
-        let igk_k = self
-            .basis
-            .klist()
-            .igk_k
-            .as_ref()
-            .ok_or("missing wave basis")?;
         let mut vkb1 = vec![Z::default(); product(lda, nkb)?];
         let mut becd = FArray::uninitialized([nkb, nbnd], [1, 1])?;
         for (ik, point) in self.points.iter().enumerate() {
@@ -248,19 +261,8 @@ impl StationaryIons {
             }
             let evc = &evc[ik * count..(ik + 1) * count];
             let wg = &wg[ik * nbnd..(ik + 1) * nbnd];
-            let becp = p.overlaps(lda, npw, nbnd, evc)?;
-            let becp = becp
-                .k
-                .as_ref()
-                .ok_or("missing projector overlaps")?
-                .as_defined_slice()?;
-            let k_index = dimension(ik + 1)?;
-            let g = (1..=dimension(npw)?)
-                .map(|ig| {
-                    let j = *igk_k.get([ig, k_index])?;
-                    Ok(cartesian_column(self.basis.g(), j)?)
-                })
-                .collect::<Result<Vec<_>>>()?;
+            let becp = p.overlap_matrix(lda, npw, nbnd, evc)?;
+            let g = self.g_at_k(ik)?;
             for ipol in 0..3 {
                 for jkb in 0..nkb {
                     for (ig, vector) in g.iter().enumerate() {
@@ -276,7 +278,7 @@ impl StationaryIons {
                 for site in &self.blocks {
                     let force = &mut forcenl[site.na];
                     let mut fnl = 0.;
-                    site.contract(p, wg, becp, deriv, &mut fnl)?;
+                    site.contract(p, wg, &becp, deriv, &mut fnl)?;
                     force[ipol] -= 2. * tpiba * fnl;
                 }
             }

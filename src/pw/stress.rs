@@ -256,13 +256,11 @@ impl StationaryIons {
             let npw = point.h_diag.len();
             let xk = cartesian_column(&list.xk, dimension(ik + 1)?)?;
             let igk = &igk_k[ik * lda..ik * lda + npw];
-            let gk = igk
+            let gk = self
+                .g_at_k(ik)?
                 .iter()
-                .map(|&i| {
-                    let v = cartesian_column(self.basis.g(), i)?;
-                    Ok(std::array::from_fn(|j| (xk[j] + v[j]) * tpiba))
-                })
-                .collect::<Result<Vec<[f64; 3]>>>()?;
+                .map(|v| std::array::from_fn(|j| (xk[j] + v[j]) * tpiba))
+                .collect::<Vec<[f64; 3]>>();
             let evc = &state.evc[ik * count..(ik + 1) * count];
             let wg = &state.wg[ik * nbnd..(ik + 1) * nbnd];
             lower(&mut sigmakin, |l, m| {
@@ -320,14 +318,9 @@ impl BandStress<'_> {
             return Ok(());
         }
         let npwx = self.set.basis.npwx() as usize;
-        let bec = self
+        let becp = self
             .p
-            .overlaps(npwx, self.gk.len(), self.wg.len(), self.evc)?;
-        let becp = bec
-            .k
-            .as_ref()
-            .ok_or("missing projector overlaps")?
-            .as_defined_slice()?;
+            .overlap_matrix(npwx, self.gk.len(), self.wg.len(), self.evc)?;
         let qm1 = self
             .gk
             .iter()
@@ -336,7 +329,7 @@ impl BandStress<'_> {
                 if q > eps8 { 1. / q } else { 0. }
             })
             .collect::<Vec<_>>();
-        self.stres_us_k(sigmanlc, npwx, becp, &qm1)
+        self.stres_us_k(sigmanlc, npwx, &becp, &qm1)
     }
 
     fn stres_us_k(

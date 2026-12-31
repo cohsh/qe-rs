@@ -114,6 +114,18 @@ pub fn setup_dmuxc(ions: &StationaryIons, rho: &Density) -> Result<Vec<f64>> {
     Ok(dmuxc)
 }
 
+/// |q+G|^2 of every G vector in units of (2 pi / alat)^2, as evaluated by
+/// dv_of_drho, init_vlocq and set_drhoc.
+pub(super) fn shifted_shells(ions: &StationaryIons, xq: [f64; 3]) -> Result<Vec<f64>> {
+    let g = ions.basis.g();
+    (1..=dimension(ions.basis.gg().len())?)
+        .map(|ig| {
+            let gv = cartesian_column(g, ig)?;
+            Ok((gv[0] + xq[0]).powi(2) + (gv[1] + xq[1]).powi(2) + (gv[2] + xq[2]).powi(2))
+        })
+        .collect()
+}
+
 /// Replace the density response in dvscf by its Hartree and
 /// exchange-correlation potential, in Ry.
 pub fn dv_of_drho(
@@ -129,18 +141,15 @@ pub fn dv_of_drho(
     let fft = ions.basis.fft();
     fft.cfft3d(dvscf, -1)?;
     fft.cfft3d(&mut dvaux, -1)?;
-    let g = ions.basis.g();
-    let xq = control.xq;
+    let qg2 = shifted_shells(ions, control.xq)?;
     for (ig, &nl) in ions.basis.nl().iter().enumerate() {
-        let gv = cartesian_column(g, dimension(ig + 1)?)?;
-        let qg2 = (gv[0] + xq[0]).powi(2) + (gv[1] + xq[1]).powi(2) + (gv[2] + xq[2]).powi(2);
-        if qg2 > 1.0e-8 {
+        if qg2[ig] > 1.0e-8 {
             let j = nl as usize - 1;
             dvaux[j] = complex_sum(
                 dvaux[j],
                 complex_quotient(
                     real_complex_product(e2 * fpi, dvscf[j]),
-                    Z::from_real(ions.tpiba2 * qg2),
+                    Z::from_real(ions.tpiba2 * qg2[ig]),
                 ),
             );
         }

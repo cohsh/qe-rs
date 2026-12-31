@@ -187,6 +187,26 @@ impl Projectors {
         Ok(becp)
     }
 
+    /// The same overlaps as an owned column-major (nkb,m) matrix, empty
+    /// when there are no projectors.
+    pub(crate) fn overlap_matrix(
+        &self,
+        lda: usize,
+        n: usize,
+        m: usize,
+        psi: &[Complex64],
+    ) -> Result<Vec<Complex64>, ProjectorError> {
+        if self.nkb == 0 {
+            return Ok(Vec::new());
+        }
+        let becp = self.overlaps(lda, n, m, psi)?;
+        let k = becp
+            .k
+            .as_ref()
+            .ok_or(ProjectorError::Input("unallocated bec%k"))?;
+        Ok(k.as_defined_slice()?.to_vec())
+    }
+
     /// Add V_NL psi to an already initialized kinetic and local action.
     pub fn add_hpsi(
         &self,
