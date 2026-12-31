@@ -4,8 +4,8 @@
 //! Copyright (C) 2023 Quantum ESPRESSO Foundation. Radial extent from Modules/read_pseudo.f90, Copyright (C)
 //! 2001-2020 Quantum ESPRESSO group. GPL-2.0-or-later. Rust translation 2026-12-30.
 
-use super::beta_mod::{dq, stencil, table_extent};
-use super::nonlocal::{AtomicProjectors, ProjectorError, ProjectorSetupError};
+use super::beta_mod::{RadialTable, dq, stencil};
+use super::nonlocal::{AtomicProjectors, ProjectorError, ProjectorSetupError, dimension};
 use crate::fortran::{ArrayError, extent, workspace};
 use crate::math::erf;
 use crate::upf::quadrature::simpson;
@@ -13,7 +13,9 @@ use crate::upf::upf_const::{e2, eps8, fpi};
 use crate::upf::upf_to_internal::{array, need};
 
 pub struct LocalTable {
-    tab_vloc: Vec<f64>,
+    tab_vloc: RadialTable,
+    /// The element of tab_vloc for G=0, integrated separately.
+    tab_vloc0: f64,
     omega: f64,
     zp: f64,
 }
@@ -29,26 +31,65 @@ impl LocalTable {
         let zp = need(upf.zp, "zp")?;
         if !omega.is_finite()
             || omega <= 0.
-            || !qmax.is_finite()
-            || qmax < 0.
             || need(upf.is_gth, "is_gth")?
             || need(upf.tcoulombp, "tcoulombp")?
         {
-            return Err(ProjectorError::Input(
-                "expected a numerical local potential and finite grid",
-            )
-            .into());
+            return Err(ProjectorError::Input("expected a numerical local potential").into());
+        }
+        let mut table = Self {
+            tab_vloc: RadialTable::default(),
+            tab_vloc0: 0.,
+            omega,
+            zp,
+        };
+        table.init_tab_vloc(atom, qmax)?;
+        Ok(table)
+    }
+
+    /// Fill the table up to qmax_, or replace one that ends before it. The
+    /// status is 0 for the first table, -1 for a longer one and -2 when
+    /// nothing has changed.
+    pub(crate) fn init_tab_vloc(
+        &mut self,
+        atom: &AtomicProjectors,
+        qmax_: f64,
+    ) -> Result<i32, ProjectorSetupError> {
+        if !qmax_.is_finite() || qmax_ < 0. {
+            return Err(ProjectorError::Input("expected a finite grid").into());
         }
         let r = atom.rgrid.r.borrow()?;
         let rab = atom.rgrid.rab.borrow()?;
-        let r = r.as_defined_slice()?;
-        let vloc = array(&upf.vloc, "vloc")?.as_defined_slice()?;
-        let tab_vloc = init_tab_vloc(qmax, omega, zp, r, rab.as_defined_slice()?, vloc)?;
-        Ok(Self {
-            tab_vloc,
-            omega,
-            zp,
-        })
+        let (r, rab) = (r.as_defined_slice()?, rab.as_defined_slice()?);
+        let vloc = array(&atom.upf.vloc, "vloc")?.as_defined_slice()?;
+        let msh = radial_extent(r)?;
+        if vloc.len() < msh {
+            return Err(ProjectorError::Input("truncated local radial grid").into());
+        }
+        let (omega, zp) = (self.omega, self.zp);
+        let count = dimension(msh)?;
+        let transform = |aux: &[f64]| -> Result<f64, ProjectorSetupError> {
+            Ok(simpson(count, aux, rab).map_err(ProjectorError::from)? * fpi / omega)
+        };
+        let mut aux = workspace(msh, ArrayError::AllocationFailure)?;
+        let ierr = self.tab_vloc.init_column(qmax_, |q| {
+            for ir in 0..msh {
+                let x = r[ir];
+                let reg = x * vloc[ir] + zp * e2 * erf(x);
+                aux[ir] = if q > 0. {
+                    reg * (q * x).sin() / q
+                } else {
+                    x * reg
+                };
+            }
+            transform(&aux)
+        })?;
+        if ierr != -2 {
+            for ir in 0..msh {
+                aux[ir] = r[ir] * (r[ir] * vloc[ir] + zp * e2);
+            }
+            self.tab_vloc0 = transform(&aux)?;
+        }
+        Ok(ierr)
     }
 
     /// Interpolate the regular part and restore the analytic Coulomb tail.
@@ -90,7 +131,7 @@ impl LocalTable {
     }
 
     fn interp_vloc(&self, gl: &[f64], tpiba2: f64) -> Result<Vec<f64>, ProjectorError> {
-        interpolate_shells(&self.tab_vloc, gl, tpiba2, true)
+        interpolate_shells(&self.tab_vloc, gl, tpiba2, Some(self.tab_vloc0))
     }
 }
 
@@ -104,52 +145,15 @@ pub(super) fn radial_extent(r: &[f64]) -> Result<usize, ProjectorError> {
     Ok(msh)
 }
 
-fn init_tab_vloc(
-    qmax_: f64,
-    omega: f64,
-    zp: f64,
-    r: &[f64],
-    rab: &[f64],
-    vloc: &[f64],
-) -> Result<Vec<f64>, ProjectorError> {
-    let msh = radial_extent(r)?;
-    if vloc.len() < msh {
-        return Err(ProjectorError::Input("truncated local radial grid"));
-    }
-    let (mut qmax, mut nqx) = (0., 0);
-    table_extent(qmax_, &mut qmax, &mut nqx, false)?;
-    let mut aux = workspace(msh, ArrayError::AllocationFailure)?;
-    let mut tab_vloc = workspace(extent(nqx) + 1, ArrayError::AllocationFailure)?;
-    let count = super::nonlocal::dimension(msh)?;
-    for iq in 1..=nqx {
-        let q = f64::from(iq - 1) * dq;
-        for ir in 0..msh {
-            let x = r[ir];
-            let reg = x * vloc[ir] + zp * e2 * erf(x);
-            aux[ir] = if iq > 1 {
-                reg * (q * x).sin() / q
-            } else {
-                x * reg
-            };
-        }
-        tab_vloc[extent(iq)] = simpson(count, &aux, rab)? * fpi / omega;
-    }
-    for ir in 0..msh {
-        aux[ir] = r[ir] * (r[ir] * vloc[ir] + zp * e2);
-    }
-    tab_vloc[0] = simpson(count, &aux, rab)? * fpi / omega;
-    Ok(tab_vloc)
-}
-
 /// Both QE radial transforms use the same stencil. Vloc alone has a
-/// separately integrated G=0 element at index zero.
+/// separately integrated G=0 element.
 pub(super) fn interpolate_shells(
-    table: &[f64],
+    table: &RadialTable,
     gl: &[f64],
     tpiba2: f64,
-    special_zero: bool,
+    zero: Option<f64>,
 ) -> Result<Vec<f64>, ProjectorError> {
-    tabulated_shells(table, gl, tpiba2, special_zero, |sample, window| {
+    tabulated_shells(table, gl, tpiba2, zero, |sample, window| {
         sample.value(window)
     })
 }
@@ -157,11 +161,11 @@ pub(super) fn interpolate_shells(
 /// Derivative stencil shared by vloc and the NLCC transform in rhoc_mod.
 /// interp_dbeta uses a different operand order.
 pub(super) fn interp_dtab(
-    table: &[f64],
+    table: &RadialTable,
     gl: &[f64],
     tpiba2: f64,
 ) -> Result<Vec<f64>, ProjectorError> {
-    tabulated_shells(table, gl, tpiba2, false, |sample, [a, b, c, d]| {
+    tabulated_shells(table, gl, tpiba2, None, |sample, [a, b, c, d]| {
         let super::beta_mod::Cubic { px, ux, vx, wx, .. } = sample;
         (-a * (ux * vx + vx * wx + ux * wx) / 6. + b * (wx * vx - px * wx - px * vx) / 2.
             - c * (wx * ux - px * wx - px * ux) / 2.
@@ -171,12 +175,13 @@ pub(super) fn interp_dtab(
 }
 
 fn tabulated_shells(
-    table: &[f64],
+    table: &RadialTable,
     gl: &[f64],
     tpiba2: f64,
-    special_zero: bool,
+    zero: Option<f64>,
     evaluate: impl Fn(super::beta_mod::Cubic, [f64; 4]) -> f64,
 ) -> Result<Vec<f64>, ProjectorError> {
+    let table = table.column()?;
     if !tpiba2.is_finite() || tpiba2 <= 0. {
         return Err(ProjectorError::Input("tpiba2"));
     }
@@ -185,19 +190,20 @@ fn tabulated_shells(
         if !g.is_finite() || g < 0. {
             return Err(ProjectorError::Input("gl"));
         }
-        *value = if special_zero && g < eps8 {
-            table[0]
-        } else {
-            let sample = stencil((g * tpiba2).sqrt(), false)?;
-            let window = table
-                .get(extent(sample.i0)..=extent(sample.i3))
-                .ok_or(ProjectorError::Input("momentum beyond tabulated grid"))?;
-            evaluate(
-                sample,
-                window
-                    .try_into()
-                    .map_err(|_| ProjectorError::Input("interpolation stencil"))?,
-            )
+        *value = match zero {
+            Some(zero) if g < eps8 => zero,
+            _ => {
+                let sample = stencil((g * tpiba2).sqrt(), false)?;
+                let window = table
+                    .get(extent(sample.i0) - 1..extent(sample.i3))
+                    .ok_or(ProjectorError::Input("momentum beyond tabulated grid"))?;
+                evaluate(
+                    sample,
+                    window
+                        .try_into()
+                        .map_err(|_| ProjectorError::Input("interpolation stencil"))?,
+                )
+            }
         };
     }
     Ok(vlocg)

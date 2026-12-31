@@ -19,7 +19,7 @@ use crate::upf::upf_to_internal::{array, need};
 pub(crate) const dq: f64 = 0.01;
 
 /// The negative statuses distinguish a larger replacement from reuse.
-pub(crate) fn table_extent(
+fn table_extent(
     qmax_: f64,
     qmax: &mut f64,
     nqx: &mut i32,
@@ -94,7 +94,8 @@ impl Cubic {
 }
 
 /// Radial transforms (q,column,species) with the extent and the largest
-/// modulus of their q grid, for the projectors and the atomic orbitals.
+/// modulus of their q grid, for the projectors, the atomic orbitals, the
+/// local potential and the atomic densities.
 #[derive(Debug, Default)]
 pub struct RadialTable {
     pub nqx: i32,
@@ -129,6 +130,30 @@ impl RadialTable {
         fill(&mut tab)?;
         self.tab = Some(tab);
         Ok(ierr)
+    }
+
+    /// Keep or replace a single column as init_tab does. integral returns
+    /// the transform at each q of the grid, which starts at q=0.
+    pub(super) fn init_column(
+        &mut self,
+        qmax_: f64,
+        mut integral: impl FnMut(f64) -> Result<f64, ProjectorSetupError>,
+    ) -> Result<i32, ProjectorSetupError> {
+        self.init_tab(qmax_, false, 1, |tab| {
+            for iq in 1..=dimension(tab.shape()[0])? {
+                tab.set([iq, 1, 1], integral(f64::from(iq - 1) * dq)?)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// The elements of a table with a single column.
+    pub(super) fn column(&self) -> Result<&[f64], ProjectorError> {
+        let tab = self
+            .tab
+            .as_ref()
+            .ok_or(ProjectorError::Input("unallocated radial table"))?;
+        Ok(tab.as_defined_slice()?)
     }
 
     /// Values or derivatives (qg,nb) of all columns of species nt. Moduli
