@@ -442,8 +442,9 @@ def input_files(source, report):
 
 
 def document(path):
+    """Read an XML file. The original also indents the declaration while it writes another file."""
     try:
-        return ElementTree.parse(path).getroot()
+        return ElementTree.fromstring(path.read_bytes().lstrip(b" "))
     except ElementTree.ParseError as error:
         raise ValueError(f"malformed {path.name}: {error}") from error
 

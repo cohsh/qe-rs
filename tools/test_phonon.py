@@ -189,7 +189,9 @@ def tensors_file(found):
             order = (lambda i, j, na: (j, na, i)) if name == "zstarue" else (lambda *index: index[::-1])
             cells = sorted(found[tensor.record].items(), key=lambda item: order(*item[0]))
             parts.append(reals(tensor.tag, [value for _, (value,) in cells]))
-    return node("Root", node("EF_TENSORS", *parts))
+    # The effective charges from the displacements arrive while the matrix file is open.
+    indent = "  " * ("ph_zue" in found)
+    return f'{indent}<?xml version="1.0" encoding="UTF-8"?>\n' + node("Root", node("EF_TENSORS", *parts))
 
 
 def matrix_file(found, types):
