@@ -5,8 +5,8 @@
 //! Copyright (C) 2001-2013 Quantum ESPRESSO group. PHonon/PH/phonon.f90,
 //! Copyright (C) 2001-2009 Quantum ESPRESSO group. PHonon/PH/initialize_ph.f90,
 //! Copyright (C) 2009 Quantum ESPRESSO group. PHonon/PH/find_irrep.f90,
-//! Copyright (C) 2008-2012 Quantum ESPRESSO group. LR_Modules/setlocq.f90,
-//! Copyright (C) 2023 Quantum ESPRESSO group. LR_Modules/set_drhoc.f90,
+//! Copyright (C) 2008-2012 Quantum ESPRESSO group. PHonon/PH/setlocq.f90,
+//! Copyright (C) 2023 Quantum ESPRESSO group. PHonon/PH/set_drhoc.f90,
 //! Copyright (C) 2001-2016 Quantum ESPRESSO group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
