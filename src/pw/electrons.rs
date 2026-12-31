@@ -91,6 +91,8 @@ impl CubicCell {
         symmetry.apply_switches(false, true, false);
         Crystal {
             input_dft: "PZ".into(),
+            ibrav: 1,
+            atm: vec![String::new()],
             alat,
             at: CUBIC,
             tau: vec![tau],
@@ -123,6 +125,10 @@ impl CubicCell {
 #[derive(PartialEq)]
 pub struct Crystal {
     pub input_dft: String,
+    /// Index of the Bravais lattice, zero for vectors from the input.
+    pub ibrav: i32,
+    /// Label of each species.
+    pub atm: Vec<String>,
     pub alat: f64,
     pub at: [[f64; 3]; 3],
     pub tau: Vec<[f64; 3]>,

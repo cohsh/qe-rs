@@ -26,6 +26,7 @@ mod localdos_mod;
 pub mod phescf;
 pub mod phonon;
 pub mod prepare_sym_analysis;
+mod q_points;
 pub mod response;
 pub mod response_kernels;
 pub mod response_operators;

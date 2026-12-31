@@ -183,7 +183,7 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
                 .ok_or("unknown atomic species")
         })
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    let upf = species.into_iter().map(|(_, path)| path).collect();
+    let (atm, upf) = species.into_iter().unzip();
     let mut tau = FArray::from_vec(
         [3, params.nat],
         [1, 1],
@@ -244,6 +244,8 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
     let tpiba2 = (tpi / alat).powi(2);
     let cell = Crystal {
         input_dft: params.input_dft.clone(),
+        ibrav: params.ibrav,
+        atm,
         alat,
         at,
         tau,

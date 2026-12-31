@@ -162,12 +162,19 @@ fn main() -> Result<()> {
         }
     }
     if let Some(text) = ph {
-        let out = phonon(&mut ions, &result, &text)?;
-        if let Some(bands) = &out.nscf {
-            println!("ph_fermi {:.17e} {:.17e}", bands.ef, bands.demet);
-            write_bands(&ions, "ph_", &bands.et, Some(&bands.wg))?;
+        let points = phonon(&mut ions, &result, &text, |ions, out| {
+            // The records of each q point begin with its number in the list.
+            println!("ph_iq {}", out.iq);
+            if let Some(bands) = &out.nscf {
+                println!("ph_fermi {:.17e} {:.17e}", bands.ef, bands.demet);
+                write_bands(ions, "ph_", &bands.et, Some(&bands.wg))?;
+            }
+            write_phonon(out);
+            Ok(())
+        })?;
+        for (iq, [x, y, z]) in (1..).zip(&points) {
+            println!("ph_x_q {iq} {x:.17e} {y:.17e} {z:.17e}");
         }
-        write_phonon(&out);
     }
     Ok(())
 }
@@ -178,9 +185,10 @@ fn main() -> Result<()> {
 /// vectors of the star of q with their Cartesian matrices phi(i,j,na,nb)
 /// and the modes at q. With epsil ph_iter_e is the history of the electric
 /// field, ph_epsil(i,j) the dielectric tensor and ph_zeu(i,j,na) the
-/// effective charges, whose first index is the field. With search_sym
-/// ph_name_rap is the name of each representation and ph_mode_sym precedes
-/// every line of the original list of the modes with their symmetry.
+/// effective charges, whose first index is the field. Those of ph_zue come
+/// from the displacements, their first index. With search_sym ph_name_rap
+/// is the name of each representation and ph_mode_sym precedes every line
+/// of the original list of the modes with their symmetry.
 fn write_phonon(out: &PhononOutput) {
     let [x, y, z] = out.xq;
     println!("ph_xq {x:.17e} {y:.17e} {z:.17e}");
@@ -222,13 +230,7 @@ fn write_phonon(out: &PhononOutput) {
                 println!("ph_epsil {} {} {value:.17e}", i + 1, j + 1);
             }
         }
-        for (na, charge) in field.zstareu.iter().flatten().enumerate() {
-            for (i, row) in charge.iter().enumerate() {
-                for (j, value) in row.iter().enumerate() {
-                    println!("ph_zeu {} {} {} {value:.17e}", i + 1, j + 1, na + 1);
-                }
-            }
-        }
+        write_charges("ph_zeu", field.zstareu.as_deref());
     }
     for (irr, (steps, record)) in out.iterations.iter().zip(&out.dyn_rec).enumerate() {
         for step in steps {
@@ -258,6 +260,7 @@ fn write_phonon(out: &PhononOutput) {
             }
         }
     }
+    write_charges("ph_zue", out.zstarue.as_deref());
     for (iq, ([x, y, z], phi)) in (1..).zip(&out.star) {
         println!("ph_star {iq} {x:.17e} {y:.17e} {z:.17e}");
         for nb in 0..nat {
@@ -286,12 +289,23 @@ fn write_phonon(out: &PhononOutput) {
     if let Some(found) = &out.representations {
         let mut imode0 = 0;
         for (irr, &npert) in out.npert.iter().take(nirr).enumerate() {
-            println!("ph_name_rap {} {}", irr + 1, found.name_rap_mode[imode0]);
+            println!("ph_name_rap {} {}", irr + 1, out.name_rap_mode[imode0]);
             imode0 += npert as usize;
         }
         let listing = String::from_utf8_lossy(&found.mode_symmetry);
         for line in listing.lines().filter(|line| !line.is_empty()) {
             println!("ph_mode_sym {line}");
+        }
+    }
+}
+
+/// The effective charges name(i,j,na) of each atom, if there are any.
+fn write_charges(name: &str, charges: Option<&[[[f64; 3]; 3]]>) {
+    for (na, charge) in charges.into_iter().flatten().enumerate() {
+        for (i, row) in charge.iter().enumerate() {
+            for (j, value) in row.iter().enumerate() {
+                println!("{name} {} {} {} {value:.17e}", i + 1, j + 1, na + 1);
+            }
         }
     }
 }

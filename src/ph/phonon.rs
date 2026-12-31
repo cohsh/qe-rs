@@ -1,5 +1,5 @@
-//! Phonons at one wave vector for scalar norm-conserving insulators and
-//! metals with smeared occupations, QE 7.6.
+//! Phonons at one wave vector or on a grid of them for scalar
+//! norm-conserving insulators and metals with smeared occupations, QE 7.6.
 //! PHonon/PH/phq_readin.f90, Copyright (C) 2001-2020 Quantum
 //! ESPRESSO group. PHonon/PH/{phq_setup,phq_init,solve_linter,phqscf}.f90,
 //! Copyright (C) 2001-2018 Quantum ESPRESSO group. PHonon/PH/do_phonon.f90,
@@ -17,10 +17,10 @@
 //! irreducible representations of the small group of q and the response is
 //! averaged over the group. With search_sym the displacements and the
 //! normal modes have the names of their representations. Without symmetry
-//! every Cartesian displacement is its own representation. Grids of q
-//! points, the real wave-function algorithm of a single k point at the zone
-//! center, tetrahedra, spin polarization, ultrasoft and PAW terms and
-//! restart files are not included.
+//! every Cartesian displacement is its own representation. The real
+//! wave-function algorithm of a single k point at the zone center, lists of
+//! q points in the input, tetrahedra, spin polarization, ultrasoft and PAW
+//! terms and restart files are not included.
 
 #![allow(
     non_upper_case_globals,
@@ -32,19 +32,18 @@
 use super::dfpt::{MixPotential, ResponseControl, ResponseSymmetry, setup_dmuxc, shifted_shells};
 use super::dfpt_kernels::{Iteration, dfpt_kernel};
 use super::dfpt_type::{allocate_dfpt_data, dfpt_data_type};
-use super::geometry::Cartesian;
-use super::init_representations::{
-    ModeRepresentations, Representations, SmallGroup, init_representations,
-};
+use super::geometry::{Cartesian, Tensor};
+use super::init_representations::{ModeRepresentations, Representations, SmallGroup};
 use super::irreps::{PatternSymmetry, find_irrep_sym};
 use super::phescf::ElectricField;
+use super::q_points::{check_initial_status, prepare_q};
 use super::run_nscf::{Bands, run_nscf};
 use super::setup_dgc::setup_dgc;
 use super::sternheimer::{GroundState, ResponseBuffers};
 use crate::cell::dot;
 use crate::constants::{eps8, tpi};
 use crate::diagnostics::QeError;
-use crate::fortran::Complex64 as Z;
+use crate::fortran::{Complex64 as Z, FChar};
 use crate::precision::{complex_product, complex_real_product};
 use crate::pw::cartesian_column;
 use crate::pw::electrons::{Density, Result, Species, StationaryIons};
@@ -61,6 +60,7 @@ const ZERO: Z = Z { re: 0.0, im: 0.0 };
 pub const maxter: usize = 150;
 
 /// The title, the INPUTPH settings used here and the q point.
+#[derive(Clone)]
 pub struct PhononInput {
     pub title: String,
     pub tr2_ph: f64,
@@ -69,13 +69,24 @@ pub struct PhononInput {
     pub alpha_mix: Vec<f64>,
     pub niter_ph: usize,
     pub nmix_ph: usize,
-    /// Compute the dielectric tensor, and with zeu the effective charges.
+    /// Compute the dielectric tensor, and with zeu the effective charges
+    /// from the response to the field.
     pub epsil: bool,
     pub zeu: bool,
+    /// Compute the effective charges from the response to displacements.
+    pub zue: bool,
     pub search_sym: bool,
     pub fildyn: String,
     /// Atomic masses in amu, one per species.
     pub amass: Vec<f64>,
+    /// Treat the points from start_q to last_q of a grid of q points with
+    /// the divisions nq1, nq2 and nq3 instead of xq.
+    pub ldisp: bool,
+    pub nq: [i32; 3],
+    pub start_q: i32,
+    pub last_q: i32,
+    /// Keep the general algorithm at the zone center for a single k point.
+    pub nogg: bool,
     /// Wave vector in units of 2 pi / alat.
     pub xq: [f64; 3],
     pub lgamma: bool,
@@ -84,8 +95,9 @@ pub struct PhononInput {
     pub new_grid: [i32; 6],
 }
 
-/// Read the title line, the INPUTPH namelist and the q point. amass holds
-/// the masses of the ground state, which positive INPUTPH values replace.
+/// Read the title line, the INPUTPH namelist and, without ldisp, the q
+/// point. amass holds the masses of the ground state, which positive
+/// INPUTPH values replace.
 pub fn phq_readin(text: &str, amass: &[f64]) -> Result<PhononInput> {
     let (first, tail) = text.split_once('\n').unwrap_or((text, ""));
     // A first line that already holds the namelist name is not a title.
@@ -113,14 +125,25 @@ pub fn phq_readin(text: &str, amass: &[f64]) -> Result<PhononInput> {
     {
         *value = inputph.optional_integer(key, 0)?;
     }
-    let trans = inputph.logical("trans", true)?;
-    let epsil = inputph.logical("epsil", false)?;
     let ldisp = inputph.logical("ldisp", false)?;
+    let trans = inputph.logical("trans", true)? || ldisp;
+    let epsil = inputph.logical("epsil", false)?;
     let search_sym = inputph.logical("search_sym", true)?;
     let recover = inputph.logical("recover", false)?;
-    // The effective charges need the response to the field.
+    let nogg = inputph.logical("nogg", false)?;
+    // The effective charges dP/du need the response to the field.
     let zeu = inputph.logical("zeu", true)? && epsil;
-    inputph.logical("reduce_io", false)?;
+    let zue = inputph.logical("zue", false)?;
+    let mut nq = [0; 3];
+    for (value, key) in nq.iter_mut().zip(["nq1", "nq2", "nq3"]) {
+        *value = inputph.optional_integer(key, 0)?;
+    }
+    let start_q = inputph.optional_integer("start_q", 1)?;
+    let last_q = inputph.optional_integer("last_q", -1000)?;
+    // They choose where the original keeps its files.
+    for key in ["reduce_io", "lqdir"] {
+        inputph.logical(key, false)?;
+    }
     // The ground state arrives in memory instead of a save directory.
     for key in ["prefix", "outdir"] {
         inputph.0.remove(key);
@@ -153,24 +176,32 @@ pub fn phq_readin(text: &str, amass: &[f64]) -> Result<PhononInput> {
     if !trans {
         return Err("phq_readin: trans=.false. is not ported".into());
     }
-    if ldisp {
-        return Err("phq_readin: grids of q points are not ported".into());
-    }
     if recover {
         return Err("phq_readin: recover is not ported".into());
     }
-    // The list-directed read of xq starts on the record after the namelist.
-    let rest = rest.split_once('\n').map_or("", |(_, tail)| tail);
-    let mut fields = rest
-        .split(|c: char| c.is_whitespace() || c == ',')
-        .filter(|field| !field.is_empty());
-    let mut xq = [0.0; 3];
-    for component in &mut xq {
-        *component = number(fields.next().ok_or("phq_readin: reading xq")?)?;
+    if start_q <= 0 {
+        return Err("phq_readin: wrong start_q".into());
     }
-    let lgamma = xq[0] == 0.0 && xq[1] == 0.0 && xq[2] == 0.0;
-    if !lgamma && epsil {
-        return Err("phq_readin: gamma is needed for elec.field".into());
+    let mut xq = [0.0; 3];
+    let mut lgamma = false;
+    if ldisp {
+        if nq.iter().any(|&n| n <= 0) {
+            return Err("phq_readin: nq1, nq2, and nq3 must be greater than 0".into());
+        }
+    } else {
+        // The list-directed read of xq starts on the record after the
+        // namelist.
+        let rest = rest.split_once('\n').map_or("", |(_, tail)| tail);
+        let mut fields = rest
+            .split(|c: char| c.is_whitespace() || c == ',')
+            .filter(|field| !field.is_empty());
+        for component in &mut xq {
+            *component = number(fields.next().ok_or("phq_readin: reading xq")?)?;
+        }
+        lgamma = xq == [0.0; 3];
+        if !lgamma && (epsil || zue) {
+            return Err("phq_readin: gamma is needed for elec.field".into());
+        }
     }
     let mut amass = amass.to_vec();
     for it in 0..amass.len() {
@@ -193,9 +224,15 @@ pub fn phq_readin(text: &str, amass: &[f64]) -> Result<PhononInput> {
         nmix_ph: usize::try_from(nmix_ph)?,
         epsil,
         zeu,
+        zue,
         search_sym,
         fildyn,
         amass,
+        ldisp,
+        nq,
+        start_q,
+        last_q,
+        nogg,
         xq,
         lgamma,
         new_grid,
@@ -217,6 +254,7 @@ pub struct Phonon<'a> {
     pub u: Vec<Z>,
     pub npert: Vec<i32>,
     pub nirr: usize,
+    pub name_rap_mode: Vec<FChar<15>>,
     pub eigqts: Vec<Z>,
     /// Local pseudopotential at q+G, one table per species.
     pub vlocq: Vec<Vec<f64>>,
@@ -230,6 +268,14 @@ pub struct Phonon<'a> {
     pub r#dyn: Vec<Z>,
     pub dyn00: Vec<Z>,
     pub dyn_rec: Vec<Z>,
+    /// P_c^+ x |psi> along the crystal axis ipol at record ipol*nksq + ik,
+    /// empty until it is needed.
+    pub(super) ebar: Vec<Vec<Z>>,
+    /// Threshold of the linear systems for ebar.
+    pub(super) eth_rps: f64,
+    /// Effective charges zstarue0(3*nat,3) in the pattern basis, with the
+    /// field along the crystal axes.
+    pub zstarue0: Vec<[Z; 3]>,
     /// Atomic masses in amu, one per species.
     pub amass: Vec<f64>,
     /// Alpha used in the Ewald sum of the ionic term.
@@ -326,6 +372,13 @@ impl<'a> Phonon<'a> {
         let mut dft = ions.dft.clone();
         let gc_lr = setup_dgc(ions, &mut dft, rho)?;
         ions.dft = dft;
+        // setup_nscf has already ordered the operations at q /= 0. At the
+        // zone center the group is the one of the crystal.
+        let group = SmallGroup::new(ions, input.xq, input.lgamma)?;
+        let mut labels = None;
+        if input.search_sym {
+            labels = group.mode_representations(ions)?;
+        }
         let ions: &'a StationaryIons = ions;
         let ground = GroundState::new(ions, evc, et, vrs, ef, input.lgamma)?;
         storage(wg.len(), product(ground.nbnd, nks)?)?;
@@ -341,11 +394,10 @@ impl<'a> Phonon<'a> {
             .into());
         }
         let Representations {
-            group,
             u,
             npert,
             nirr,
-            labels,
+            name_rap_mode,
         } = representations;
         let (nsymq, minus_q) = (group.nsymq, group.minus_q);
         let view = symmetry.view();
@@ -399,6 +451,7 @@ impl<'a> Phonon<'a> {
             u,
             npert,
             nirr,
+            name_rap_mode,
             eigqts: vec![ZERO; nat],
             vlocq: Vec::new(),
             drc: Vec::new(),
@@ -408,6 +461,9 @@ impl<'a> Phonon<'a> {
             r#dyn: vec![ZERO; nmodes * nmodes],
             dyn00: vec![ZERO; nmodes * nmodes],
             dyn_rec: vec![ZERO; nmodes * nmodes],
+            ebar: Vec::new(),
+            eth_rps: input.eth_rps,
+            zstarue0: vec![[ZERO; 3]; nmodes],
             amass: input.amass.clone(),
             alpha: 0.0,
             group,
@@ -540,10 +596,10 @@ impl<'a> Phonon<'a> {
     }
 
     /// Solve the response of every irreducible representation in turn and
-    /// add its contribution to the dynamical matrix. Returns what the
-    /// original prints at every iteration and dyn_rec after each
-    /// representation.
-    pub fn phqscf(&mut self) -> Result<(Vec<Vec<Iteration>>, Vec<Vec<Z>>)> {
+    /// add its contribution to the dynamical matrix and, with zue, to the
+    /// effective charges. Returns what the original prints at every
+    /// iteration and dyn_rec after each representation.
+    pub fn phqscf(&mut self, zue: bool) -> Result<(Vec<Vec<Iteration>>, Vec<Vec<Z>>)> {
         let ions = self.ground.ions;
         let nksq = self.ground.nksq();
         let size = product(self.ground.npwx(), self.ground.nbnd)?;
@@ -564,6 +620,9 @@ impl<'a> Phonon<'a> {
             let history = self.solve_linter(irr, imode0, &mut dfpt_data, &mut buffers)?;
             if self.control.convt {
                 self.drhodv(imode0, npe, &dfpt_data.drhos, &buffers)?;
+                if zue {
+                    self.add_zstar_ue(imode0, npe, &buffers)?;
+                }
             } else {
                 return Err(format!(
                     "phqscf: No convergence has been achieved (representation {})",
@@ -621,6 +680,8 @@ impl<'a> Phonon<'a> {
 /// What the phonon calculation at one q point reports.
 pub struct PhononOutput {
     pub title: String,
+    /// The one-based position of the q point in the list.
+    pub iq: usize,
     pub xq: [f64; 3],
     /// The bands of run_nscf, None when those of the ground state are used.
     pub nscf: Option<Bands>,
@@ -637,6 +698,9 @@ pub struct PhononOutput {
     pub dyn0: Vec<Z>,
     /// The response to an electric field, None without epsil.
     pub electric: Option<ElectricField>,
+    /// Effective charges zstarue dF/dE in units of e for each atom, with
+    /// the displacement as the first index. None without zue.
+    pub zstarue: Option<Vec<Tensor>>,
     /// The iterations of each irreducible representation.
     pub iterations: Vec<Vec<Iteration>>,
     /// dyn_rec after each irreducible representation.
@@ -650,8 +714,10 @@ pub struct PhononOutput {
     pub freq: Vec<[f64; 2]>,
     /// Normalized displacements z(3*nat,3*nat), one column per mode.
     pub z: Vec<Z>,
-    /// The symmetry of the displacement patterns and of the normal modes,
-    /// None without search_sym.
+    /// The names of the representations of the displacement patterns.
+    pub name_rap_mode: Vec<FChar<15>>,
+    /// The symmetry of the normal modes. None without search_sym and where
+    /// the representations of the point group do not classify the modes.
     pub representations: Option<ModeRepresentations>,
 }
 
@@ -685,62 +751,84 @@ pub fn initialize_ph<'a>(
     Ok(ph)
 }
 
-/// The phonon calculation at the q point of the input. ions keeps the
-/// operations of the crystal in the order of the small group of q and the
-/// k points of the response. newgrid selects its automatic grid of k
-/// points.
+/// The loop over the q points of the input. report receives the results of
+/// each of them, together with ions while it holds the operations of the
+/// crystal in the order of the small group of q and the k points of the
+/// response. newgrid selects its automatic grid of k points. Returns the
+/// list of q points.
 pub fn do_phonon(
     ions: &mut StationaryIons,
     scf: &ScfResult,
     input: &PhononInput,
     newgrid: bool,
-) -> Result<PhononOutput> {
-    // The converged ground state holds the potential of its output
-    // density, which is what read_file rebuilds from the saved density.
-    let vrs = ions.set_vrs(&scf.potential.v)?;
+    mut report: impl FnMut(&StationaryIons, &PhononOutput) -> Result<()>,
+) -> Result<Vec<Cartesian>> {
     let mut random = RandomNumbers::default();
-    let representations = init_representations(ions, input, &mut random)?;
-    // prepare_q sets setup_pw when the saved bands are not sufficient.
-    let setup_pw = !input.lgamma || newgrid;
-    let mut nscf = None;
-    if setup_pw {
-        nscf = Some(run_nscf(ions, &vrs, newgrid, input.xq, &mut random)?);
+    let (points, representations, range) = check_initial_status(ions, input, &mut random)?;
+    let lgauss = ions.smearing.is_some();
+    for (iq, representations) in representations.into_iter().enumerate() {
+        if !range.contains(&iq) {
+            continue;
+        }
+        let (input, setup_pw) = prepare_q(input, &points, iq, lgauss, newgrid);
+        // read_file and init_run evaluate the potential of the saved
+        // density. Below the thresholds that setup_dgc has lowered at an
+        // earlier q point it has other gradient corrections.
+        let vrs = ions.set_vrs(&ions.v_of_rho(&scf.state.rho)?.v)?;
+        let mut nscf = None;
+        if setup_pw {
+            nscf = Some(run_nscf(ions, &vrs, newgrid, input.xq, &mut random)?);
+        }
+        let mut ph = initialize_ph(ions, scf, nscf.as_ref(), &vrs, &input, representations)?;
+        let dyn0 = ph.dyn_rec.clone();
+        // The electric field perturbation precedes the phonon perturbations.
+        let mut electric = None;
+        if input.epsil {
+            electric = Some(ph.phescf(input.zeu)?);
+        }
+        let (iterations, dyn_rec) = ph.phqscf(input.zue)?;
+        let (star, w2, freq, z) = ph.dynmatrix_new()?;
+        let mut zstarue = None;
+        if input.zue {
+            zstarue = Some(ph.sym_and_write_zue()?);
+        }
+        let output = PhononOutput {
+            title: input.title,
+            iq: iq + 1,
+            xq: input.xq,
+            alpha: ph.alpha,
+            nsymq: ph.control.nsymq,
+            minus_q: ph.control.minus_q,
+            npert: ph.npert,
+            u: ph.u,
+            dyn0,
+            electric,
+            zstarue,
+            iterations,
+            dyn_rec,
+            star,
+            w2,
+            freq,
+            z,
+            name_rap_mode: ph.name_rap_mode,
+            representations: ph.representations,
+            nscf,
+        };
+        report(ions, &output)?;
     }
-    let mut ph = initialize_ph(ions, scf, nscf.as_ref(), &vrs, input, representations)?;
-    let dyn0 = ph.dyn_rec.clone();
-    // The electric field perturbation precedes the phonon perturbations.
-    let mut electric = None;
-    if input.epsil {
-        electric = Some(ph.phescf(input.zeu, input.eth_rps)?);
-    }
-    let (iterations, dyn_rec) = ph.phqscf()?;
-    let (star, w2, freq, z) = ph.dynmatrix_new()?;
-    Ok(PhononOutput {
-        title: input.title.clone(),
-        xq: input.xq,
-        alpha: ph.alpha,
-        nsymq: ph.control.nsymq,
-        minus_q: ph.control.minus_q,
-        npert: ph.npert.clone(),
-        u: ph.u.clone(),
-        dyn0,
-        electric,
-        iterations,
-        dyn_rec,
-        star,
-        w2,
-        freq,
-        z,
-        representations: ph.representations.take(),
-        nscf,
-    })
+    Ok(points.x_q)
 }
 
-/// Phonon frequencies and dynamical matrix from a converged ground state
-/// and the text of a ph.x input. Afterwards ions keeps the k points of the
-/// response and, for a gradient-corrected functional, its lower density
-/// thresholds.
-pub fn phonon(ions: &mut StationaryIons, scf: &ScfResult, text: &str) -> Result<PhononOutput> {
+/// Phonon frequencies and dynamical matrices from a converged ground state
+/// and the text of a ph.x input, one q point after the other as do_phonon
+/// describes. Afterwards ions keeps the k points of the last response and,
+/// for a gradient-corrected functional, its lower density thresholds.
+pub fn phonon(
+    ions: &mut StationaryIons,
+    scf: &ScfResult,
+    text: &str,
+    report: impl FnMut(&StationaryIons, &PhononOutput) -> Result<()>,
+) -> Result<Vec<Cartesian>> {
     if !scf.converged {
         return Err("phonon: the ground state is not converged".into());
     }
@@ -755,14 +843,14 @@ pub fn phonon(ions: &mut StationaryIons, scf: &ScfResult, text: &str) -> Result<
     }
     let [nk1, nk2, nk3, k1, k2, k3] = input.new_grid;
     let newgrid = ions.start_k.reset_grid(nk1, nk2, nk3, k1, k2, k3);
-    if input.lgamma && ions.points.len() == 1 {
+    if input.lgamma && !input.nogg && ions.points.len() == 1 {
         // lgamma_gamma selects the algorithm with real wave functions.
         let xk = cartesian_column(&ions.basis.klist().xk, 1)?;
         if xk.iter().all(|x| x.abs() < 1.0e-12) {
             return Err("phq_readin: a single k point at the zone center is not ported".into());
         }
     }
-    do_phonon(ions, scf, &input, newgrid)
+    do_phonon(ions, scf, &input, newgrid, report)
 }
 
 #[cfg(test)]
@@ -783,7 +871,9 @@ mod tests {
         assert_eq!((input.niter_ph, input.nmix_ph), (maxter, 4));
         assert!(input.search_sym && input.lgamma);
         // zeu alone does not request the field.
-        assert!(!input.epsil && !input.zeu);
+        assert!(!input.epsil && !input.zeu && !input.zue);
+        assert!(!input.ldisp && !input.nogg);
+        assert_eq!((input.start_q, input.last_q), (1, -1000));
         assert_eq!(input.eth_rps, 1.0e-9);
         assert_eq!(input.fildyn, "dyn.xml");
         assert_eq!(input.amass, [28.0, 3.0]);
@@ -814,9 +904,11 @@ mod tests {
             "trans=.false.",
             "epsil=.true., eth_rps=0.0",
             "ldisp=.true.",
+            "ldisp=.true., nq1=2, nq2=2",
+            "start_q=0",
             "recover=.true.",
             "amass(1)=-1.0",
-            "nq1=2",
+            "qplot=.true.",
         ] {
             assert!(phq_readin(&with(setting), &[1.0]).is_err(), "{setting}");
         }
@@ -834,5 +926,19 @@ mod tests {
             assert_eq!(input.zeu, zeu, "{setting}");
             assert!(phq_readin(&text.replace("0 0 0", "0 0 0.5"), &[1.0]).is_err());
         }
+        let text = "title\n&inputph zue=.true. /\n0 0 0\n";
+        let input = phq_readin(text, &[1.0]).unwrap();
+        assert!(input.zue && !input.epsil && !input.zeu);
+        assert!(phq_readin(&text.replace("0 0 0", "0 0 0.5"), &[1.0]).is_err());
+    }
+
+    #[test]
+    fn a_grid_needs_no_q_point_and_always_moves_the_atoms() {
+        let text = "title\n&inputph\n ldisp=.true., nq1=4, nq2=4, nq3=2, start_q=2,\n \
+            trans=.false., lqdir=.true.\n/\n";
+        let input = phq_readin(text, &[1.0]).unwrap();
+        assert!(input.ldisp && !input.lgamma);
+        assert_eq!(input.nq, [4, 4, 2]);
+        assert_eq!((input.start_q, input.last_q), (2, -1000));
     }
 }

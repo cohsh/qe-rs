@@ -1,9 +1,12 @@
 //! Response to a homogeneous electric field for scalar norm-conserving
-//! insulators, QE 7.6: the dielectric tensor and the effective charges.
+//! insulators, QE 7.6: the dielectric tensor and the effective charges,
+//! which also follow from the response to displacements.
 //! PHonon/PH/{phescf,solve_e,zstar_eu}.f90, Copyright (C) 2001-2018 Quantum
 //! ESPRESSO group. PHonon/PH/dvpsi_e.f90, Copyright (C) 2001-2016 Quantum
 //! ESPRESSO group. PHonon/PH/dielec.f90, Copyright (C) 2001-2008 Quantum
-//! ESPRESSO group.
+//! ESPRESSO group. PHonon/PH/add_zstar_ue.f90, Copyright (C) 2001-2012
+//! Quantum ESPRESSO group. PHonon/PH/sym_and_write_zue.f90, Copyright (C)
+//! 2001-2010 Quantum ESPRESSO group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
 //! One spin channel. The frequency-dependent polarizability, the Raman and
@@ -17,6 +20,7 @@
 
 use super::dfpt_kernels::Iteration;
 use super::dfpt_type::allocate_dfpt_data;
+use super::geometry::Tensor;
 use super::irreps::ph_set_upert_e;
 use super::phonon::Phonon;
 use super::sternheimer::{KOperator, ResponseBuffers};
@@ -32,10 +36,8 @@ use crate::pw::nonlocal::{dimension, product};
 
 const ZERO: Z = Z { re: 0.0, im: 0.0 };
 
-/// A Cartesian tensor whose element (i,j) is \[i\]\[j\].
-type Tensor = [[f64; 3]; 3];
-
-/// The self-consistent response to a field along each crystal axis.
+/// The self-consistent response to a field along each crystal axis. The
+/// element (i,j) of a tensor is \[i\]\[j\].
 pub struct ElectricField {
     /// What the original prints at every iteration.
     pub iterations: Vec<Iteration>,
@@ -48,9 +50,8 @@ pub struct ElectricField {
 
 impl Phonon<'_> {
     /// Solve the response to the electric field and compute the tensors
-    /// that follow from it. eth_rps is the threshold of the linear systems
-    /// of the bare field.
-    pub fn phescf(&mut self, zeu: bool, eth_rps: f64) -> Result<ElectricField> {
+    /// that follow from it.
+    pub fn phescf(&mut self, zeu: bool) -> Result<ElectricField> {
         // Without symmetry no operation needs its matrix.
         let s = match &self.control.symmetry {
             Some(symmetry) => symmetry.s.as_slice(),
@@ -60,7 +61,7 @@ impl Phonon<'_> {
         self.control.set_upert(3, upert);
         let size = product(self.ground.npwx(), self.ground.nbnd)?;
         let mut buffers = ResponseBuffers::new(product(3, self.ground.nksq())?, size);
-        let iterations = self.solve_e(eth_rps, &mut buffers)?;
+        let iterations = self.solve_e(&mut buffers)?;
         if !self.control.convt {
             return Err("phescf: No convergence has been achieved".into());
         }
@@ -69,6 +70,7 @@ impl Phonon<'_> {
         if zeu {
             zstareu = Some(self.zstar_eu(&buffers)?);
         }
+        self.ebar = buffers.dvpsi;
         Ok(ElectricField {
             iterations,
             epsilon,
@@ -79,11 +81,7 @@ impl Phonon<'_> {
     /// Driver of the self-consistent response to a field along the three
     /// crystal axes. buffers receives P_c^+ x |psi> and the change of the
     /// orbitals at record ipol*nksq + ik.
-    pub fn solve_e(
-        &mut self,
-        eth_rps: f64,
-        buffers: &mut ResponseBuffers,
-    ) -> Result<Vec<Iteration>> {
+    pub fn solve_e(&mut self, buffers: &mut ResponseBuffers) -> Result<Vec<Iteration>> {
         let ions = self.ground.ions;
         let mut dfpt_data = allocate_dfpt_data(ions, 3, self.control.lgamma)?;
         if ions.smearing.is_some() || !self.control.lgamma {
@@ -94,26 +92,25 @@ impl Phonon<'_> {
             }
             .into());
         }
+        self.bare_field(&mut buffers.dvpsi)?;
+        self.iterate_response(&mut dfpt_data, buffers)
+    }
+
+    /// P_c^+ x |psi> along the three crystal axes at record ipol*nksq + ik.
+    fn bare_field(&self, dvpsi: &mut [Vec<Z>]) -> Result<()> {
         let nksq = self.ground.nksq();
         for ik in 0..nksq {
             let operator = KOperator::new(&self.ground, ik)?;
             for ipol in 0..3 {
-                let nrec = ipol * nksq + ik;
-                self.dvpsi_e(&operator, ipol, eth_rps, &mut buffers.dvpsi[nrec])?;
+                self.dvpsi_e(&operator, ipol, &mut dvpsi[ipol * nksq + ik])?;
             }
         }
-        self.iterate_response(&mut dfpt_data, buffers)
+        Ok(())
     }
 
     /// dvpsi(npwx,nbnd) = P_c^+ x |psi> at the k point of the operator, for
     /// the position along the zero-based crystal axis ipol.
-    fn dvpsi_e(
-        &self,
-        operator: &KOperator<'_>,
-        ipol: usize,
-        eth_rps: f64,
-        dvpsi: &mut [Z],
-    ) -> Result<()> {
+    fn dvpsi_e(&self, operator: &KOperator<'_>, ipol: usize, dvpsi: &mut [Z]) -> Result<()> {
         let ground = &self.ground;
         let ions = ground.ions;
         let ik = operator.ik;
@@ -143,7 +140,7 @@ impl Phonon<'_> {
         // (H-e_vS)*P_c(x*psi_v) = P_c^+ [H-e_vS,x]*psi_v.
         let h_diag = operator.h_diag()?;
         dvpsi.fill(ZERO);
-        let thresh = eth_rps;
+        let thresh = self.eth_rps;
         let (_, residual) = operator.solve_bands(&dpsi, dvpsi, &h_diag, thresh)?;
         if let Some(anorm) = residual {
             eprintln!(
@@ -205,22 +202,12 @@ impl Phonon<'_> {
         let mut zstareu0 = vec![[ZERO; 3]; nmodes];
         let mut dvpsi = vec![ZERO; product(npwx, ground.nbnd)?];
         for ik in 0..nksq {
-            let ikk = ground.ikks(ik);
-            let npw = ground.ngk(ikk);
-            let weight = ground.wk(ikk)?;
             for mode in 0..nmodes {
                 // Recalculate DeltaV*psi(ion) for this mode.
                 self.dvqpsi_us(ik, self.pattern(mode), &mut dvpsi)?;
                 for jpol in 0..3 {
                     let dpsi = &buffers.dpsi[jpol * nksq + ik];
-                    for ibnd in 0..ground.nbnd_occ[ikk] {
-                        let column = ibnd * npwx..ibnd * npwx + npw;
-                        let overlap =
-                            ZDOTC(dimension(npw)?, &dpsi[column.clone()], 1, &dvpsi[column], 1)?;
-                        let sum = &mut zstareu0[mode][jpol];
-                        *sum =
-                            complex_difference(*sum, real_complex_product(2.0 * weight, overlap));
-                    }
+                    self.subtract_overlaps(ik, dpsi, &dvpsi, &mut zstareu0[mode][jpol])?;
                 }
             }
         }
@@ -242,12 +229,102 @@ impl Phonon<'_> {
             }
         }
         ions.symmetry.symtensor(&mut zstareu)?;
-        // Add the diagonal part.
-        for (na, zstareu) in zstareu.iter_mut().enumerate() {
+        self.add_ionic_charges(&mut zstareu);
+        Ok(zstareu)
+    }
+
+    /// Subtract 2 wk <dpsi|dvpsi> of the occupied bands at the k point ik
+    /// of the response from sum.
+    fn subtract_overlaps(&self, ik: usize, dpsi: &[Z], dvpsi: &[Z], sum: &mut Z) -> Result<()> {
+        let ground = &self.ground;
+        let ikk = ground.ikks(ik);
+        let npwx = ground.npwx();
+        let npw = ground.ngk(ikk);
+        let weight = ground.wk(ikk)?;
+        for ibnd in 0..ground.nbnd_occ[ikk] {
+            let column = ibnd * npwx..ibnd * npwx + npw;
+            let overlap = ZDOTC(dimension(npw)?, &dpsi[column.clone()], 1, &dvpsi[column], 1)?;
+            *sum = complex_difference(*sum, real_complex_product(2.0 * weight, overlap));
+        }
+        Ok(())
+    }
+
+    /// Add the diagonal part of the effective charges.
+    fn add_ionic_charges(&self, zstar: &mut [Tensor]) {
+        for (na, zstar) in zstar.iter_mut().enumerate() {
             for ipol in 0..3 {
-                zstareu[ipol][ipol] += ions.site(na).zv;
+                zstar[ipol][ipol] += self.ground.ions.site(na).zv;
             }
         }
-        Ok(zstareu)
+    }
+
+    /// Add the contribution of the npe modes after the zero-based mode
+    /// imode0 to the effective charges Z(Us,E) (Us=scf,E=bare). buffers
+    /// holds the change of the orbitals for these modes.
+    pub fn add_zstar_ue(
+        &mut self,
+        imode0: usize,
+        npe: usize,
+        buffers: &ResponseBuffers,
+    ) -> Result<()> {
+        let ground = &self.ground;
+        let nksq = ground.nksq();
+        // DeltaV*psi(bare) for electric field, once for all modes.
+        if self.ebar.is_empty() {
+            let size = product(ground.npwx(), ground.nbnd)?;
+            let mut ebar = vec![vec![ZERO; size]; product(3, nksq)?];
+            self.bare_field(&mut ebar)?;
+            self.ebar = ebar;
+        }
+        let mut zstarue0_rec = vec![[ZERO; 3]; self.zstarue0.len()];
+        for ik in 0..nksq {
+            for jpol in 0..3 {
+                let dvpsi = &self.ebar[jpol * nksq + ik];
+                for ipert in 0..npe {
+                    let dpsi = &buffers.dpsi[ipert * nksq + ik];
+                    let sum = &mut zstarue0_rec[imode0 + ipert][jpol];
+                    self.subtract_overlaps(ik, dpsi, dvpsi, sum)?;
+                }
+            }
+        }
+        for (sum, record) in self.zstarue0.iter_mut().zip(&zstarue0_rec) {
+            for jpol in 0..3 {
+                sum[jpol] = complex_sum(sum[jpol], record[jpol]);
+            }
+        }
+        Ok(())
+    }
+
+    /// Symmetrize the effective charges in the U-E case (Us=scf,E=bare).
+    /// The first index of the result is the displacement.
+    pub fn sym_and_write_zue(&self) -> Result<Vec<Tensor>> {
+        let ions = self.ground.ions;
+        // The original sums zstarue(icart,na,jcart) over the modes and
+        // copies it to work(jcart,icart,na), the order of the E-U charges.
+        let mut work = vec![[[0.0; 3]; 3]; self.nat];
+        for mu in 0..3 * self.nat {
+            let (na, icart) = (mu / 3, mu % 3);
+            let mut zstarue = [0.0; 3];
+            for jcart in 0..3 {
+                for nu in 0..3 * self.nat {
+                    let term = complex_product(self.pattern(nu)[mu], self.zstarue0[nu][jcart]);
+                    zstarue[jcart] += term.re;
+                }
+            }
+            // The E index is in crystal axis.
+            for jcart in 0..3 {
+                work[na][jcart][icart] = zstarue[0] * ions.bg[0][jcart]
+                    + zstarue[1] * ions.bg[1][jcart]
+                    + zstarue[2] * ions.bg[2][jcart];
+            }
+        }
+        ions.symmetry.symtensor(&mut work)?;
+        // Back to U-E ordering.
+        let mut zstarue: Vec<Tensor> = work
+            .iter()
+            .map(|work| std::array::from_fn(|icart| work.map(|row| row[icart])))
+            .collect();
+        self.add_ionic_charges(&mut zstarue);
+        Ok(zstarue)
     }
 }
