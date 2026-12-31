@@ -12,7 +12,9 @@ were added later, then the cells with the PBE functional and the metals, then th
 of the representations, then the wave vectors away from the zone center and the new grid
 of k points, then the response to an electric field, then the effective charges from the
 displacements. The rules of each addition were fixed before any run with it, except for the
-names of the displacement patterns, which QE 7.6 does not print.
+names of the displacement patterns, which QE 7.6 does not print. The first run with other
+wave vectors showed that the original does not determine the history in the cubic crystals.
+It is no longer judged there, as the last rule explains. No limit has changed.
 
 Exact: the q point, the order of the small group of q and its time reversal, the
 number of representations and their dimensions, the number of DFPT iterations of
@@ -83,13 +85,22 @@ dimension. The solver stops each equation separately, so the truncation errors b
 threshold depend on that basis. The history of such a representation, with its Fermi
 energy shifts, is reported and not judged. Its matrices are.
 
+Roundoff also selects the basis of degenerate bands, for each of which the solver stops
+separately. In the cubic crystals symmetry joins occupied bands at the k points. The O0 and O3
+builds of the original differ there by two percent in the last value of thresh for a
+representation of dimension one, twenty times its rule. All histories of these
+crystals are reported and not judged. Their inputs have tr2_ph=1.0d-18 instead of 1.0d-14, so
+that the truncation errors stay below the unchanged rule of the matrices. Both programs must
+find two occupied bands of a k point within 3.0e-6 Ry, the rule of the energies, in every cubic
+crystal and in no other one.
+
 Eigenvectors are not compared. Degenerate modes have no unique basis.
 """
 
 from collections import Counter
 from fractions import Fraction
 from functools import partial
-from itertools import product, repeat
+from itertools import pairwise, product, repeat
 import math
 import re
 from typing import NamedTuple
@@ -122,6 +133,11 @@ class Cell(NamedTuple):
     def nscf(self):
         """Whether the bands of the ground state are not sufficient."""
         return self.q != GAMMA or "nk1" in self.settings
+
+    @property
+    def degenerate(self):
+        """Whether symmetry joins occupied bands at the k points, which compare_point verifies."""
+        return self.crystal == 48
 
     @property
     def metal(self):
@@ -176,12 +192,12 @@ CASES = {
     "si_sym_x": Cell("si-sym", "0.0 0.0 1.0", crystal=48, group=16, star=3, named=False),
     "mgo_sym_l": Cell("mgo-sym", "0.5 0.5 0.5", crystal=48, group=12, star=4),
     "mgo_pz_sym_x": Cell("mgo-pz-sym", "0.0 0.0 1.0", crystal=48, group=16, star=3,
-                         settings="nk1=2, nk2=2, nk3=2"),
+                         settings="nk1=4, nk2=4, nk3=4, k1=1, k2=1, k3=1"),
     "al2_sym_y": Cell("al2-sym", "0.0 0.5 0.0", crystal=8, group=4, star=2),
     # The response to an electric field precedes the displacements.
     "mgo_pz_field": Cell("mgo-pz", settings="epsil=.true."),
     "si_c2h_field": Cell("si-c2h", crystal=4, group=4, settings="epsil=.true."),
-    "si_nlcc_pbe_field": Cell("si-nlcc-pbe", settings="epsil=.true."),
+    "si_nlcc_pbe_field": Cell("si-nlcc-pbe", settings="epsil=.true., zue=.true."),
     "mgo_sym_field": Cell("mgo-sym", crystal=48, group=48, settings="epsil=.true."),
     "si_sym_grid_field": Cell("si-sym", crystal=48, group=48,
                               settings="nk1=3, nk2=3, nk3=3, epsil=.true., zeu=.false."),
@@ -256,8 +272,8 @@ ACCEPTANCE = dict(
            "representations", "perturbations", "DFPT iterations",
            "alpha_mix at three decimals", "SCF steps", "point group and labels of the modes",
            "multiplicity of each representation among the patterns and the original modes"],
-    history="judged for the electric field and the representations of dimension one",
-    reported=["frequencies", "history of the other representations"],
+    history="judged for the electric field and the representations of dimension one without degenerate bands",
+    reported=["frequencies", "history of the other representations and of the cubic crystals"],
     not_compared=["eigenvectors"],
 )
 # Leading one-based indices, integers and binary64 values of each qe-pw phonon record.
@@ -304,8 +320,8 @@ def expected_counts(cell, npert, steps, points, field=0):
     and `field` the number of iterations of the electric field.
     """
     square = 2 * MODES * MODES
-    single = [count for size, count in zip(npert, steps, strict=True) if size == 1]
-    if cell.field:
+    single = [count for size, count in zip(npert, steps, strict=True) if size == 1 and not cell.degenerate]
+    if cell.field and not cell.degenerate:
         single.append(field)
     judged = dict(iterations=len(single), **dict.fromkeys(STEP_FIELDS, sum(single))) if single else {}
     if cell.shifted and single:
@@ -373,9 +389,11 @@ def threshold(text):
     return float(mantissa + b"e" + exponent)
 
 
-def response_input(line, settings):
+def response_input(line, settings, degenerate):
     """The shared phonon input with further settings and another line of the wave vector."""
     text = crystal.changed((oracle.PROJECT / PH_INPUT).read_bytes(), f"{GAMMA}\n".encode(), line.encode())
+    if degenerate:
+        text = crystal.changed(text, b"tr2_ph=1.0d-14", b"tr2_ph=1.0d-18")
     if settings:
         text = crystal.changed(text, b"fildyn='dyn.xml',", f"fildyn='dyn.xml', {settings},".encode())
     return text
@@ -400,7 +418,8 @@ def with_ground_state(source, report, inputs):
 
 def input_files(source, report):
     return with_ground_state(source, report, {
-        name: (cell.sample, response_input(f"{cell.q}\n", cell.settings)) for name, cell in CASES.items()})
+        name: (cell.sample, response_input(f"{cell.q}\n", cell.settings, cell.degenerate))
+        for name, cell in CASES.items()})
 
 
 def document(path):
@@ -809,7 +828,14 @@ def finished(output):
 
 
 def stopping(ground):
-    return dict(steps=ground["steps"], dr2=ground["dr2"], etot=ground["energy"]["etot"])
+    return dict(steps=ground["steps"], dr2=ground["dr2"], etot=ground["energy"]["etot"], bands=ground["bands"])
+
+
+def joined(bands):
+    """Whether two occupied levels of one k point agree within the rule of the energies."""
+    occupied = ([e for e, weight in zip(energies, weights, strict=True) if weight > 0.0]
+                for *_, energies, weights in bands)
+    return any(b - a <= ENERGY for levels in occupied for a, b in pairwise(sorted(levels)))
 
 
 def printed(check, field, text, value, *, digits=None, allowed=Fraction(0)):
@@ -882,11 +908,13 @@ def compare_point(name, cell, ref, got, units):
         blocks(check, "patterns", projector(ref, irr), projector(got, irr))
     check("ewald_alpha", ref["alpha"], got["alpha"])
     blocks(check, "dyn0", *(cartesian(side["u"], side["dyn0"]) for side in sides))
+    if any(joined(side["bands"] if cell.nscf else side["scf"]["bands"]) != cell.degenerate for side in sides):
+        raise ValueError(f"{name}: missing or unexpected degenerate bands")
     if any(bool(side["names"]) != cell.named for side in sides):
         raise ValueError(f"{name}: missing or unexpected names of the representations")
     for left, right in zip(ref["names"], got["names"], strict=True):
         check.record("names", left == right, float(left != right), left, right)
-    if cell.field:
+    if cell.field and not cell.degenerate:
         # No Fermi energy moves in an insulator.
         compare_history(check, ref["field"], got["field"], repeat(((), ())))
     for tensor in cell.tensors:
@@ -897,7 +925,7 @@ def compare_point(name, cell, ref, got, units):
                             < SHIFTED for side in sides):
         raise ValueError(f"{name}: missing Fermi energy shift")
     for irr, (left, right) in enumerate(zip(ref["history"], got["history"], strict=True)):
-        if ref["npert"][irr] == 1:
+        if ref["npert"][irr] == 1 and not cell.degenerate:
             compare_history(check, left, right, zip(*(side["shifts"][irr] for side in sides)))
         blocks(check, "rec", *(cartesian(side["u"], side["rec"][irr]) for side in sides))
     for left, right in zip(ref["star"], got["star"], strict=True):

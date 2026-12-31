@@ -22,6 +22,18 @@ GROUP_NAME = "D_2h (mmm) "
 SI, C2H = (phonon.CASES[name] for name in ("si", "si_c2h"))
 
 
+def levels(cell, shift=0.0):
+    """Occupied levels, two of which coincide in a cubic crystal."""
+    last = phonon.crystal.band_count(cell.sample)
+    return [0.25 * max(ibnd, 2 * cell.degenerate) - shift for ibnd in range(1, last + 1)]
+
+
+def ground(cell=SI):
+    """The end of the SCF iterations with the bands of one k point."""
+    energies = levels(cell)
+    return dict(SCF, bands=[(40, (0.25, 0.25, 0.25), 2.0, energies, [2.0] * len(energies))])
+
+
 def listing(npert, header=GROUP_NAME):
     """The list of print_mode_sym whose ranges follow the representations."""
     text = [f"     Mode symmetry, {header:11.11} point group:"]
@@ -35,12 +47,11 @@ def listing(npert, header=GROUP_NAME):
 def spectrum(cell):
     """The bands of two k points, each followed by its partner away from the zone center."""
     pairs = 2 if cell.q == phonon.GAMMA else 4
-    last = phonon.crystal.band_count(cell.sample)
     rows = {("ph_fermi",): (0.5, 0.0)}
     for ik in range(1, pairs + 1):
         weight = 0.5 * ik if ik % 2 else 0.0
         rows["ph_k", ik] = (40 + ik, weight, 0.25 * ik, -0.125, 0.0)
-        rows.update({("ph_band", ik, ibnd): (0.25 * ibnd - 0.5 * ik, weight) for ibnd in range(1, last + 1)})
+        rows.update({("ph_band", ik, ibnd): (level, weight) for ibnd, level in enumerate(levels(cell, 0.5 * ik), 1)})
     return rows
 
 
@@ -237,11 +248,11 @@ def reference_run(work, found, iq=None):
 def reference(found, cell):
     """Read a ph.x run with these observables back from a fresh directory."""
     with tempfile.TemporaryDirectory() as folder:
-        return dict(phonon.original(Path(folder), reference_run(Path(folder), found), cell), scf=SCF)
+        return dict(phonon.original(Path(folder), reference_run(Path(folder), found), cell), scf=ground(cell))
 
 
 def observed(found, cell):
-    return dict(phonon.candidate(lines(found), TR2, cell), scf=SCF)
+    return dict(phonon.candidate(lines(found), TR2, cell), scf=ground(cell))
 
 
 def report(cases, row):
@@ -273,11 +284,11 @@ class PhononChecks(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.work = Path(folder.name)
         self.text = reference_run(self.work, self.found)
-        self.ref = dict(phonon.original(self.work, self.text, SI), scf=SCF)
+        self.ref = dict(phonon.original(self.work, self.text, SI), scf=ground())
 
     def judged(self, found, **scf):
         """Compare one candidate transcript with the unchanged reference."""
-        got = dict(phonon.candidate(lines(found), TR2, SI), scf=SCF | scf)
+        got = dict(phonon.candidate(lines(found), TR2, SI), scf=ground() | scf)
         return phonon.compare(["si"], [self.ref], [got], UNITS)
 
     def refused(self, *pairs):
@@ -441,7 +452,7 @@ class PhononChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)
             text = reference_run(work, found)
-            ref = dict(phonon.original(work, text, C2H), scf=SCF)
+            ref = dict(phonon.original(work, text, C2H), scf=ground())
             for old, new in (("--> R_2", "==> R_2"), (GROUP_NAME, "C_2h (2/m) "), ("(   2-   3)", "(   2-   2)"),
                              ("modes -", "modes +"), ("modes -", "modes -R_1"), ("      2 modes", "      1 modes")):
                 self.assertIn(old, text)
@@ -469,13 +480,19 @@ class PhononChecks(unittest.TestCase):
                     *(lines(changed(found, "ph_mode_sym", (line,))) for line in other[:2])):
             with self.assertRaises(ValueError):
                 phonon.candidate(bad, TR2, C2H)
-        # Without the classification neither program may report a name.
+        # Without the classification neither program may report a name. The histories of a
+        # cubic crystal, whose bands must have a degenerate pair, are not judged.
         cell = phonon.CASES["mgo_pz_sym"]
         plain = records(cell, npert)
         bare, got = reference(plain, cell), observed(plain, cell)
         self.assertEqual((bare["names"], got["names"]), ([], []))
-        result = phonon.compare(["mgo_pz_sym"], [bare], [got], UNITS)["results"][0]
-        self.assertEqual(result["measurements"], phonon.expected_counts(cell, npert, [2, 2, 2], 0))
+        late = observed(changed(plain, "ph_iter", (1, 2), (5.0e-3, 0.7, 2.0e-16, 13.5)), cell)
+        for side in (got, late):
+            result = phonon.compare(["mgo_pz_sym"], [bare], [side], UNITS)["results"][0]
+            self.assertEqual(result["measurements"], phonon.expected_counts(cell, npert, [2, 2, 2], 0))
+            self.assertEqual((result["first_difference"], "thresh" in result["measurements"]), ({}, False))
+        with self.assertRaises(ValueError):
+            phonon.compare(["mgo_pz_sym"], [bare], [dict(got, scf=ground())], UNITS)
         for case in ("mgo_pz_sym", "si_c2h"):
             named = dict(got, names=names)
             with self.subTest(case=case), self.assertRaises(ValueError):
@@ -489,7 +506,7 @@ class PhononChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)
             text = reference_run(work, found)
-            ref = dict(phonon.original(work, text, cell), scf=SCF)
+            ref = dict(phonon.original(work, text, cell), scf=ground(cell))
             shown = next(line for line in text.splitlines() if "Fermi energy shift" in line)
             for bad, case in ((text, insulator), (text.replace(shown, "", 1), cell),
                               (text.replace("Pert. #  1", "", 1), cell),
@@ -525,7 +542,7 @@ class PhononChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)
             text = reference_run(work, found)
-            ref = dict(phonon.original(work, text, cell), scf=SCF)
+            ref = dict(phonon.original(work, text, cell), scf=ground(cell))
             for old, new in ((begin, ""), (end, ""), (end, "Convergence has been achieved"), (end, f"{end}\n{begin}"),
                              ("Convergence has been achieved", end), ("iter #   2", "iter #   3")):
                 self.assertIn(old, text)
@@ -679,6 +696,8 @@ class PhononChecks(unittest.TestCase):
     def test_threshold_comes_from_the_shared_input(self):
         text = (oracle.PROJECT / phonon.PH_INPUT).read_bytes()
         self.assertEqual(phonon.threshold(text), TR2)
+        self.assertEqual([phonon.threshold(phonon.response_input("", "", cubic)) for cubic in (False, True)],
+                         [TR2, 1.0e-18])
         for bad in (text.replace(b"tr2_ph", b"tr2"), text + text):
             with self.assertRaises(ValueError):
                 phonon.threshold(bad)

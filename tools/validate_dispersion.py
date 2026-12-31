@@ -92,7 +92,8 @@ def coverage(report):
 
 def input_files(source, report):
     return phonon.with_ground_state(source, report, {
-        name: (case.sample, phonon.response_input("", case.settings)) for name, case in CASES.items()})
+        name: (case.sample, phonon.response_input("", case.settings, case.cells[0].degenerate))
+        for name, case in CASES.items()})
 
 
 def listed_points(path, divisions):

@@ -8,7 +8,7 @@ import unittest
 import oracle
 import validate_dispersion as dispersion
 import validate_phonon as phonon
-from test_phonon import SCF, TR2, UNITS, changed, damaged_files, lines, records, reference_run, report
+from test_phonon import TR2, UNITS, changed, damaged_files, ground, lines, records, reference_run, report
 
 
 def heading(cell):
@@ -40,9 +40,9 @@ def observed(case, text):
     return dispersion.candidate(*phonon.split_points(text), TR2, case)
 
 
-def stopped(side):
+def stopped(side, case):
     for point in side["points"].values():
-        point["scf"] = SCF
+        point["scf"] = ground(case.cells[0])
     return side
 
 
@@ -68,7 +68,7 @@ class DispersionChecks(unittest.TestCase):
                 self.assertFalse(any(cell.tensors for cell in case.cells[1:]))
 
     def test_the_input_requests_the_grid_and_its_part(self):
-        text = phonon.response_input("", self.case.settings).decode()
+        text = phonon.response_input("", self.case.settings, False).decode()
         self.assertTrue(text.endswith("/\n"))
         self.assertIn("ldisp=.true., nq1=2, nq2=2, nq3=2, lqdir=.true.,", text)
         self.assertEqual(phonon.threshold(text.encode()), TR2)
@@ -109,14 +109,14 @@ class DispersionChecks(unittest.TestCase):
     def test_one_difference_is_attributed_to_its_point(self):
         name = "si_sym"
         text = reference_grid(self.work, self.case, self.found)
-        ref = stopped(dispersion.original(self.work, text, self.case))
-        got = stopped(observed(self.case, transcript(self.case, self.found)))
+        ref = stopped(dispersion.original(self.work, text, self.case), self.case)
+        got = stopped(observed(self.case, transcript(self.case, self.found)), self.case)
         result = dispersion.compare([name], [ref], [got], UNITS)
         self.assertEqual((result["cases"], result["failed_cases"], result["failures"]), (1, 0, []))
         self.assertEqual([row["case"] for row in result["results"]], [f"{name}/{iq}" for iq in (1, 2, 3)])
         index = (1, 1, 2, 3, 1)
         other = self.found | {2: changed(self.found[2], "ph_phi", index, (9.0, 9.0))}
-        got = stopped(observed(self.case, transcript(self.case, other)))
+        got = stopped(observed(self.case, transcript(self.case, other)), self.case)
         result = dispersion.compare([name], [ref], [got], UNITS)
         self.assertEqual((result["failed_cases"], result["failures"]), (1, [f"{name}/2"]))
         listed = got["listed"]
@@ -132,8 +132,8 @@ class DispersionChecks(unittest.TestCase):
             with tempfile.TemporaryDirectory() as folder:
                 found = {iq: records(cell) for iq, cell in case.points.items()}
                 text = reference_grid(Path(folder), case, found)
-                sides.append((stopped(dispersion.original(Path(folder), text, case)),
-                              stopped(observed(case, transcript(case, found)))))
+                sides.append((stopped(dispersion.original(Path(folder), text, case), case),
+                              stopped(observed(case, transcript(case, found)), case)))
         row = dispersion.compare(cases, *zip(*sides), UNITS)
         self.assertEqual((row["failures"], len(row["results"])), ([], 11))
         covered = partial(dispersion.coverage, report(cases, row))
