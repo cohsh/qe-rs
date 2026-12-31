@@ -2,7 +2,7 @@
 pub mod probe_values;
 use probe_values::{complex_pairs, complex_words, word_record};
 use qe_rs::fortran::Complex64;
-use qe_rs::pw::{FftDimensions, electrons::CUBIC, symm_base::Symmetry};
+use qe_rs::pw::{FftDimensions, start_k::StartK, symm_base::Symmetry};
 
 fn main() -> probe_values::ProbeResult {
     probe_values::records(|line, _, out| {
@@ -23,8 +23,13 @@ fn main() -> probe_values::ProbeResult {
         let tau = triples(&data[4..16]);
         let mut vect = triples(&data[16..28]);
         let mut group = Symmetry::cubic(&tau[..nat])?;
-        let bg = CUBIC;
-        let grid = group.grid([mesh; 3], [shift; 3], noinv, &bg)?;
+        group.apply_switches(false, false, noinv);
+        let mut start = StartK::default();
+        if !start.reset_grid(mesh, mesh, mesh, shift, shift, shift) {
+            return Err("invalid automatic mesh".into());
+        }
+        let mut grid = start.starting_points(group.nrot, &group, false)?;
+        group.irreducible_BZ(group.nrot, group.nsym, group.time_reversal, &mut grid)?;
         let mut row = vec![group.nsym as f64, grid.nks as f64];
         row.extend(
             group

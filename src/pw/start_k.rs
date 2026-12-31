@@ -108,9 +108,15 @@ impl StartK {
 
     /// The points that setup and setup_nscf pass to irreducible_BZ: the
     /// input list as it is, or the automatic grid reduced by the first nrot
-    /// rotations of the lattice and by time reversal.
-    pub(crate) fn starting_points(&self, nrot: usize, symmetry: &Symmetry) -> Result<KlistState> {
-        if self.nks_start > 0 {
+    /// rotations of the lattice and by time reversal. With newgrid the grid
+    /// replaces the list.
+    pub fn starting_points(
+        &self,
+        nrot: usize,
+        symmetry: &Symmetry,
+        newgrid: bool,
+    ) -> Result<KlistState> {
+        if self.nks_start > 0 && !newgrid {
             let nkstot = dimension(self.nks_start)?;
             let xk = FArray::from_vec([3, self.nks_start], [1, 1], self.xk_start.concat())?;
             let mut list = KlistState::new(nkstot, xk);
@@ -186,7 +192,7 @@ mod tests {
         let mut group = Symmetry::cubic(&[[0.0; 3]]).unwrap();
         for (nrot, time_reversal, nks) in [(1, false, 8), (1, true, 4), (48, false, 1)] {
             group.time_reversal = time_reversal;
-            let list = start.starting_points(nrot, &group).unwrap();
+            let list = start.starting_points(nrot, &group, false).unwrap();
             assert_eq!(list.nks, nks);
             let mut wk = list.wk.unwrap();
             let wk = wk.defined_prefix_mut(nks as usize).unwrap();
@@ -195,12 +201,15 @@ mod tests {
         // The input list is not reduced.
         let xk = [[0.5, 0.0, 0.0], [0.0, 0.5, 0.0]];
         let start = StartK::init_start_k(4, 4, 4, 0, 0, 0, "", &xk, &[1.0; 2], &CUBIC).unwrap();
-        let list = start.starting_points(48, &group).unwrap();
+        let list = start.starting_points(48, &group, false).unwrap();
         assert_eq!((list.nks, list.nkstot), (2, Some(2)));
         assert_eq!(list.xk.as_defined_slice().unwrap(), xk.concat());
+        // A new grid takes precedence over the list.
+        let list = start.starting_points(48, &group, true).unwrap();
+        assert_eq!(list.nks, 10);
         // More points than npk even after the reduction.
         let mut start = StartK::default();
         assert!(start.reset_grid(1000, 1000, 1000, 0, 0, 0));
-        assert!(start.starting_points(48, &group).is_err());
+        assert!(start.starting_points(48, &group, false).is_err());
     }
 }

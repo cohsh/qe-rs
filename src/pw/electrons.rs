@@ -169,13 +169,13 @@ impl Crystal {
         super::geometry::check_atoms(dimension(self.tau.len())?, &positions, &bg)?;
         // nosym does not change the number nrot of rotations of the lattice.
         let nrot_ = if symmetry.nosym { 1 } else { symmetry.nrot };
-        let mut klist = start_k.starting_points(nrot_, &symmetry)?;
+        let mut klist = start_k.starting_points(nrot_, &symmetry, false)?;
         let one = normalize(&mut klist, lbands)?;
         if !one.is_finite() || one <= 0. {
             return Err("invalid k weights".into());
         }
         if !lbands {
-            symmetry.irreducible_BZ(nrot_, symmetry.time_reversal, &mut klist)?;
+            symmetry.irreducible_BZ(nrot_, symmetry.nsym, symmetry.time_reversal, &mut klist)?;
         }
         let nspin = if starting_magnetization.is_some() {
             2

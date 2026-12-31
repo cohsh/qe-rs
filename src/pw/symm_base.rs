@@ -31,10 +31,10 @@ const EPS2: f64 = 1.0e-5;
 /// rotations stay and the identity is the only operation.
 #[derive(Debug)]
 pub struct Symmetry {
-    pub(crate) nrot: usize,
+    pub nrot: usize,
     pub nsym: usize,
     pub(crate) nosym: bool,
-    pub(crate) time_reversal: bool,
+    pub time_reversal: bool,
     pub(super) at: Lattice,
     pub(super) bg: Lattice,
     pub(crate) ft: [[f64; 3]; NROT],
@@ -95,7 +95,7 @@ impl Symmetry {
     /// The input switches that setup applies to the operations it found.
     /// allfrac does not force the FFT grid to be commensurate with the
     /// fractional translations.
-    pub(super) fn apply_switches(&mut self, allfrac: bool, nosym: bool, noinv: bool) {
+    pub fn apply_switches(&mut self, allfrac: bool, nosym: bool, noinv: bool) {
         self.time_reversal = !noinv;
         if allfrac {
             self.fft_fact = [1; 3];
@@ -133,12 +133,14 @@ impl Symmetry {
     }
 
     /// Unfold the k points with the first nrot rotations of the lattice and
-    /// reduce them with the nsym operations of the crystal, and with time
-    /// reversal if minus_q is true. The initial points are all kept.
+    /// reduce them with the first nsym of them, the operations of the
+    /// crystal or of the small group of q, and with time reversal if minus_q
+    /// is true. The initial points are all kept.
     #[allow(non_snake_case)]
-    pub(crate) fn irreducible_BZ(
+    pub fn irreducible_BZ(
         &self,
         nrot: usize,
+        nsym: usize,
         minus_q: bool,
         list: &mut KlistState,
     ) -> Result<()> {
@@ -163,7 +165,7 @@ impl Symmetry {
             let xkg = points[jk];
             'rotation: for irot in 1..nrot {
                 let xks = inverse(irot, xkg);
-                for jrot in 0..self.nsym {
+                for jrot in 0..nsym {
                     let xkn = inverse(jrot, xks);
                     for (ik, &point) in points.iter().enumerate() {
                         if equivalent(point, xkn)? {
@@ -188,7 +190,7 @@ impl Symmetry {
             done[ik] = true;
             let mut equivalent_with_ik = vec![ik];
             let mut wk_for_ik = wk_new[ik];
-            for isym in 0..self.nsym {
+            for isym in 0..nsym {
                 let xkn = inverse(isym, points[ik]);
                 for jk in ik + 1..nks {
                     if !done[jk] && equivalent(points[jk], xkn)? {
@@ -615,8 +617,8 @@ mod tests {
     fn reduced(group: &Symmetry, nk: [i32; 3], k: [i32; 3]) -> Result<KlistState> {
         let mut start = StartK::default();
         assert!(start.reset_grid(nk[0], nk[1], nk[2], k[0], k[1], k[2]));
-        let mut list = start.starting_points(group.nrot, group)?;
-        group.irreducible_BZ(group.nrot, group.time_reversal, &mut list)?;
+        let mut list = start.starting_points(group.nrot, group, false)?;
+        group.irreducible_BZ(group.nrot, group.nsym, group.time_reversal, &mut list)?;
         Ok(list)
     }
 
@@ -740,9 +742,11 @@ mod tests {
         // unfold to their full stars of 8 and 24 points.
         let mut start = StartK::default();
         assert!(start.reset_grid(2, 2, 2, 1, 1, 1));
-        let mut list = start.starting_points(group.nrot, &group).unwrap();
+        let mut list = start.starting_points(group.nrot, &group, false).unwrap();
         assert_eq!(list.nks, 2);
-        group.irreducible_BZ(group.nrot, false, &mut list).unwrap();
+        group
+            .irreducible_BZ(group.nrot, group.nsym, false, &mut list)
+            .unwrap();
         assert_eq!(list.nks, 32);
         let wk = list.wk.unwrap();
         let wk = wk.as_defined_slice().unwrap();
