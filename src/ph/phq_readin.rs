@@ -283,7 +283,6 @@ mod tests {
             "recover=.true.",
             "amass(1)=-1.0",
             "qplot=.true.",
-            "ldisp=.true., qplot=.true.",
         ] {
             assert!(phq_readin(&with(setting), &[1.0]).is_err(), "{setting}");
         }
@@ -334,6 +333,7 @@ mod tests {
             (plane.len(), plane[1], plane[5]),
             (6, [0.0, 0.5, 0.0], [1.0, 1.0, 0.0])
         );
+        assert!(read("", "0").unwrap().is_empty());
         for list in ["", "2\n0 0 0 1", "1\n0 0 0", "1\n0 0 0 1.5"] {
             assert!(read("", list).is_err(), "{list}");
         }

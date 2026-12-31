@@ -11,7 +11,7 @@ use crate::fortran::formatted_write::formatted;
 /// Append the dielectric tensor and the effective charges dP/du of each
 /// atom, whose first index is the field.
 pub fn write_epsilon_and_zeu(zstareu: &[Tensor], epsilon: &Tensor, iudyn: &mut String) {
-    const real: &str = "(3f24.12)";
+    let real = "(3f24.12)";
     iudyn.push_str(&formatted("(/,5x,'Dielectric Tensor:',/)", &[], &[]));
     iudyn.push_str(&formatted(real, &[], epsilon.as_flattened()));
     let title = "(/5x,'Effective Charges E-U: Z_{alpha}{s,beta}',/)";
