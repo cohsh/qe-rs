@@ -16,12 +16,14 @@ use crate::pw::random_numbers::RandomNumbers;
 use crate::pw::read_namelists_module::StartingWfc;
 
 /// Orbitals evc(npwx,nbnd,nks), energies et(nbnd,nks), occupation weights
-/// wg(nbnd,nks) and the Fermi energy ef, with energies in Ry.
+/// wg(nbnd,nks), the Fermi energy ef and the smearing contribution demet,
+/// with energies in Ry.
 pub struct Bands {
     pub evc: Vec<Z>,
     pub et: Vec<f64>,
     pub wg: Vec<f64>,
     pub ef: f64,
+    pub demet: f64,
 }
 
 /// Replace the k points of ions by those of setup_nscf and compute their
@@ -51,8 +53,14 @@ pub fn non_scf_ph(
     random: &mut RandomNumbers,
 ) -> Result<Bands> {
     let (evc, et) = c_bands_nscf_ph(ions, vrs, ethr, random)?;
-    let (wg, ef, _demet) = ions.weights(&et)?;
-    Ok(Bands { evc, et, wg, ef })
+    let (wg, ef, demet) = ions.weights(&et)?;
+    Ok(Bands {
+        evc,
+        et,
+        wg,
+        ef,
+        demet,
+    })
 }
 
 /// The scalar branch is the one of c_bands_nscf.

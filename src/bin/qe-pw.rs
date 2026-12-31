@@ -68,12 +68,12 @@ fn main() -> Result<()> {
         if params.lnscf {
             let (wg, ef, demet) = ions.weights(&bands.e)?;
             println!("fermi {ef:.17e} {demet:.17e}");
-            write_bands(&ions, &bands.e, Some(&wg))?;
+            write_bands(&ions, "", &bands.e, Some(&wg))?;
             if let Some(text) = dos {
                 qe_rs::dosg::write_dos(&text, &ions, &bands.e, ef)?;
             }
         } else {
-            write_bands(&ions, &bands.e, None)?;
+            write_bands(&ions, "path_", &bands.e, None)?;
         }
         return Ok(());
     }
@@ -124,7 +124,7 @@ fn main() -> Result<()> {
     }
     let state = &result.state;
     println!("fermi {:.17e} {:.17e}", state.ef, state.demet);
-    write_bands(&ions, &state.solver.e, Some(&state.wg))?;
+    write_bands(&ions, "", &state.solver.e, Some(&state.wg))?;
     if let Some(filename) = density {
         let mut file = io::BufWriter::new(fs::File::create_new(filename)?);
         ions.write_rhog(&mut file, &state.rho)?;
@@ -138,7 +138,7 @@ fn main() -> Result<()> {
         let nbnd = options.bands.ok_or("expected calculation='bands'")?;
         let target = read_cards(&cards, &options, Path::new("."))?;
         let energies = target.non_scf(&ions, &result, nbnd, options.control.ethr)?;
-        write_bands(&target, &energies.e, None)?;
+        write_bands(&target, "path_", &energies.e, None)?;
     }
     println!("electrons {:.17e}", state.charge);
     if ions.nspin == 2 {
@@ -161,17 +161,23 @@ fn main() -> Result<()> {
         }
     }
     if let Some(text) = ph {
-        write_phonon(&phonon(&mut ions, &result, &text)?);
+        let out = phonon(&mut ions, &result, &text)?;
+        if let Some(bands) = &out.nscf {
+            println!("ph_fermi {:.17e} {:.17e}", bands.ef, bands.demet);
+            write_bands(&ions, "ph_", &bands.et, Some(&bands.wg))?;
+        }
+        write_phonon(&out);
     }
     Ok(())
 }
 
 /// One line per value with one-based indices: the q point, the Ewald
 /// alpha, the representations, dyn_rec after dynmat0 and after each
-/// representation in the pattern basis, the iteration history, the
-/// Cartesian matrix phi(i,j,na,nb) at q and the modes. With search_sym
-/// ph_name_rap is the name of each representation and ph_mode_sym precedes
-/// every line of the original list of the modes with their symmetry.
+/// representation in the pattern basis, the iteration history, the wave
+/// vectors of the star of q with their Cartesian matrices phi(i,j,na,nb)
+/// and the modes at q. With search_sym ph_name_rap is the name of each
+/// representation and ph_mode_sym precedes every line of the original list
+/// of the modes with their symmetry.
 fn write_phonon(out: &PhononOutput) {
     let [x, y, z] = out.xq;
     println!("ph_xq {x:.17e} {y:.17e} {z:.17e}");
@@ -234,14 +240,15 @@ fn write_phonon(out: &PhononOutput) {
             }
         }
     }
-    if let Some((_, phi)) = out.star.first() {
+    for (iq, ([x, y, z], phi)) in (1..).zip(&out.star) {
+        println!("ph_star {iq} {x:.17e} {y:.17e} {z:.17e}");
         for nb in 0..nat {
             for na in 0..nat {
                 for j in 0..3 {
                     for i in 0..3 {
                         let value = phi[i + 3 * j + 9 * (na + nat * nb)];
                         println!(
-                            "ph_phi {} {} {} {} {:.17e} {:.17e}",
+                            "ph_phi {iq} {} {} {} {} {:.17e} {:.17e}",
                             na + 1,
                             nb + 1,
                             i + 1,
@@ -271,12 +278,14 @@ fn write_phonon(out: &PhononOutput) {
     }
 }
 
+/// The k points of ions with their bands et(nbnd,nks), one line per value
+/// whose name starts with prefix. Without weights only the energies follow.
 fn write_bands(
     ions: &qe_rs::pw::electrons::StationaryIons,
+    prefix: &str,
     et: &[f64],
     wg: Option<&[f64]>,
 ) -> Result<()> {
-    let prefix = if wg.is_some() { "" } else { "path_" };
     let nbnd = et.len() / ions.points.len();
     let list = ions.basis.klist();
     let wk = list.wk.as_ref().ok_or("missing weights")?;
@@ -294,9 +303,15 @@ fn write_bands(
         for j in 0..nbnd {
             let k = i * nbnd + j;
             if let Some(weights) = wg {
-                println!("band {} {} {:.17e} {:.17e}", ik, j + 1, et[k], weights[k]);
+                println!(
+                    "{prefix}band {} {} {:.17e} {:.17e}",
+                    ik,
+                    j + 1,
+                    et[k],
+                    weights[k]
+                );
             } else {
-                println!("path_band {} {} {:.17e}", ik, j + 1, et[k]);
+                println!("{prefix}band {} {} {:.17e}", ik, j + 1, et[k]);
             }
         }
     }

@@ -602,6 +602,8 @@ impl<'a> Phonon<'a> {
 pub struct PhononOutput {
     pub title: String,
     pub xq: [f64; 3],
+    /// The bands of run_nscf, None when those of the ground state are used.
+    pub nscf: Option<Bands>,
     /// Alpha used in the Ewald sum.
     pub alpha: f64,
     /// Order of the small group of q.
@@ -702,6 +704,7 @@ pub fn do_phonon(
         freq,
         z,
         representations: ph.representations.take(),
+        nscf,
     })
 }
 
