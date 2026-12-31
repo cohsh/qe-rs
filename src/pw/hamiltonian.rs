@@ -30,6 +30,19 @@ pub struct PlaneWaveBasis {
     npwx: i32,
 }
 
+/// Order the plane waves of every k point as in hinit0 and return the
+/// largest number npwx of them.
+fn plane_waves(
+    gcutw: f64,
+    klist: &mut KlistState,
+    g: &FArray<f64, 2>,
+    ngm: i32,
+) -> Result<i32, PwKernelError> {
+    let npwx = n_plane_waves(gcutw, klist.nks, &klist.xk, g, ngm)?;
+    klist.init_igk(npwx, ngm, g, gcutw)?;
+    Ok(npwx)
+}
+
 impl PlaneWaveBasis {
     /// Use QE's grid sizing and count the complete G sphere before allocating.
     pub fn automatic(
@@ -110,8 +123,7 @@ impl PlaneWaveBasis {
             None,
         )?;
         let fft = WaveFft::new(&dffts)?;
-        let npwx = n_plane_waves(gcutw, klist.nks, &klist.xk, &g, ngm)?;
-        klist.init_igk(npwx, ngm, &g, gcutw)?;
+        let npwx = plane_waves(gcutw, &mut klist, &g, ngm)?;
         Ok(Self {
             dffts,
             fft,
@@ -122,6 +134,18 @@ impl PlaneWaveBasis {
             gstart: gstart.ok_or(PwKernelError::Unallocated("gstart"))?,
             npwx,
         })
+    }
+
+    /// Replace the k points and their plane waves on the same FFT grid.
+    pub(super) fn set_klist(
+        &mut self,
+        gcutw: f64,
+        mut klist: KlistState,
+    ) -> Result<(), PwKernelError> {
+        let ngm = i32::try_from(self.gg.len()).map_err(|_| PwKernelError::IntegerOverflow)?;
+        self.npwx = plane_waves(gcutw, &mut klist, &self.g, ngm)?;
+        self.klist = klist;
+        Ok(())
     }
 
     pub fn klist(&self) -> &KlistState {

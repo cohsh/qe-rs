@@ -81,7 +81,7 @@ impl StationaryIons {
                     + sigmanlc[l][m]
             })
         });
-        if let Some(sym) = &self.symmetry {
+        if let Some(sym) = self.symmetry() {
             sym.symmatrix(&mut sigma, &self.cell.at, &self.bg)?;
         }
         if sigma.iter().flatten().any(|v| !v.is_finite()) {
@@ -295,7 +295,7 @@ impl StationaryIons {
         mirror(&mut sigmanlc);
         sigmakin = sigmakin.map(|row| row.map(|x| e2 / self.omega * x));
         sigmanlc = sigmanlc.map(|row| row.map(|x| -x / self.omega));
-        if let Some(sym) = &self.symmetry {
+        if let Some(sym) = self.symmetry() {
             sym.symmatrix(&mut sigmakin, &self.cell.at, &self.bg)?;
             sym.symmatrix(&mut sigmanlc, &self.cell.at, &self.bg)?;
         }

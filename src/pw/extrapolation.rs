@@ -23,7 +23,7 @@ impl StationaryIons {
             .chunks_exact(3)
             .map(|x| [x[0], x[1], x[2]])
             .collect();
-        if let Some(group) = &self.symmetry {
+        if let Some(group) = self.symmetry() {
             group.checkallsym(&tau, &self.cell.ityp)?;
         }
         if atomic {

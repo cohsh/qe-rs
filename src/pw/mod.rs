@@ -51,6 +51,7 @@ pub mod rhoc_mod;
 pub mod ruotaijk;
 pub mod scf;
 pub mod self_consistency;
+pub(crate) mod start_k;
 pub mod stress;
 mod sumkg;
 pub mod symm_base;

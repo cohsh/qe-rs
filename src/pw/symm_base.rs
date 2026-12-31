@@ -9,7 +9,7 @@
 //! of the Bravais mesh under the subgroup preserving the atomic basis.
 
 use super::electrons::{CUBIC, Result};
-use super::geometry::{cryst_to_cart, eqvect, kpoint_grid};
+use super::geometry::{cryst_to_cart, eqvect};
 use super::gk_sort::cartesian_column;
 use super::klist::KlistState;
 use super::nonlocal::dimension;
@@ -24,19 +24,25 @@ type Lattice = [[f64; 3]; 3];
 const NROT: usize = 48;
 const EPS2: f64 = 1.0e-5;
 
-/// The first nsym entries use QE order. Inverse and atom labels are
-/// one-based, compatible with the existing phonon symmetry operations.
+/// Rust owner of the module variables. The first nrot entries of s are the
+/// rotations of the lattice, the first nsym of them the operations of the
+/// crystal in QE order. Inverse and atom labels are one-based, compatible
+/// with the existing phonon symmetry operations. With nosym the lattice
+/// rotations stay and the identity is the only operation.
 #[derive(Debug)]
 pub struct Symmetry {
+    pub(crate) nrot: usize,
     pub nsym: usize,
+    pub(crate) nosym: bool,
+    pub(crate) time_reversal: bool,
     pub(super) at: Lattice,
     pub(super) bg: Lattice,
-    bravais: Vec<Rotation>,
-    pub(super) ft: [[f64; 3]; NROT],
+    pub(crate) ft: [[f64; 3]; NROT],
     pub(super) fft_fact: [i32; 3],
-    pub(super) s: [Rotation; NROT],
-    pub(super) irt: Vec<[i32; NROT]>,
-    pub(super) invs: [i32; NROT],
+    pub(crate) s: [Rotation; NROT],
+    pub(crate) t_rev: [i32; NROT],
+    pub(crate) irt: Vec<[i32; NROT]>,
+    pub(crate) invs: [i32; NROT],
     pub(super) shells: Option<Shells>,
 }
 
@@ -70,9 +76,12 @@ impl Symmetry {
         let mut group = Self {
             at,
             bg,
+            nrot: bravais.len(),
             nsym: 0,
+            nosym: false,
+            time_reversal: true,
             s,
-            bravais,
+            t_rev: [0; NROT],
             ft: [[0.; 3]; NROT],
             irt: vec![[0; NROT]; tau.len()],
             invs: [0; NROT],
@@ -81,6 +90,23 @@ impl Symmetry {
         };
         group.find_sym(tau, ityp, nofrac)?;
         Ok(group)
+    }
+
+    /// The input switches that setup applies to the operations it found.
+    /// allfrac does not force the FFT grid to be commensurate with the
+    /// fractional translations.
+    pub(super) fn apply_switches(&mut self, allfrac: bool, nosym: bool, noinv: bool) {
+        self.time_reversal = !noinv;
+        if allfrac {
+            self.fft_fact = [1; 3];
+        }
+        self.nosym = nosym;
+        if nosym {
+            // Do not use any point-group symmetry: the first operation is
+            // the identity.
+            self.nsym = 1;
+            self.fft_fact = [1; 3];
+        }
     }
 
     /// Share the integer operation table and site mapping with consumers.
@@ -98,79 +124,6 @@ impl Symmetry {
         &self.ft[..self.nsym]
     }
 
-    /// setup reduces the Bravais grid before irreducible_BZ checks the
-    /// crystal equivalents and renormalizes their weights.
-    pub fn grid(
-        &self,
-        mesh: [i32; 3],
-        shift: [i32; 3],
-        noinv: bool,
-        bg: &Lattice,
-    ) -> Result<KlistState> {
-        Self::automatic(Some(self), mesh, shift, noinv, bg)
-    }
-
-    /// With nosym the Bravais orbit contains only the identity, and the
-    /// original time-reversal switch remains independently selectable.
-    pub(super) fn automatic(
-        symmetry: Option<&Self>,
-        mesh: [i32; 3],
-        shift: [i32; 3],
-        noinv: bool,
-        bg: &Lattice,
-    ) -> Result<KlistState> {
-        if mesh.iter().any(|&n| n <= 0) || shift.iter().any(|i| !(0..=1).contains(i)) {
-            return Err("invalid automatic mesh".into());
-        }
-        let [a, b, c] = mesh;
-        let [i, j, k] = shift;
-        if symmetry.is_some_and(|sym| sym.bg != *bg) {
-            return Err("inconsistent reciprocal lattice".into());
-        }
-        if symmetry.is_some_and(|sym| sym.nsym == NROT && sym.at == CUBIC)
-            && (a != b || a != c || i != j || i != k)
-        {
-            return Err(
-                "full cubic symmetry needs cubic axes and an invariant mesh and shift".into(),
-            );
-        }
-        let nkr = a
-            .checked_mul(b)
-            .and_then(|n| n.checked_mul(c))
-            .ok_or("mesh overflow")?;
-        let identity = CUBIC.map(|v| v.map(|x| x as i32));
-        let rotations = symmetry.map_or(std::slice::from_ref(&identity), |sym| {
-            sym.bravais.as_slice()
-        });
-        // A large full mesh is allowed if the reduced list fits in npk.
-        // Reject impossible grids before allocating the unreduced arrays.
-        let nrot = dimension(rotations.len())?;
-        let npk = super::parameters::npk;
-        if nkr > npk * nrot * if noinv { 1 } else { 2 } {
-            return Err("too many k points".into());
-        }
-        let mut list = kpoint_grid(
-            nrot,
-            !noinv,
-            false,
-            rotations,
-            &[0; NROT],
-            bg,
-            npk.min(nkr),
-            i,
-            j,
-            k,
-            a,
-            b,
-            c,
-            0,
-        )?;
-        if let Some(sym) = symmetry {
-            sym.irreducible_BZ(!noinv, &mut list)?;
-        }
-        Ok(list)
-    }
-
     pub(crate) fn check_grid_sym(&self, nr: [i32; 3]) -> bool {
         nr.iter().all(|&n| n > 0)
             && self
@@ -179,10 +132,17 @@ impl Symmetry {
                 .all(|s| (0..3).all(|j| (0..3).all(|i| i == j || (s[j][i] * nr[j]) % nr[i] == 0)))
     }
 
+    /// Unfold the k points with the first nrot rotations of the lattice and
+    /// reduce them with the nsym operations of the crystal, and with time
+    /// reversal if minus_q is true. The initial points are all kept.
     #[allow(non_snake_case)]
-    fn irreducible_BZ(&self, minus_q: bool, list: &mut KlistState) -> Result<()> {
+    pub(crate) fn irreducible_BZ(
+        &self,
+        nrot: usize,
+        minus_q: bool,
+        list: &mut KlistState,
+    ) -> Result<()> {
         let nks0 = list.nks as usize;
-        let nrot = self.bravais.len();
         let wk = list.wk.as_mut().ok_or("missing k weights")?;
         let original = wk.defined_prefix_mut(nks0)?;
         let wk_sum = original.iter().sum::<f64>();
@@ -396,19 +356,6 @@ fn multable(s: &[Rotation]) -> Result<[[i32; NROT]; NROT]> {
     Ok(table)
 }
 
-fn inverse_s(table: &[[i32; NROT]; NROT], nrot: usize) -> Result<[i32; NROT]> {
-    let mut invs = [0; NROT];
-    for (isym, row) in table[..nrot].iter().enumerate() {
-        let j = row.iter().position(|&entry| entry == 1).ok_or(QeError {
-            routine: "inverse_s",
-            message: " Not a group",
-            code: 1,
-        })?;
-        invs[isym] = dimension(j + 1)?;
-    }
-    Ok(invs)
-}
-
 fn mcm(i: i32, j: i32) -> i32 {
     if i < 0 || j < 0 {
         return -1;
@@ -531,7 +478,7 @@ impl Symmetry {
             }
         }
         self.fft_fact = [1; 3];
-        for (irot, rotation) in self.s[..self.bravais.len()].iter().enumerate() {
+        for (irot, rotation) in self.s[..self.nrot].iter().enumerate() {
             let rau = Self::rotate_sites(rotation, xau);
             self.ft[irot] = [0.; 3];
             let mut image = checksym(ityp, xau, &rau, &self.ft[irot], accep)?;
@@ -564,20 +511,45 @@ impl Symmetry {
         Ok(sym)
     }
 
-    /// Move surviving operations to the front in the same order as QE.
-    fn copy_sym(&mut self, sym: &[bool; NROT]) -> usize {
+    /// Move the operations of the first nrot_ that sym keeps to the front in
+    /// the same order as QE and return their number.
+    pub(crate) fn copy_sym(&mut self, nrot_: usize, sym: &mut [bool; NROT]) -> usize {
         let mut jrot = 0;
-        for (irot, &use_sym) in sym[..self.bravais.len()].iter().enumerate() {
+        for (irot, &use_sym) in sym[..nrot_].iter().enumerate() {
             if use_sym {
                 self.s.swap(jrot, irot);
                 self.ft.swap(jrot, irot);
                 for images in &mut self.irt {
                     images.swap(jrot, irot);
                 }
+                self.t_rev.swap(jrot, irot);
                 jrot += 1;
             }
         }
+        sym[..jrot].fill(true);
+        sym[jrot..nrot_].fill(false);
         jrot
+    }
+
+    /// Locate the index of the inverse of every rotation of the lattice. The
+    /// inverse of an operation of the crystal is one of its operations.
+    pub(crate) fn inverse_s(&mut self) -> Result<()> {
+        let table = multable(&self.s[..self.nrot])?;
+        for (isym, row) in table[..self.nrot].iter().enumerate() {
+            let found = row.iter().position(|&entry| entry == 1);
+            let bound = if isym < self.nsym {
+                self.nsym
+            } else {
+                self.nrot
+            };
+            let jsym = found.filter(|&jsym| jsym < bound).ok_or(QeError {
+                routine: "inverse_s",
+                message: " Not a group",
+                code: 1,
+            })?;
+            self.invs[isym] = dimension(jsym + 1)?;
+        }
+        Ok(())
     }
 
     fn is_group(&self, table: &[[i32; NROT]; NROT]) -> Result<bool> {
@@ -604,17 +576,26 @@ impl Symmetry {
     fn find_sym(&mut self, tau: &[[f64; 3]], ityp: &[usize], nofrac: bool) -> Result<()> {
         let xau = self.crystal_positions(tau);
         let mut accep = EPS2;
-        for _ in 1..=3 {
-            let sym = self.sgam_at(&xau, ityp, nofrac, accep)?;
-            self.nsym = self.copy_sym(&sym);
-            let table = multable(&self.s[..self.bravais.len()])?;
+        for i in 1..=3 {
+            let mut sym = self.sgam_at(&xau, ityp, nofrac, accep)?;
+            self.nsym = self.copy_sym(self.nrot, &mut sym);
+            let table = multable(&self.s[..self.nrot])?;
             if self.is_group(&table)? {
-                self.invs = inverse_s(&table, self.bravais.len())?;
-                return Ok(());
+                if i > 1 {
+                    eprintln!("find_sym: Symmetry operations form a group");
+                }
+                break;
+            }
+            if i == 1 {
+                eprintln!("find_sym: Not a group! Trying with lower acceptance parameter...");
             }
             accep *= 0.5;
+            if i == 3 {
+                eprintln!("find_sym: Still not a group! symmetry disabled");
+                self.nsym = 1;
+            }
         }
-        Err("crystal operations do not form a group".into())
+        self.inverse_s()
     }
 }
 
@@ -622,11 +603,26 @@ impl Symmetry {
 mod tests {
     use super::*;
     use crate::pw::divide_class::compare_mat;
+    use crate::pw::start_k::StartK;
+
+    /// Direct and reciprocal axes of the fcc lattice.
+    fn face_centered() -> (Lattice, Lattice) {
+        let at = [[-0.5, 0., 0.5], [0., 0.5, 0.5], [-0.5, 0.5, 0.]];
+        (at, crate::lattice::recips(at[0], at[1], at[2]))
+    }
+
+    /// The points of an automatic grid as setup leaves them.
+    fn reduced(group: &Symmetry, nk: [i32; 3], k: [i32; 3]) -> Result<KlistState> {
+        let mut start = StartK::default();
+        assert!(start.reset_grid(nk[0], nk[1], nk[2], k[0], k[1], k[2]));
+        let mut list = start.starting_points(group.nrot, group)?;
+        group.irreducible_BZ(group.nrot, group.time_reversal, &mut list)?;
+        Ok(list)
+    }
 
     #[test]
     fn point_groups_and_fractional_images_follow_the_atomic_basis() -> Result<()> {
-        let at = [[-0.5, 0., 0.5], [0., 0.5, 0.5], [-0.5, 0.5, 0.]];
-        let bg = crate::lattice::recips(at[0], at[1], at[2]);
+        let (at, bg) = face_centered();
         let tau = [[0.; 3], [0.25; 3]];
         let diamond = Symmetry::crystal(at, bg, &tau, &[0, 0], false)?;
         assert_eq!(diamond.nsym, 48);
@@ -663,7 +659,7 @@ mod tests {
             assert!(compare_mat(&matmul(sr, at), &image));
             assert!(compare_mat(&matmul(transpose(sr), sr), &CUBIC));
         }
-        let mesh = group.grid([3, 3, 2], [0, 0, 1], false, &bg)?;
+        let mesh = reduced(&group, [3, 3, 2], [0, 0, 1])?;
         assert!(mesh.nks < 18 && mesh.nks > 1);
         assert!((mesh.wk.unwrap().as_defined_slice()?.iter().sum::<f64>() - 1.).abs() < 1.0e-14);
         Ok(())
@@ -680,7 +676,7 @@ mod tests {
         let mut vectors = [[1., 2., 3.], [-3., 4., 3.]];
         group.symvector(&mut vectors).unwrap();
         assert_eq!(vectors, [[0.; 3]; 2]);
-        let list = group.grid([4; 3], [1; 3], false, &CUBIC).unwrap();
+        let list = reduced(&group, [4; 3], [1; 3]).unwrap();
         assert_eq!(list.nks, 4);
         assert_eq!(&list.wk.unwrap().data()[..4], &[0.125, 0.375, 0.375, 0.125]);
     }
@@ -690,9 +686,97 @@ mod tests {
         let group =
             Symmetry::cubic(&[[0.; 3], [0., 0.5, 0.5], [0.5, 0., 0.5], [0.5, 0.5, 0.]]).unwrap();
         assert_eq!(group.irt[1][4], 3);
-        assert!(group.grid([4, 6, 4], [1; 3], false, &CUBIC).is_err());
-        assert!(group.grid([4; 3], [0, 1, 1], false, &CUBIC).is_err());
         assert!(!group.check_grid_sym([8, 8, 16]));
         assert!(Symmetry::cubic(&[[0.; 3], [0.25; 3]]).is_err());
+    }
+
+    #[test]
+    fn an_anisotropic_mesh_keeps_the_points_that_its_rotations_do_not_connect() {
+        let group = Symmetry::cubic(&[[0.; 3]]).unwrap();
+        // A rotation that leaves the mesh is skipped, so the weight of a
+        // point counts the members of its star inside the mesh.
+        let mut list = reduced(&group, [4, 2, 2], [0; 3]).unwrap();
+        let nks = list.nks as usize;
+        let xk = list.xk.defined_prefix_mut(3 * nks).unwrap().to_vec();
+        let wk = list.wk.as_ref().unwrap().as_defined_slice().unwrap();
+        let mut found: Vec<_> = xk
+            .chunks_exact(3)
+            .zip(wk)
+            .map(|(x, w)| {
+                let mut x = [x[0].abs(), x[1].abs(), x[2].abs()];
+                x.sort_by(f64::total_cmp);
+                (x, *w)
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        let expected = [
+            ([0., 0., 0.], 1.),
+            ([0., 0., 0.25], 2.),
+            ([0., 0., 0.5], 3.),
+            ([0., 0.25, 0.5], 4.),
+            ([0., 0.5, 0.5], 3.),
+            ([0.25, 0.5, 0.5], 2.),
+            ([0.5, 0.5, 0.5], 1.),
+        ];
+        assert_eq!(found.len(), expected.len());
+        for ((x, w), (point, count)) in found.into_iter().zip(expected) {
+            assert_eq!(x, point);
+            assert!((w - count / 16.).abs() < 1.0e-15);
+        }
+    }
+
+    #[test]
+    fn nosym_keeps_the_lattice_rotations_and_the_identity_alone() {
+        let tau = [[0.; 3], [0.25; 3]];
+        let (at, bg) = face_centered();
+        let mut group = Symmetry::crystal(at, bg, &tau, &[0, 0], false).unwrap();
+        assert_eq!((group.nrot, group.nsym, group.fft_fact), (48, 48, [4; 3]));
+        assert!(group.time_reversal && !group.nosym);
+        group.apply_switches(false, true, true);
+        assert_eq!((group.nrot, group.nsym, group.fft_fact), (48, 1, [1; 3]));
+        assert!(!group.time_reversal && group.nosym);
+        assert_eq!(group.rotations(), [CUBIC.map(|v| v.map(|x| x as i32))]);
+        // Without crystal symmetry the two points of the lattice wedge
+        // unfold to their full stars of 8 and 24 points.
+        let mut start = StartK::default();
+        assert!(start.reset_grid(2, 2, 2, 1, 1, 1));
+        let mut list = start.starting_points(group.nrot, &group).unwrap();
+        assert_eq!(list.nks, 2);
+        group.irreducible_BZ(group.nrot, false, &mut list).unwrap();
+        assert_eq!(list.nks, 32);
+        let wk = list.wk.unwrap();
+        let wk = wk.as_defined_slice().unwrap();
+        assert!(wk.iter().all(|w| (w - 1. / 32.).abs() < 1.0e-15));
+    }
+
+    #[test]
+    fn a_selection_of_operations_moves_to_the_front_with_its_images() {
+        let mut group = Symmetry::cubic(&[[0.; 3], [0.5; 3]]).unwrap();
+        let before = group.s;
+        // The operations that leave the third axis unchanged.
+        let mut sym = [false; NROT];
+        for (keep, s) in sym.iter_mut().zip(&before) {
+            *keep = s[2] == [0, 0, 1];
+        }
+        let kept: Vec<_> = before.into_iter().filter(|s| s[2] == [0, 0, 1]).collect();
+        let nsym = group.copy_sym(group.nsym, &mut sym);
+        assert_eq!((nsym, kept.len()), (8, 8));
+        assert_eq!(group.s[..8], kept);
+        assert!(sym[..8].iter().all(|&keep| keep) && !sym[8..].iter().any(|&keep| keep));
+        group.nsym = nsym;
+        group.inverse_s().unwrap();
+        for isym in 0..group.nrot {
+            let jsym = group.invs[isym] as usize - 1;
+            assert_eq!(jsym < nsym, isym < nsym);
+            let image = group.s[isym].map(|col| rotate_index(&group.s[jsym], col));
+            assert_eq!(image, group.s[0]);
+        }
+        // Two operations that do not contain an inverse are no group.
+        group.nsym = 2;
+        let quarter = (0..8)
+            .find(|&i| group.invs[i] as usize - 1 != i)
+            .expect("the group has fourfold rotations");
+        group.s.swap(1, quarter);
+        assert!(group.inverse_s().is_err());
     }
 }

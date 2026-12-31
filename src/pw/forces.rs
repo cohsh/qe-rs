@@ -291,7 +291,7 @@ impl StationaryIons {
                 }
             }
         }
-        if let Some(symmetry) = &self.symmetry {
+        if let Some(symmetry) = self.symmetry() {
             symmetry.symvector(&mut forcenl)?;
         }
         Ok(forcenl)
@@ -384,7 +384,7 @@ impl StationaryIons {
                 f[ipol] -= sumfor / nat as f64;
             }
         }
-        if let Some(symmetry) = &self.symmetry {
+        if let Some(symmetry) = self.symmetry() {
             symmetry.symvector(&mut force)?;
         }
         Ok(ForceContributions {

@@ -22,10 +22,12 @@ use super::nonlocal::{
 };
 use super::random_numbers::RandomNumbers;
 use super::read_namelists_module::Smearing;
+use super::start_k::StartK;
+use super::symm_base::Symmetry;
 use super::vloc_mod::LocalTable;
 use super::{BandGrid, FftDimensions, IntegerWeights, PwKernelError, gweights};
 use crate::cell::volume;
-use crate::constants::{eps8, tpi};
+use crate::constants::{degspin, eps8, tpi};
 use crate::fortran::{Complex64 as Z, FArray};
 use crate::lattice::recips;
 use crate::precision::complex_sum;
@@ -84,8 +86,9 @@ impl CubicCell {
         {
             return Err("invalid cell or insufficient density grid".into());
         }
-        let mut klist = KlistState::new(1, FArray::from_vec([3, 1], [1, 1], xk.to_vec())?);
-        klist.wk = Some(FArray::from_vec([1], [1], vec![1.])?);
+        let start_k = StartK::init_start_k(0, 0, 0, 0, 0, 0, "tpiba", &[xk], &[1.], &CUBIC)?;
+        let mut symmetry = Symmetry::crystal(CUBIC, CUBIC, &[tau], &[0], true)?;
+        symmetry.apply_switches(false, true, false);
         Crystal {
             input_dft: "PZ".into(),
             alat,
@@ -101,8 +104,9 @@ impl CubicCell {
             None,
             0,
             false,
-            klist,
-            None,
+            start_k,
+            false,
+            symmetry,
             Some((
                 FftDimensions {
                     nr1: nr,
@@ -137,8 +141,9 @@ impl Crystal {
         mut starting_magnetization: Option<Vec<f64>>,
         mut nbnd: usize,
         diago_full_acc: bool,
-        mut klist: KlistState,
-        mut symmetry: Option<super::symm_base::Symmetry>,
+        start_k: StartK,
+        lbands: bool,
+        mut symmetry: Symmetry,
         grid: Option<(FftDimensions, i32)>,
     ) -> Result<StationaryIons> {
         if !matches!(self.input_dft.as_str(), "PZ" | "PBE") {
@@ -162,29 +167,22 @@ impl Crystal {
         let lattice = |a: [[f64; 3]; 3]| FArray::from_vec([3, 3], [1, 1], a.concat());
         let positions = FArray::from_vec([3, self.tau.len()], [1, 1], self.tau.concat())?;
         super::geometry::check_atoms(dimension(self.tau.len())?, &positions, &bg)?;
-        let wk = klist.wk.as_mut().ok_or("missing weights")?;
-        let weights = wk.defined_prefix_mut(usize::try_from(klist.nks)?)?;
-        let one = weights.iter().sum::<f64>();
-        if !one.is_finite() || one <= 0. || weights.iter().any(|&x| x < 0.) {
+        // nosym does not change the number nrot of rotations of the lattice.
+        let nrot_ = if symmetry.nosym { 1 } else { symmetry.nrot };
+        let mut klist = start_k.starting_points(nrot_, &symmetry)?;
+        let one = normalize(&mut klist, lbands)?;
+        if !one.is_finite() || one <= 0. {
             return Err("invalid k weights".into());
+        }
+        if !lbands {
+            symmetry.irreducible_BZ(nrot_, symmetry.time_reversal, &mut klist)?;
         }
         let nspin = if starting_magnetization.is_some() {
             2
         } else {
             1
         };
-        for w in weights {
-            *w /= one;
-            if nspin == 1 {
-                *w *= 2.;
-            }
-        }
-        let isk = if nspin == 2 {
-            klist.set_kup_and_kdw()?
-        } else {
-            let count = usize::try_from(klist.nks)?;
-            FArray::from_vec([count], [1], vec![1; count])?
-        };
+        let isk = spin_points(nspin, &mut klist)?;
         let at = lattice(self.at)?;
         let reciprocal = lattice(bg)?;
         let basis = match grid {
@@ -197,14 +195,14 @@ impl Crystal {
                 self.gcutm,
                 self.gcutw,
                 klist,
-                symmetry.as_ref().map(|sym| &sym.fft_fact),
+                Some(&symmetry.fft_fact),
             )?,
         };
         if basis.gstart() != 2 || basis.npwx() < 1 {
             return Err("missing G=0 or empty basis".into());
         }
-        if let Some(sym) = &mut symmetry {
-            sym.sym_rho_init(&basis)?;
+        if !symmetry.nosym {
+            symmetry.sym_rho_init(&basis)?;
         }
         let lda = basis.npwx() as usize;
         storage(self.ityp.len(), self.tau.len())?;
@@ -284,6 +282,8 @@ impl Crystal {
             cell: self,
             pseudo,
             symmetry,
+            start_k,
+            david: 2,
             dft: settings.params,
             bg,
             basis,
@@ -310,6 +310,39 @@ impl Crystal {
     }
 }
 
+/// Return the sum of the k weights, which have to be nonnegative, and
+/// divide them by it for a band calculation. irreducible_BZ normalizes the
+/// weights of all other calculations.
+fn normalize(klist: &mut KlistState, lbands: bool) -> Result<f64> {
+    let nks = usize::try_from(klist.nks)?;
+    let wk = klist.wk.as_mut().ok_or("missing weights")?;
+    let weights = wk.defined_prefix_mut(nks)?;
+    let one = weights.iter().sum::<f64>();
+    if weights.iter().any(|&x| x < 0.) {
+        return Err("negative k weight".into());
+    }
+    if lbands && one > 0. {
+        for w in weights {
+            *w /= one;
+        }
+    }
+    Ok(one)
+}
+
+/// The spin channel of every k point. One channel holds two electrons per
+/// band, two channels have their own k points.
+fn spin_points(nspin: usize, klist: &mut KlistState) -> Result<FArray<i32, 1>> {
+    if nspin == 2 {
+        return Ok(klist.set_kup_and_kdw()?);
+    }
+    let nks = usize::try_from(klist.nks)?;
+    let wk = klist.wk.as_mut().ok_or("missing weights")?;
+    for w in wk.defined_prefix_mut(nks)? {
+        *w *= degspin;
+    }
+    Ok(FArray::from_vec([nks], [1], vec![1; nks])?)
+}
+
 pub struct KPoint {
     pub projectors: Projectors,
     pub h_diag: Vec<f64>,
@@ -329,7 +362,10 @@ pub(crate) struct Species {
 pub struct StationaryIons {
     pub cell: Crystal,
     pub pseudo: Vec<PathBuf>,
-    pub(super) symmetry: Option<super::symm_base::Symmetry>,
+    pub(crate) symmetry: Symmetry,
+    pub(crate) start_k: StartK,
+    /// Dimension of the Davidson subspace in units of the number of bands.
+    pub(crate) david: usize,
     pub(crate) dft: crate::xc::dft_setting_params::DftSettingParams,
     pub bg: [[f64; 3]; 3],
     pub basis: PlaneWaveBasis,
@@ -558,9 +594,18 @@ impl StationaryIons {
         self.core.is_some()
     }
 
-    /// Crystal symmetries of the ground state, None with nosym.
-    pub(crate) fn symmetry(&self) -> Option<&super::symm_base::Symmetry> {
-        self.symmetry.as_ref()
+    /// The operations that symmetrize the ground state, None with nosym.
+    pub(crate) fn symmetry(&self) -> Option<&Symmetry> {
+        (!self.symmetry.nosym).then_some(&self.symmetry)
+    }
+
+    /// Continue on the same grids with another list of k points, whose
+    /// weights add up to one. The plane waves and the projectors follow the
+    /// new list as in init_run.
+    pub(crate) fn set_klist(&mut self, mut klist: KlistState) -> Result<()> {
+        self.isk = spin_points(self.nspin, &mut klist)?;
+        self.basis.set_klist(self.cell.gcutw, klist)?;
+        self.hinit1()
     }
 
     pub(crate) fn site(&self, na: usize) -> &Species {
@@ -896,7 +941,7 @@ impl StationaryIons {
                 n,
                 self.basis.npwx() as usize,
                 nbnd,
-                2 * nbnd,
+                self.david * nbnd,
                 evc,
                 ethr,
                 btype,
@@ -928,7 +973,7 @@ impl StationaryIons {
         }
         let grid = self.basis.density_grid()?;
         let mut of_g = grid.rho_r2g_Nspin(&rho, self.nspin)?;
-        if let Some(sym) = &self.symmetry {
+        if let Some(sym) = self.symmetry() {
             for spin in of_g.chunks_exact_mut(self.basis.gg().len()) {
                 sym.sym_rho(spin)?;
             }

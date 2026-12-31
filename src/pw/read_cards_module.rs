@@ -4,8 +4,8 @@
 
 use super::electrons::{Crystal, Result, StationaryIons};
 use super::geometry::cryst_to_cart;
-use super::klist::KlistState;
 use super::read_namelists_module::{Namelists, number};
+use super::start_k::StartK;
 use super::symm_base::Symmetry;
 use super::{SetCutoffContext, set_cutoff};
 use crate::cell::latgen_lib;
@@ -60,18 +60,32 @@ fn card_cell_parameters(input: &mut Records<'_>) -> Result<Lattice> {
     Ok(at)
 }
 
-enum Points {
-    Automatic([i32; 6]),
-    Explicit(Vec<[f64; 3]>, Vec<f64>, bool),
+/// The K_POINTS card: its convention, the automatic grid with its offsets
+/// and the listed points with their weights.
+#[derive(Default)]
+struct KPoints {
+    k_points: String,
+    mesh: [i32; 6],
+    xk: Vec<[f64; 3]>,
+    wk: Vec<f64>,
 }
 
-fn card_kpoints(input: &mut Records<'_>, mode: &str) -> Result<Points> {
+fn card_kpoints(input: &mut Records<'_>, mode: &str) -> Result<KPoints> {
+    let mut card = KPoints {
+        k_points: mode.to_owned(),
+        ..Default::default()
+    };
     if mode == "automatic" {
-        let mut mesh = [0; 6];
-        for (p, f) in mesh.iter_mut().zip(row(input, 6)?) {
+        for (p, f) in card.mesh.iter_mut().zip(row(input, 6)?) {
             *p = parse_i32(f.as_bytes())?;
         }
-        return Ok(Points::Automatic(mesh));
+        if card.mesh[3..].iter().any(|k| !(0..=1).contains(k)) {
+            return Err("card_kpoints: invalid offsets: must be 0 or 1".into());
+        }
+        if card.mesh[..3].iter().any(|&nk| nk <= 0) {
+            return Err("card_kpoints: invalid values for nk1, nk2, nk3".into());
+        }
+        return Ok(card);
     }
     if !matches!(mode, "crystal" | "tpiba" | "") {
         return Err("unsupported K_POINTS convention".into());
@@ -83,38 +97,12 @@ fn card_kpoints(input: &mut Records<'_>, mode: &str) -> Result<Points> {
     if nks < 1 {
         return Err("empty K_POINTS".into());
     }
-    let mut points = Vec::new();
-    let mut weights = Vec::new();
     for _ in 0..nks {
         let fields = row(input, 4)?;
-        points.push(vector(&fields)?);
-        weights.push(number(fields[3])?);
+        card.xk.push(vector(&fields)?);
+        card.wk.push(number(fields[3])?);
     }
-    Ok(Points::Explicit(points, weights, mode == "crystal"))
-}
-
-impl Points {
-    fn grid(self, bg: &Lattice, noinv: bool, symmetry: Option<&Symmetry>) -> Result<KlistState> {
-        Ok(match self {
-            Self::Automatic([a, b, c, i, j, k]) => {
-                Symmetry::automatic(symmetry, [a, b, c], [i, j, k], noinv, bg)?
-            }
-            Self::Explicit(points, weights, crystal) => {
-                if symmetry.is_some() {
-                    return Err("symmetry requires an automatic mesh".into());
-                }
-                let n = points.len();
-                let mut xk = FArray::from_vec([3, n], [1, 1], points.concat())?;
-                if crystal {
-                    cryst_to_cart(n as i32, &mut xk, bg, 1)?;
-                }
-                let mut list = KlistState::new(n as i32, xk);
-                list.wk = Some(FArray::from_vec([n], [1], weights)?);
-                list.nkstot = Some(n as i32);
-                list
-            }
-        })
-    }
+    Ok(card)
 }
 
 /// Resolve relative pseudopotential paths from the run directory, as in PW.
@@ -217,16 +205,22 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
         .map(|v| [v[0], v[1], v[2]])
         .collect();
     let points = points.ok_or("missing K_POINTS")?;
-    let symmetry = if params.nosym {
-        None
-    } else {
-        let mut group = Symmetry::crystal(at, bg, &tau, &ityp, params.nofrac)?;
-        if params.allfrac {
-            group.fft_fact = [1; 3];
-        }
-        Some(group)
-    };
-    let klist = points.grid(&bg, params.noinv, symmetry.as_ref())?;
+    let [nk1, nk2, nk3, k1, k2, k3] = points.mesh;
+    let start_k = StartK::init_start_k(
+        nk1,
+        nk2,
+        nk3,
+        k1,
+        k2,
+        k3,
+        &points.k_points,
+        &points.xk,
+        &points.wk,
+        &bg,
+    )?;
+    let mut symmetry = Symmetry::crystal(at, bg, &tau, &ityp, params.nofrac)?;
+    symmetry.apply_switches(params.allfrac, params.nosym, params.noinv);
+    let lbands = params.bands.is_some() && !params.lnscf;
     let (mut ecutwfc, mut ecutrho) = (params.ecutwfc, params.ecutrho);
     let mut cutoff = SetCutoffContext::default();
     set_cutoff(
@@ -263,7 +257,8 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
         params.starting_magnetization.clone(),
         params.nbnd,
         params.diago_full_acc,
-        klist,
+        start_k,
+        lbands,
         symmetry,
         None,
     )?;
