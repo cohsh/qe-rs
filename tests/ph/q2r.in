@@ -1,0 +1,3 @@
+&input
+  fildyn='dyn', zasr='simple', flfrc='crystal.fc'
+/

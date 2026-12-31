@@ -152,7 +152,9 @@ def compare_programs(validator, description, *, tools, inputs, acceptance, drive
             compiled[key] = (exe, [key, *record["configure"]])
             expected[key] = oracle.map_cases(lambda name: run(name, exe, True), samples, env)
         for profile in args.profiles:
-            exe = oracle.build_rust(oracle.PROJECT, profile, oracle.probe_name(validator), env)
+            # A comparison of several programs starts with the first one and finds the others beside it.
+            exe, *_ = [oracle.build_rust(oracle.PROJECT, profile, name, env)
+                       for name in oracle.PROBES[oracle.driver_id(validator)]]
             got = oracle.map_cases(lambda name: run(name, exe, False), samples, env)
             oracle.compare_profile(report, profile, compiled, samples, expected, got, compare)
     return oracle.finish(args, report)

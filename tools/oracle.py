@@ -90,6 +90,7 @@ PROBES = {
     "dynmat": ("dynmat",),
     "matdyn": ("matdyn",),
     "q2r": ("q2r",),
+    "interpolation": ("qe-pw", "q2r", "matdyn"),
     "pwi2xsf": ("pwi2xsf",),
     "ibrav2cell": ("ibrav2cell",),
     "cell2ibrav": ("cell2ibrav",),
