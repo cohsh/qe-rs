@@ -8,13 +8,15 @@ observables come from the restart files, the XML dynamical matrix and the text t
 ph.x writes by itself.
 
 The acceptance below was fixed before the first run. The cells with point symmetry
-were added later, then the cells with the PBE functional and the metals. The rules of
-each addition were fixed before any run of such a cell.
+were added later, then the cells with the PBE functional and the metals, then the names
+of the representations. The rules of each addition were fixed before any run with it.
 
 Exact: the q point, the order of the small group of q and its time reversal, the
 number of representations and their dimensions, the number of DFPT iterations of
 each representation of dimension one, alpha_mix at its three printed decimals and
-the SCF stopping iteration.
+the SCF stopping iteration. With search_sym also the point group, the name of each
+representation, which orders them, and the range and the label of every normal mode.
+One symmetric cell keeps search_sym=.false. and must report no names.
 
 Patterns: every representation spans the same displacements in both programs. Each
 real and imaginary part of its projector, the sum of u u^+ over its patterns, agrees
@@ -74,6 +76,8 @@ CASES = {"si": "si", "si_inv": "si-inv", "si_nlcc": "si-nlcc", "mgo_pz": "mgo-pz
          "al2": "al2-gaussian", "al2_mv": "al2-mv", "al2_sym": "al2-sym"}
 # Order of the crystal group kept by each cell with point symmetry.
 GROUPS = {"si_c2h": 4, "si_sym": 48, "mgo_pz_sym": 48, "mgo_sym": 48, "al2_sym": 8}
+# The cell that runs without the classification of the modes by representation.
+UNNAMED = {"mgo_pz_sym"}
 METALS = {name for name, sample in CASES.items() if sample in crystal.METALS}
 NAT = 2  # atoms in every input cell
 MODES = 3 * NAT
@@ -104,7 +108,7 @@ ACCEPTANCE = dict(
     w2=dict(matrix=MATRIX, rule="matrix * 3 nat / (smallest mass * AMU_RY), reported for each case"),
     averlt=float(AVERLT),
     exact=["q point", "small group", "representations", "perturbations", "DFPT iterations",
-           "alpha_mix at three decimals", "SCF steps"],
+           "alpha_mix at three decimals", "SCF steps", "names of the representations and of the modes"],
     history="judged for the representations of dimension one",
     reported=["frequencies", "history of the other representations"],
     not_compared=["eigenvectors"],
@@ -131,15 +135,21 @@ ITERATION = re.compile(r"iter #\s*(\d+) total cpu time :\s*\S+ secs\s+av\.it\.:\
 RESIDUAL = re.compile(r"thresh=\s*(\S+) alpha_mix =\s*(\S+) \|ddv_scf\|\^2 =\s*(\S+)$")
 SHIFT = re.compile(r"Pert\. #\s*(\d+): Fermi energy shift \(Ry\) =\s*(\S+)\s+(\S+)$")
 EWALD = re.compile(r"Alpha used in Ewald sum =\s*(\S+)$")
+# phq_summary.f90 and find_mode_sym.f90 write the names of the representations.
+POINT_GROUP = re.compile(r"Mode symmetry, (.{11}) point group:$")
+NAME = re.compile(r"Representation\s+(\d+)\s+(\d+) modes -(.*)  To be done$")
+LABEL = re.compile(r"freq \(\s*(\d+)-\s*(\d+)\) =\s*\S+  \[cm-1\]   --> (.+)$")
 
 
-def expected_counts(npert, steps, metal=False):
+def expected_counts(case, npert, steps):
     """Observation counts of one case whose representations took the given iterations."""
     square = 2 * MODES * MODES
     single = [count for size, count in zip(npert, steps, strict=True) if size == 1]
     judged = dict(iterations=len(single), **dict.fromkeys(STEP_FIELDS, sum(single))) if single else {}
-    if metal and single:
+    if case in METALS and single:
         judged["fermi_shift"] = 2 * sum(single)
+    if case not in UNNAMED:
+        judged["names"] = 1 + len(npert) + MODES
     return dict(etot=1, ewald_alpha=1, patterns=len(npert) * square, dyn0=square, rec=len(npert) * square,
                 phi=square, w2=MODES, **judged)
 
@@ -158,7 +168,7 @@ def coverage(report):
             steps, npert = (item[key][0] for key in ("iterations", "npert"))
             if (len(steps) != len(npert) or any(type(n) is not int or n < 1 for n in (*steps, *npert))
                     or sum(npert) != MODES or item["patterns"]["nsymq"] != GROUPS.get(item["case"], 1)
-                    or item["measurements"] != expected_counts(npert, steps, item["case"] in METALS)):
+                    or item["measurements"] != expected_counts(item["case"], npert, steps)):
                 return False
     return True
 
@@ -192,11 +202,10 @@ def input_files(source, report):
     record = dict(source_sha256={})
     every = crystal.input_files(source, record)
     gamma = (oracle.PROJECT / PH_INPUT).read_bytes()
-    # The classification of the modes by representation is not translated.
     plain = crystal.changed(gamma, b"fildyn='dyn.xml',", b"fildyn='dyn.xml', search_sym=.false.,")
     samples = {}
     for name, sample in CASES.items():
-        files = {"crystal.in": every[sample]["crystal.in"], "gamma.in": plain if name in GROUPS else gamma}
+        files = {"crystal.in": every[sample]["crystal.in"], "gamma.in": plain if name in UNNAMED else gamma}
         for upf, path, _ in crystal.CASES[sample][0]:
             files[upf] = every[sample][upf]
             report["source_sha256"][path] = record["source_sha256"][path]
@@ -300,6 +309,36 @@ def iterations(output, npert, metal=False):
     return alpha[0], rows, shifts
 
 
+def mode_labels(lines):
+    """Read the point group and the range and label of every mode from the list of print_mode_sym."""
+    lines = list(map(str.strip, lines))
+    groups = {match[1] for match in map(POINT_GROUP.match, lines) if match}
+    labels = []
+    for match in filter(None, map(LABEL.match, lines)):
+        first, last = int(match[1]), int(match[2])
+        if first != len(labels) + 1 or last < first:
+            raise ValueError("unexpected range of modes in the list of their symmetry")
+        labels += [f"{first}-{last} {match[3]}"] * (last - first + 1)
+    if len(groups) != 1 or len(labels) != MODES:
+        raise ValueError("incomplete list of the symmetry of the modes")
+    return [*groups, *labels]
+
+
+def representation_names(output, npert):
+    """Read the point group, the names of the representations and the labels of the modes.
+
+    Without search_sym the names are blank and the list of the modes is missing.
+    """
+    found = [match for match in map(NAME.match, map(str.strip, output.splitlines())) if match]
+    if [(int(match[1]), int(match[2])) for match in found] != list(enumerate(npert, 1)):
+        raise ValueError("unexpected list of representations in the PHonon output")
+    names = [match[3] for match in found]
+    if not any(names) and "Mode symmetry" not in output:
+        return []
+    group, *labels = mode_labels(output.splitlines())
+    return [group, *names, *labels]
+
+
 def displacements(info, group):
     """Read the dimension of every representation and its patterns u(3*nat,3*nat)."""
     npert = []
@@ -358,14 +397,26 @@ def original(work, output, group, metal=False):
         freq=[tuple(numbers(tail, f"OMEGA.{nu}", 2)) for nu in modes],
         history=rows,
         shifts=shifts,
+        names=representation_names(output, npert),
     )
 
 
 def candidate(lines, tr2_ph, metal=False):
     """Index every phonon record of qe-pw and require the complete set of a two-atom cell."""
     found = {key: {} for key in RECORDS}
+    names = {}
+    listing = []
     for line in lines:
         key, *values = line.split()
+        if key == "ph_name_rap":
+            _, irr, name = line.split(" ", 2)
+            if int(irr) in names:
+                raise ValueError("repeated phonon record " + key)
+            names[int(irr)] = name
+            continue
+        if key == "ph_mode_sym":
+            listing.append(line.partition(" ")[2])
+            continue
         if key not in RECORDS:
             raise ValueError("unexpected phonon record " + key)
         indices, integers, reals = RECORDS[key]
@@ -412,6 +463,13 @@ def candidate(lines, tr2_ph, metal=False):
     history = [[found["ph_iter"][irr, step] for step in range(1, steps[irr] + 1)] for irr in irreps]
     shifts = [[[found["ph_def"][irr, step, ipert] for ipert in range(1, npert[irr - 1] + 1) if metal]
                for step in range(1, steps[irr] + 1)] for irr in irreps]
+    if names or listing:
+        if sorted(names) != list(irreps):
+            raise ValueError("incomplete names of the representations")
+        group, *labels = mode_labels(listing)
+        labels = [group, *(names[irr] for irr in irreps), *labels]
+    else:
+        labels = []
     # The printed residual decides convergence, so only the last step may pass the threshold.
     if any(not 0.0 <= rows[-1][2] < tr2_ph or any(row[2] < tr2_ph for row in rows[:-1]) for rows in history):
         raise ValueError("DFPT convergence failure or iteration after convergence")
@@ -429,6 +487,7 @@ def candidate(lines, tr2_ph, metal=False):
         freq=[found["ph_freq"][nu,] for nu in modes],
         history=history,
         shifts=shifts,
+        names=labels,
     )
 
 
@@ -501,6 +560,10 @@ def compare(cases, expected, actual, units):
         check("ewald_alpha", ref["alpha"], got["alpha"])
         blocks(check, "dyn0", *(cartesian(side["u"], side["dyn0"]) for side in (ref, got)))
         sides = (ref, got)
+        if any(bool(side["names"]) != (name not in UNNAMED) for side in sides):
+            raise ValueError(f"{name}: missing or unexpected names of the representations")
+        for left, right in zip(ref["names"], got["names"], strict=True):
+            check.record("names", left == right, float(left != right), left, right)
         # A displacement that keeps the symmetry of the cell moves the Fermi energy of a metal.
         if name in METALS and any(max(abs(x) for rows in side["shifts"] for row in rows for z in row for x in z)
                                   < SHIFTED for side in sides):
@@ -537,6 +600,7 @@ def compare(cases, expected, actual, units):
                 masses=ref["masses"],
                 patterns=dict(nsymq=ref["nsymq"], minus_q=ref["minus_q"]),
                 npert=[side["npert"] for side in sides],
+                names=[side["names"] for side in sides],
                 iterations=[[len(rows) for rows in side["history"]] for side in sides],
                 history=[[[list(map(float, row)) for row in rows] for rows in side["history"]] for side in sides],
                 fermi_shifts=[side["shifts"] if name in METALS else [] for side in sides],

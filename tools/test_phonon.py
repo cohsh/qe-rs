@@ -17,9 +17,20 @@ TR2 = 1.0e-14
 RESIDUALS = (1.0e-8, 1.0e-16)
 SCF = dict(steps=9, dr2=1.0e-13, etot=-15.5)
 UNITS = dict(amu_ry=1.0, ry_to_thz=1.0)
+GROUP_NAME = "D_2h (mmm) "
 
 
-def records(npert=(1,) * phonon.MODES, group=1, metal=False):
+def listing(npert, header=GROUP_NAME):
+    """The list of print_mode_sym whose ranges follow the representations."""
+    text = [f"     Mode symmetry, {header:11.11} point group:"]
+    for irr, size in enumerate(npert, 1):
+        last = sum(npert[:irr])
+        name = f"R_{irr}  G_{irr}+  R+I"
+        text.append(f"     freq ({last - size + 1:4d}-{last:4d}) = {16.0 * last:12.1f}  [cm-1]   --> {name:19.19}")
+    return text
+
+
+def records(npert=(1,) * phonon.MODES, group=1, metal=False, named=True):
     """Complete converged qe-pw records of a two-atom cell with distinct, exactly printed values."""
     irreps = range(1, len(npert) + 1)
     found = {
@@ -40,6 +51,9 @@ def records(npert=(1,) * phonon.MODES, group=1, metal=False):
     if metal:
         found["ph_def"] = {(irr, step, ipert): (0.125 * irr, 0.25 * step - 0.5 * ipert)
                            for irr, step in product(irreps, (1, 2)) for ipert in range(1, npert[irr - 1] + 1)}
+    if named:
+        found["ph_name_rap"] = {(irr,): (f"R_{irr}  G_{irr}+",) for irr in irreps}
+        found["ph_mode_sym"] = {(line,): () for line in listing(npert)}
     return found
 
 
@@ -128,6 +142,12 @@ def reference_run(work, found):
         node("FREQUENCIES_THZ_CMM1", *(reals(f"OMEGA.{nu}", found["ph_freq"][nu,]) for nu in MODES)),
     ))
     text = [f"     Alpha used in Ewald sum = {found['ph_ewald_alpha'][()][0]:8.4f}"]
+    names = found.get("ph_name_rap", {})
+    labels = [line for line, in found.get("ph_mode_sym", {})]
+    text += ["", *labels[:1]]
+    for irr in irreps:
+        name, = names.get((irr,), ("",))
+        text += ["", f"     Representation {irr:5d}{npert[irr - 1]:7d} modes -{name}  To be done"]
     for irr in irreps:
         label = "mode" if npert[irr - 1] == 1 else "modes"
         text += ["", "", f"     Representation #{irr:4d} {label} #" + "".join(f"{mode:4d}" for mode in modes[irr])]
@@ -138,7 +158,7 @@ def reference_run(work, found):
             text += ["", f"      iter # {step:3d} total cpu time :{0.5:8.1f} secs   av.it.: {average:5.1f}",
                      f"      thresh={thresh:10.3E} alpha_mix = {mix:6.3f} |ddv_scf|^2 = {dr2:10.3E}"]
         text += ["", "     Convergence has been achieved "]
-    return "\n".join((*text, "", "     JOB DONE.", ""))
+    return "\n".join((*text, "", *labels[:1], "", *labels[1:], "", "     JOB DONE.", ""))
 
 
 class PhononChecks(unittest.TestCase):
@@ -242,7 +262,7 @@ class PhononChecks(unittest.TestCase):
         result = row["results"][0]
         json.dumps(row, sort_keys=True, allow_nan=False)
         self.assertEqual((row["failed_cases"], result["first_difference"]), (0, {}))
-        self.assertEqual(result["measurements"], phonon.expected_counts([1] * phonon.MODES, [2] * phonon.MODES))
+        self.assertEqual(result["measurements"], phonon.expected_counts("si", [1] * phonon.MODES, [2] * phonon.MODES))
         self.assertEqual(result["limits"], dict(w2=phonon.MATRIX * phonon.MODES / MASS))
         for field, key, index, values in (
             ("patterns", "ph_u", (1, 2), (0.0, 2.0e-9)),
@@ -300,7 +320,7 @@ class PhononChecks(unittest.TestCase):
             self.assertEqual(result["first_difference"], {})
             self.assertGreater(result["errors"]["dyn0"], 0.0)
             self.assertLess(result["errors"]["dyn0"], 1.0e-14)
-            self.assertEqual(result["measurements"], phonon.expected_counts(npert, [2, 2, 2]))
+            self.assertEqual(result["measurements"], phonon.expected_counts("si_c2h", npert, [2, 2, 2]))
             self.assertEqual(result["measurements"]["thresh"], 2)
         # A pattern taken from another representation changes both projectors.
         self.assertEqual(judged(another_basis(found, 1, 2))["first_difference"]["field"], "patterns")
@@ -309,6 +329,57 @@ class PhononChecks(unittest.TestCase):
         self.assertEqual(judged(late)["first_difference"]["field"], "averlt")
         with self.assertRaises(ValueError):
             judged(records([2, 1, 3], group=4))
+
+    def test_names_of_the_representations_and_of_the_modes_are_exact(self):
+        npert = [1, 2, 3]
+        found = records(npert, group=4)
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            text = reference_run(work, found)
+            ref = dict(phonon.original(work, text, 4), scf=SCF)
+            for old, new in (("--> R_2", "==> R_2"), (GROUP_NAME, "C_2h (2/m) "), ("(   2-   3)", "(   2-   2)"),
+                             ("modes -R_3", "modes +R_3"), ("      2 modes", "      1 modes")):
+                self.assertIn(old, text)
+                with self.subTest(old=old), self.assertRaises(ValueError):
+                    phonon.original(work, text.replace(old, new, 1), 4)
+        names = [GROUP_NAME, "R_1  G_1+", "R_2  G_2+", "R_3  G_3+", "1-1 R_1  G_1+  R+I",
+                 *["2-3 R_2  G_2+  R+I"] * 2, *["4-6 R_3  G_3+  R+I"] * 3]
+        self.assertEqual(ref["names"], names)
+        good = lines(found)
+        self.assertEqual(phonon.candidate(good, TR2)["names"], names)
+
+        def judged(records, case="si_c2h"):
+            got = dict(phonon.candidate(lines(records), TR2), scf=SCF)
+            return phonon.compare([case], [ref], [got], UNITS)["results"][0]
+
+        self.assertEqual(judged(found)["measurements"]["names"], len(names))
+        other = listing(npert)
+        for bad in (changed(found, "ph_name_rap", (2,), ("R_3  G_3+",)),
+                    found | {"ph_mode_sym": {(line.replace("R_3", "R_4"),): () for line in other}},
+                    found | {"ph_mode_sym": {(line,): () for line in listing(npert, "O_h (m-3m) ")}},
+                    found | {"ph_mode_sym": {(line,): () for line in listing([1, 2, 1, 2])}}):
+            self.assertEqual(judged(bad)["first_difference"]["field"], "names")
+        # The printed frequencies of the list are not judged.
+        moved = found | {"ph_mode_sym": {(line.replace("96.0", "97.0"),): () for line in other}}
+        self.assertNotEqual(lines(moved), good)
+        self.assertEqual(judged(moved)["first_difference"], {})
+        for bad in (good + ["ph_name_rap 2 R_2  G_2+"], lines(changed(found, "ph_name_rap", (2,))),
+                    *(lines(found | {key: {}}) for key in ("ph_name_rap", "ph_mode_sym")),
+                    *(lines(changed(found, "ph_mode_sym", (line,))) for line in other[:2])):
+            with self.assertRaises(ValueError):
+                phonon.candidate(bad, TR2)
+        # Without the classification neither program may report a name.
+        plain = records(npert, group=48, named=False)
+        with tempfile.TemporaryDirectory() as folder:
+            bare = dict(phonon.original(Path(folder), reference_run(Path(folder), plain), 48), scf=SCF)
+        got = dict(phonon.candidate(lines(plain), TR2), scf=SCF)
+        self.assertEqual((bare["names"], got["names"]), ([], []))
+        result = phonon.compare(["mgo_pz_sym"], [bare], [got], UNITS)["results"][0]
+        self.assertEqual(result["measurements"], phonon.expected_counts("mgo_pz_sym", npert, [2, 2, 2]))
+        for case in ("mgo_pz_sym", "si_c2h"):
+            named = dict(got, names=names)
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                phonon.compare([case], [bare], [named], UNITS)
 
     def test_a_metal_reports_the_fermi_energy_shift_of_every_perturbation(self):
         npert = [1, 2, 3]
@@ -338,7 +409,7 @@ class PhononChecks(unittest.TestCase):
         result = judged(found)
         json.dumps(result, sort_keys=True, allow_nan=False)
         self.assertEqual(result["first_difference"], {})
-        self.assertEqual(result["measurements"], phonon.expected_counts(npert, [2, 2, 2], True))
+        self.assertEqual(result["measurements"], phonon.expected_counts("al2_sym", npert, [2, 2, 2]))
         self.assertEqual(result["measurements"]["fermi_shift"], 4)
         other = judged(changed(found, "ph_def", (1, 2, 1), (0.1252, 0.0)))
         self.assertEqual(other["first_difference"]["field"], "fermi_shift")
@@ -353,7 +424,7 @@ class PhononChecks(unittest.TestCase):
         got = dict(phonon.candidate(lines(self.found), TR2), scf=SCF)
         shifts = phonon.candidate(lines(records(metal=True)), TR2, True)["shifts"]
         extra = [dict(nsymq=phonon.GROUPS.get(name, 1)) | (dict(shifts=shifts) if name in phonon.METALS else {})
-                 for name in cases]
+                 | (dict(names=[]) if name in phonon.UNNAMED else {}) for name in cases]
         row = phonon.compare(cases, [self.ref | item for item in extra], [got | item for item in extra], UNITS)
         report = dict(cases=len(cases), comparisons=[row],
                       reference_builds={opt: {"ph": "digest"} for opt in ("O0", "O3")})
