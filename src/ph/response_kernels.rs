@@ -3,9 +3,11 @@
 //! group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
-//! Fixed occupations, one spin channel, complex k points and q=0. The
-//! time-reversed equations of the noncollinear magnetic case, ultrasoft
-//! and PAW augmentation, and MPI reductions are not included.
+//! One spin channel, complex k points and q=0, with fixed or smeared
+//! occupations: the bands of a metal carry their occupations through
+//! orthogonalize. The time-reversed equations of the noncollinear magnetic
+//! case, ultrasoft and PAW augmentation, and MPI reductions are not
+//! included.
 
 #![allow(
     clippy::too_many_arguments,

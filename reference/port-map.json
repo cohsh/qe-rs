@@ -20446,11 +20446,50 @@
         "ph_set_upert_phonon"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/efermi_shift.rs"
+      ],
+      "source_blob": "c9353776757bea95fa97cbe0ee358571d4185158",
+      "source_path": "LR_Modules/efermi_shift.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "ef_shift_new",
+        "ef_shift_wfc_new"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/localdos_mod.rs"
+      ],
+      "source_blob": "386d2da25b2284d9b2fe23ccc518e1ded3668826",
+      "source_path": "LR_Modules/localdos.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "localdos_new"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dfpt_type.rs"
+      ],
+      "source_blob": "ad83bde43f3a638902ac3fd40db21c148c90d3a9",
+      "source_path": "LR_Modules/dfpt_type.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "dfpt_dvscfp_to_dvscfs",
+        "allocate_dfpt_data",
+        "allocate_dfpt_ldos"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 2292,
+  "standalone_translated_routine_count": 2298,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",

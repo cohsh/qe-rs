@@ -16,7 +16,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `KCW` | 0 / 189 | 0.00% | 0 | 0 | 0 |
 | `KS_Solvers` | 2 / 28 | 7.14% | 1 | 1 | 0 |
 | `LAXlib` | 1 / 39 | 2.56% | 1 | 0 | 0 |
-| `LR_Modules` | 28 / 79 | 35.44% | 12 | 16 | 0 |
+| `LR_Modules` | 31 / 79 | 39.24% | 12 | 16 | 3 |
 | `Modules` | 35 / 205 | 17.07% | 23 | 9 | 3 |
 | `NEB` | 12 / 38 | 31.58% | 12 | 0 | 0 |
 | `PHonon` | 53 / 260 | 20.38% | 23 | 25 | 5 |

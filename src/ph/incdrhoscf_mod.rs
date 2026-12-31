@@ -2,9 +2,9 @@
 //! Copyright (C) 2001-2026 Quantum ESPRESSO group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
-//! Only incdrhoscf is translated: one spinor component, fixed occupations
-//! and q=0. The noncollinear routine, task groups and the accelerated
-//! branches are not included.
+//! Only incdrhoscf is translated: one spinor component and q=0, where the
+//! occupations of a metal are already in dpsi. The noncollinear routine,
+//! task groups and the accelerated branches are not included.
 
 #![allow(
     clippy::needless_range_loop,

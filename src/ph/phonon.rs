@@ -1,5 +1,6 @@
-//! Phonons at the zone center for scalar norm-conserving insulators,
-//! QE 7.6. PHonon/PH/phq_readin.f90, Copyright (C) 2001-2020 Quantum
+//! Phonons at the zone center for scalar norm-conserving insulators and
+//! metals with smeared occupations, QE 7.6.
+//! PHonon/PH/phq_readin.f90, Copyright (C) 2001-2020 Quantum
 //! ESPRESSO group. PHonon/PH/{phq_setup,phq_init,solve_linter,phqscf}.f90,
 //! Copyright (C) 2001-2018 Quantum ESPRESSO group. PHonon/PH/do_phonon.f90,
 //! Copyright (C) 2001-2013 Quantum ESPRESSO group. PHonon/PH/phonon.f90,
@@ -16,7 +17,7 @@
 //! response is averaged over the group. Without symmetry every Cartesian
 //! displacement is its own representation. Wave vectors away from the zone
 //! center, the real wave-function algorithm of a single k point at the zone
-//! center, metals, spin polarization, gradient corrections, ultrasoft and
+//! center, tetrahedra, spin polarization, gradient corrections, ultrasoft and
 //! PAW terms, the electric-field response, restart files and the
 //! mode-symmetry labels are not included.
 
@@ -314,6 +315,7 @@ impl<'a> Phonon<'a> {
         vrs: &'a [f64],
         rho: &'a Density,
         wg: &'a [f64],
+        ef: f64,
         input: &PhononInput,
         noinv: bool,
     ) -> Result<Self> {
@@ -335,7 +337,7 @@ impl<'a> Phonon<'a> {
         if input.amass.len() != ions.species.len() {
             return Err("phq_setup: expected one mass per species".into());
         }
-        let ground = GroundState::new(ions, evc, et, vrs)?;
+        let ground = GroundState::new(ions, evc, et, vrs, ef)?;
         storage(wg.len(), product(ground.nbnd, nks)?)?;
         let nlcc_any = ions.species.iter().any(|sp| sp.rhocg.is_some());
         let dmuxc = setup_dmuxc(ions, rho)?;
@@ -425,6 +427,7 @@ impl<'a> Phonon<'a> {
             minus_q,
             lr_npert: 0,
             symmetry,
+            upert_mq: None,
             dmuxc,
             alpha_mix,
             niter_ph: input.niter_ph,
@@ -552,9 +555,9 @@ impl<'a> Phonon<'a> {
         let mut imode0 = 0;
         for irr in 0..self.nirr {
             let npe = usize::try_from(self.npert[irr])?;
-            let mut dfpt_data = allocate_dfpt_data(ions, npe)?;
+            let mut dfpt_data = allocate_dfpt_data(ions, npe, self.control.lgamma)?;
             self.control.lr_npert = npe;
-            let (upert, _) = self.patterns.ph_set_upert_phonon(
+            let (upert, upert_mq) = self.patterns.ph_set_upert_phonon(
                 irr,
                 npe,
                 self.control.nsymq,
@@ -563,6 +566,7 @@ impl<'a> Phonon<'a> {
             if let Some(symmetry) = &mut self.control.symmetry {
                 symmetry.upert = upert;
             }
+            self.control.upert_mq = upert_mq;
             let mut buffers = ResponseBuffers::new(product(npe, nksq)?, size);
             let history = self.solve_linter(irr, imode0, &mut dfpt_data, &mut buffers)?;
             if self.control.convt {
@@ -682,6 +686,7 @@ pub fn initialize_ph<'a>(
         vrs,
         &state.rho,
         &state.wg,
+        state.ef,
         input,
         noinv,
     )?;

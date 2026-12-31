@@ -1,5 +1,5 @@
 //! Mixing, symmetrization and exchange-correlation kernel of the linear
-//! response for scalar norm-conserving insulators, QE 7.6.
+//! response for scalar norm-conserving crystals, QE 7.6.
 //! LR_Modules/mix_pot.f90, Copyright (C) 2001-2018 Quantum ESPRESSO group.
 //! LR_Modules/setup_dmuxc.f90, Copyright (C) 2001-2016 Quantum ESPRESSO
 //! group. LR_Modules/psymdvscf.f90, Copyright (C) 2001-2008 Quantum ESPRESSO
@@ -43,6 +43,9 @@ pub struct ResponseControl {
     pub lr_npert: usize,
     /// The operations of the small group of q, read when nsymq exceeds one.
     pub symmetry: Option<ResponseSymmetry>,
+    /// upert_mq(lr_npert,lr_npert) of the current perturbations, the matrix
+    /// of the operation that sends q to -q + G. Present with minus_q.
+    pub upert_mq: Option<Vec<Z>>,
     /// Derivative of the exchange-correlation potential on (nnr,1,1).
     pub dmuxc: Vec<f64>,
     pub alpha_mix: Vec<f64>,
@@ -440,6 +443,7 @@ mod tests {
             minus_q: true,
             lr_npert: 1,
             symmetry: None,
+            upert_mq: None,
             dmuxc: Vec::new(),
             alpha_mix: Vec::new(),
             niter_ph: 0,
@@ -484,6 +488,7 @@ mod tests {
             minus_q: false,
             lr_npert: 1,
             symmetry: Some(inversion(vec![one, minus])),
+            upert_mq: None,
             dmuxc: Vec::new(),
             alpha_mix: Vec::new(),
             niter_ph: 0,

@@ -3,19 +3,23 @@
 //! Foundation.
 //! GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
-//! One spin channel on a single FFT grid for insulators. The Fermi-energy
-//! shift of metals, PAW mixing, the noncollinear magnetic equations,
-//! restart records and MPI reductions are not included.
+//! One spin channel on a single FFT grid, for insulators and for metals
+//! with smeared occupations. Two chemical potentials, PAW mixing, the
+//! noncollinear magnetic equations, restart records and MPI reductions are
+//! not included.
 
 #![allow(clippy::too_many_arguments, reason = "Keep the original argument list")]
 
 use super::dfpt::{MixPotential, ResponseControl, psymdvscf};
-use super::dfpt_type::{dfpt_data_type, dfpt_dvscfp_to_dvscfs};
+use super::dfpt_type::{allocate_dfpt_ldos, dfpt_data_type, dfpt_dvscfp_to_dvscfs, metal_at_gamma};
 use super::dv_of_drho_lr::dv_of_drho;
+use super::efermi_shift::{NPERTX, ef_shift_new, ef_shift_wfc_new};
+use super::localdos_mod::localdos_new;
 use super::response_kernels::{sternheimer_kernel, sternheimer_postprocess};
 use super::response_operators::interleaved;
 use super::sternheimer::{GroundState, ResponseBuffers};
 use crate::fortran::Complex64 as Z;
+use crate::precision::complex_difference;
 use crate::pw::electrons::Result;
 use crate::pw::nonlocal::{dimension, product};
 
@@ -29,6 +33,9 @@ pub struct Iteration {
     pub alpha_mix: f64,
     pub dr2: f64,
     pub averlt: f64,
+    /// Shift of the Fermi energy of each perturbation in Ry, printed for
+    /// metals at q=0.
+    pub def: Option<[Z; NPERTX]>,
 }
 
 fn store(parts: &[f64], target: &mut [Z]) {
@@ -66,6 +73,14 @@ pub fn dfpt_kernel(
     }
     let ndim_pot = product(npert, nnr)?;
     let mut dvscftmp = vec![ZERO; ndim_pot];
+    // For a metal at q=0 compute the local density of states at Ef.
+    let lmetq0 = metal_at_gamma(ions, control.lgamma);
+    let mut ldos_data = None;
+    if lmetq0 {
+        let mut ldos = allocate_dfpt_ldos(ions);
+        localdos_new(ground, &mut ldos, ground.ef, None)?;
+        ldos_data = Some(ldos);
+    }
     let mut thresh = 0.0;
     let mut averlt = 0.0;
     let mut all_conv = true;
@@ -91,6 +106,12 @@ pub fn dfpt_kernel(
             &mut dfpt_data.drhos,
         )?;
         sternheimer_postprocess(nsolv, dfpt_data)?;
+        // For a metal at q=0 add to the density response the effect of the
+        // shift of the Fermi energy, Eq. (75) of Rev. Mod. Phys. 73, 515
+        // (2001).
+        if let Some(ldos_data) = &ldos_data {
+            ef_shift_new(ions, control, ldos_data, dfpt_data)?;
+        }
         if !control.lgamma_gamma {
             psymdvscf(control, &mut dfpt_data.drhos)?;
             psymdvscf(control, &mut dfpt_data.drhop)?;
@@ -127,10 +148,32 @@ pub fn dfpt_kernel(
             alpha_mix: control.alpha_mix[kter - 1],
             dr2: *dr2,
             averlt,
+            def: ldos_data.as_ref().and(dfpt_data.def.as_ref()).map(|def| {
+                let mut shift = [ZERO; NPERTX];
+                shift[..npert].copy_from_slice(&def[..npert]);
+                shift
+            }),
         });
         if control.convt {
             break;
         }
+    }
+    if lmetq0 {
+        // Update the response potential with the shift of the Fermi energy.
+        let Some(def) = dfpt_data.def.clone() else {
+            return Err("dfpt_kernel: the shift of the Fermi energy is not allocated".into());
+        };
+        for (ipert, &def) in def.iter().enumerate() {
+            let range = ipert * nnr..(ipert + 1) * nnr;
+            for potential in [&mut dfpt_data.dvscfp, &mut dfpt_data.dvscfs] {
+                for value in &mut potential[range.clone()] {
+                    *value = complex_difference(*value, def);
+                }
+            }
+        }
+        // Update the response orbitals. drhos and drhop already hold the
+        // shift.
+        ef_shift_wfc_new(ground, dfpt_data, buffers)?;
     }
     Ok(())
 }

@@ -97,9 +97,13 @@ matrix and the printed iteration history.
 
 Translated the symmetry-adapted displacement patterns, their representation
 matrices and the symmetrization of the response over the small group of q.
-These routines have unit tests only and are not yet connected to the phonon
-command. `LR_Modules/dfpt_type.f90` stays out of the source map until its
-second type, which serves metals, is translated.
+The phonon command groups the displacements by the crystal symmetry of the
+ground state. The comparison transforms every matrix to the Cartesian basis
+with the patterns of each program.
+
+Translated the response of metals at the zone center: the occupied-band
+count, the projector weights, the local density of states and the Fermi
+energy shift. This path has unit tests only.
 
 ## 2026-12-30 — Experimental Wannier90 localization and EPW transfer
 

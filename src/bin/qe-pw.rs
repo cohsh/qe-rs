@@ -208,6 +208,16 @@ fn write_phonon(out: &PhononOutput) {
                 step.dr2,
                 step.averlt
             );
+            // The shift of the Fermi energy in Ry, for metals only.
+            for (ipert, def) in (1..=out.npert[irr]).zip(step.def.iter().flatten()) {
+                println!(
+                    "ph_def {} {} {ipert} {:.17e} {:.17e}",
+                    irr + 1,
+                    step.iter,
+                    def.re,
+                    def.im
+                );
+            }
         }
         for nu in 0..nmodes {
             for mu in 0..nmodes {
