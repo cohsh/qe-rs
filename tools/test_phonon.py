@@ -455,6 +455,12 @@ class PhononChecks(unittest.TestCase):
         for key, values in (("ph_xq", (0.0, 0.0, 0.5)), ("ph_group", (2, 0)), ("ph_group", (1, 1))):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 self.judged(changed(self.found, key, (), values))
+        # Coinciding bands of an input without symmetry leave the histories judged.
+        joined = ground(SI._replace(crystal=48))["bands"]
+        self.assertTrue(phonon.joined(joined) and not phonon.joined(self.ref["scf"]["bands"]))
+        self.ref["scf"] = dict(self.ref["scf"], bands=joined)
+        row = self.judged(longer, bands=joined)
+        self.assertEqual((row["failures"], row["results"][0]["first_difference"]["field"]), (["si"], "iterations"))
 
     def test_a_degenerate_representation_is_compared_without_its_basis(self):
         npert = [1, 2, 3]

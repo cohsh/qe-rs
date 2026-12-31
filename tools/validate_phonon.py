@@ -92,8 +92,8 @@ builds of the original differ there by two percent in the last value of thresh f
 representation of dimension one, twenty times its rule. All histories of these
 crystals are reported and not judged. Their inputs have tr2_ph=1.0d-18 instead of 1.0d-14, so
 that the truncation errors stay below the unchanged rule of the matrices. Both programs must
-find two occupied bands of a k point within 3.0e-6 Ry, the rule of the energies, in every cubic
-crystal and in no other one.
+find two occupied bands of a k point within 3.0e-6 Ry, the rule of the energies, in every one of
+these crystals. Bands also coincide in some inputs with nosym=.true., whose histories are judged.
 
 Written files: both programs write the same files, whose numbers follow the rules of
 phonon_files. Its rules for the matrices, the tensors and the squared frequencies are those above.
@@ -144,7 +144,7 @@ class Cell(NamedTuple):
 
     @property
     def degenerate(self):
-        """Whether symmetry joins occupied bands at the k points, which compare_point verifies."""
+        """Whether the operations join occupied bands at the k points, which compare_point verifies."""
         return self.crystal == 48
 
     @property
@@ -931,8 +931,8 @@ def compare_point(name, cell, ref, got, units):
         blocks(check, "patterns", projector(ref, irr), projector(got, irr))
     check("ewald_alpha", ref["alpha"], got["alpha"])
     blocks(check, "dyn0", *(cartesian(side["u"], side["dyn0"]) for side in sides))
-    if any(joined(side["bands"] if cell.nscf else side["scf"]["bands"]) != cell.degenerate for side in sides):
-        raise ValueError(f"{name}: missing or unexpected degenerate bands")
+    if cell.degenerate and not all(joined(side["bands"] if cell.nscf else side["scf"]["bands"]) for side in sides):
+        raise ValueError(f"{name}: missing degenerate bands")
     if any(bool(side["names"]) != cell.named for side in sides):
         raise ValueError(f"{name}: missing or unexpected names of the representations")
     for left, right in zip(ref["names"], got["names"], strict=True):
