@@ -3,9 +3,9 @@
 //! ESPRESSO group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
-//! One spin channel in the local-density approximation. Gradient
-//! corrections, the Martyna-Tuckerman and two-dimensional cutoffs and the
-//! response of the kinetic-energy density are not included.
+//! One spin channel. The Martyna-Tuckerman and two-dimensional cutoffs,
+//! nonlocal correlation and the response of the kinetic-energy density are
+//! not included.
 
 #![allow(
     clippy::needless_range_loop,
@@ -13,6 +13,7 @@
 )]
 
 use super::dfpt::{ResponseControl, shifted_shells};
+use super::dgradcorr::dgradcorr;
 use crate::constants::{e2, fpi};
 use crate::fortran::Complex64 as Z;
 use crate::precision::{complex_quotient, complex_sum, real_complex_product};
@@ -54,8 +55,8 @@ pub fn dv_of_drho(
     Ok(())
 }
 
-/// Add the local-density exchange-correlation response potential of
-/// drho, plus the core response drhoc, to dv.
+/// Add the exchange-correlation response potential of drho, plus the core
+/// response drhoc, to dv.
 pub fn dv_of_drho_xc(
     ions: &StationaryIons,
     control: &ResponseControl,
@@ -85,7 +86,26 @@ pub fn dv_of_drho_xc(
         dv[ir] = complex_sum(dv[ir], real_complex_product(control.dmuxc[ir], drhotot[ir]));
     }
     if ions.dft.isgradient {
-        return Err("dv_of_drho_xc: gradient corrections are not ported".into());
+        // grho and the density of the threshold already contain the core
+        // charge.
+        let gc = control
+            .gc_lr
+            .as_ref()
+            .ok_or("dv_of_drho_xc: setup_dgc has not been called")?;
+        dgradcorr(
+            ions,
+            &gc.rho,
+            &gc.grho,
+            &gc.dvxc_rr,
+            &gc.dvxc_sr,
+            &gc.dvxc_ss,
+            &gc.dvxc_s,
+            control.xq,
+            &drhotot,
+            1,
+            1,
+            dv,
+        )?;
     }
     Ok(())
 }

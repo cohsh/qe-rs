@@ -39,12 +39,11 @@ fn main() -> Result<()> {
     if dos.is_some() && !params.lnscf {
         return Err("--dos requires calculation='nscf'".into());
     }
-    let ions = read_cards(&cards, &params, Path::new("."))?;
+    let mut ions = read_cards(&cards, &params, Path::new("."))?;
     if let Some(control) = params.relax {
         if density.is_some() || extra.is_some() || dos.is_some() || ph.is_some() {
             return Err("relax does not accept electronic restart options".into());
         }
-        let mut ions = ions;
         let alat = ions.cell.alat;
         let history = ions.relax(params.control, params.mixing_ndim, control)?;
         for (step, item) in history.iter().enumerate() {
@@ -162,7 +161,7 @@ fn main() -> Result<()> {
         }
     }
     if let Some(text) = ph {
-        write_phonon(&phonon(&ions, &result, &text, params.noinv)?);
+        write_phonon(&phonon(&mut ions, &result, &text, params.noinv)?);
     }
     Ok(())
 }

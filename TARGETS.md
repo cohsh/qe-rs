@@ -16,7 +16,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `KCW` | 0 / 189 | 0.00% | 0 | 0 | 0 |
 | `KS_Solvers` | 2 / 28 | 7.14% | 1 | 1 | 0 |
 | `LAXlib` | 1 / 39 | 2.56% | 1 | 0 | 0 |
-| `LR_Modules` | 31 / 79 | 39.24% | 12 | 16 | 3 |
+| `LR_Modules` | 33 / 79 | 41.77% | 12 | 16 | 5 |
 | `Modules` | 35 / 205 | 17.07% | 23 | 9 | 3 |
 | `NEB` | 12 / 38 | 31.58% | 12 | 0 | 0 |
 | `PHonon` | 53 / 260 | 20.38% | 23 | 25 | 5 |
@@ -27,7 +27,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `QEHeat` | 0 / 19 | 0.00% | 0 | 0 | 0 |
 | `TDDFPT` | 0 / 87 | 0.00% | 0 | 0 | 0 |
 | `UtilXlib` | 5 / 86 | 5.81% | 1 | 4 | 0 |
-| `XClib` | 21 / 31 | 67.74% | 8 | 9 | 4 |
+| `XClib` | 23 / 31 | 74.19% | 8 | 9 | 6 |
 | `XSpectra` | 0 / 33 | 0.00% | 0 | 0 | 0 |
 | `atomic` | 0 / 119 | 0.00% | 0 | 0 | 0 |
 | `configure` | 0 / 1 | 0.00% | 0 | 0 | 0 |

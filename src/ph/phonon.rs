@@ -17,9 +17,9 @@
 //! response is averaged over the group. Without symmetry every Cartesian
 //! displacement is its own representation. Wave vectors away from the zone
 //! center, the real wave-function algorithm of a single k point at the zone
-//! center, tetrahedra, spin polarization, gradient corrections, ultrasoft and
-//! PAW terms, the electric-field response, restart files and the
-//! mode-symmetry labels are not included.
+//! center, tetrahedra, spin polarization, ultrasoft and PAW terms, the
+//! electric-field response, restart files and the mode-symmetry labels are
+//! not included.
 
 #![allow(
     non_upper_case_globals,
@@ -34,6 +34,7 @@ use super::dfpt_type::{allocate_dfpt_data, dfpt_data_type};
 use super::geometry::{Cartesian, Image, Tensor, Translations};
 use super::irreps::{PatternSymmetry, find_irrep, find_irrep_sym};
 use super::response::sgam_lr;
+use super::setup_dgc::setup_dgc;
 use super::sternheimer::{GroundState, ResponseBuffers};
 use super::symmetry::{ModeSymmetry, Symmetry, set_giq, symmorphic_or_nzb};
 use crate::constants::tpi;
@@ -309,7 +310,7 @@ impl<'a> Phonon<'a> {
     /// potential derivative, the occupied bands, the small group of q and
     /// the displacement patterns.
     pub fn phq_setup(
-        ions: &'a StationaryIons,
+        ions: &'a mut StationaryIons,
         evc: &'a [Z],
         et: &'a [f64],
         vrs: &'a [f64],
@@ -321,9 +322,6 @@ impl<'a> Phonon<'a> {
     ) -> Result<Self> {
         if !input.lgamma {
             return Err("phq_setup: q points away from the zone center are not ported".into());
-        }
-        if ions.dft.isgradient {
-            return Err("phq_setup: gradient corrections are not ported".into());
         }
         let nat = ions.cell.tau.len();
         let nks = ions.points.len();
@@ -337,10 +335,16 @@ impl<'a> Phonon<'a> {
         if input.amass.len() != ions.species.len() {
             return Err("phq_setup: expected one mass per species".into());
         }
-        let ground = GroundState::new(ions, evc, et, vrs, ef)?;
-        storage(wg.len(), product(ground.nbnd, nks)?)?;
         let nlcc_any = ions.species.iter().any(|sp| sp.rhocg.is_some());
         let dmuxc = setup_dmuxc(ions, rho)?;
+        // The thresholds that setup_dgc lowers stay lowered for every later
+        // evaluation of the functional.
+        let mut dft = ions.dft.clone();
+        let gc_lr = setup_dgc(ions, &mut dft, rho)?;
+        ions.dft = dft;
+        let ions: &'a StationaryIons = ions;
+        let ground = GroundState::new(ions, evc, et, vrs, ef)?;
+        storage(wg.len(), product(ground.nbnd, nks)?)?;
         let mut group = SmallGroup::new(ions)?;
         let grid = ions.basis.dimensions();
         let nr = [grid.nr1, grid.nr2, grid.nr3];
@@ -429,6 +433,7 @@ impl<'a> Phonon<'a> {
             symmetry,
             upert_mq: None,
             dmuxc,
+            gc_lr,
             alpha_mix,
             niter_ph: input.niter_ph,
             nmix_ph: input.nmix_ph,
@@ -672,7 +677,7 @@ pub struct PhononOutput {
 
 /// Set up and initialize the phonon variables of one q point.
 pub fn initialize_ph<'a>(
-    ions: &'a StationaryIons,
+    ions: &'a mut StationaryIons,
     scf: &'a ScfResult,
     vrs: &'a [f64],
     input: &PhononInput,
@@ -696,7 +701,7 @@ pub fn initialize_ph<'a>(
 
 /// The phonon calculation at the q point of the input.
 pub fn do_phonon(
-    ions: &StationaryIons,
+    ions: &mut StationaryIons,
     scf: &ScfResult,
     input: &PhononInput,
     noinv: bool,
@@ -727,9 +732,10 @@ pub fn do_phonon(
 }
 
 /// Phonon frequencies and dynamical matrix from a converged ground state
-/// and the text of a ph.x input.
+/// and the text of a ph.x input. A gradient-corrected functional keeps the
+/// lower density thresholds of the response in ions afterwards.
 pub fn phonon(
-    ions: &StationaryIons,
+    ions: &mut StationaryIons,
     scf: &ScfResult,
     text: &str,
     noinv: bool,

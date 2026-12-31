@@ -6,9 +6,9 @@
 //! group. LR_Modules/symdvscf.f90, Copyright (C) 2001 PWSCF group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
-//! One spin channel on a single FFT grid. Gradient corrections, PAW
-//! mixing, the image of a q point away from the zone center under time
-//! reversal and MPI reductions are not included. The mixing history that
+//! One spin channel on a single FFT grid. PAW mixing, the image of a q
+//! point away from the zone center under time reversal and MPI reductions
+//! are not included. The mixing history that
 //! the original keeps in a scratch file stays in memory with the same
 //! arithmetic.
 
@@ -18,6 +18,7 @@
     reason = "Keep the original argument lists and loop order"
 )]
 
+use super::setup_dgc::GradientResponse;
 use crate::blas::{DCOPY, DDOT, DNRM2, DSCAL};
 use crate::constants::tpi;
 use crate::fortran::Complex64 as Z;
@@ -48,6 +49,9 @@ pub struct ResponseControl {
     pub upert_mq: Option<Vec<Z>>,
     /// Derivative of the exchange-correlation potential on (nnr,1,1).
     pub dmuxc: Vec<f64>,
+    /// Gradient-correction data of setup_dgc, None without a gradient
+    /// correction.
+    pub gc_lr: Option<GradientResponse>,
     pub alpha_mix: Vec<f64>,
     pub niter_ph: usize,
     pub nmix_ph: usize,
@@ -445,6 +449,7 @@ mod tests {
             symmetry: None,
             upert_mq: None,
             dmuxc: Vec::new(),
+            gc_lr: None,
             alpha_mix: Vec::new(),
             niter_ph: 0,
             nmix_ph: 4,
@@ -490,6 +495,7 @@ mod tests {
             symmetry: Some(inversion(vec![one, minus])),
             upert_mq: None,
             dmuxc: Vec::new(),
+            gc_lr: None,
             alpha_mix: Vec::new(),
             niter_ph: 0,
             nmix_ph: 4,

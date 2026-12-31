@@ -105,6 +105,10 @@ Translated the response of metals at the zone center: the occupied-band
 count, the projector weights, the local density of states and the Fermi
 energy shift. This path has unit tests only.
 
+Translated the gradient correction of the response potential for one spin
+channel: the numerical second derivatives of the PBE energy density, their
+setup at the ground-state density and the linear variation of the potential.
+
 ## 2026-12-30 — Experimental Wannier90 localization and EPW transfer
 
 Added the serial isolated-band minimizer, EPW rotation-file reader and

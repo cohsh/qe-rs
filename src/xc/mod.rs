@@ -25,11 +25,13 @@ pub mod glibc_random;
 pub mod pbecor;
 #[path = "dft_list.rs"]
 pub mod qe_dft_list;
+pub mod qe_drivers_d_gga;
 #[path = "derivatives_lda.rs"]
 pub mod qe_drivers_d_lda_lsda;
 pub mod qe_drivers_gga;
 #[path = "drivers_lda.rs"]
 pub mod qe_drivers_lda_lsda;
+pub mod wrapper_d_gga;
 pub mod wrapper_d_lda;
 pub mod wrapper_gga;
 pub mod wrapper_lda;

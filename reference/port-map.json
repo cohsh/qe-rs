@@ -12161,7 +12161,9 @@
       "status": "partially_numerically_validated",
       "translated_routines": [
         "fft_gradient_g2r",
-        "fft_graddot"
+        "fft_graddot",
+        "fft_qgradient",
+        "fft_qgraddot"
       ],
       "whole_source_implemented": false
     },
@@ -20485,11 +20487,61 @@
         "allocate_dfpt_ldos"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/xc/qe_drivers_d_gga.rs"
+      ],
+      "source_blob": "e36de1535c9486bd61dc73f862035353281d19b8",
+      "source_path": "XClib/qe_drivers_d_gga.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "dgcxc_unpol",
+        "d3gcxc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/xc/wrapper_d_gga.rs"
+      ],
+      "source_blob": "e5a8ec0cf915a72113af0d945bd866b952906053",
+      "source_path": "XClib/xc_wrapper_d_gga.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "dgcxc",
+        "dgcxc_"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/setup_dgc.rs"
+      ],
+      "source_blob": "2ad38c43fbed39da379177c43cc457850f3aa2ba",
+      "source_path": "LR_Modules/setup_dgc.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "setup_dgc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dgradcorr.rs"
+      ],
+      "source_blob": "386e5552b8fff06ab6e2b2742b6afd364ce9c905",
+      "source_path": "LR_Modules/dgradcorr.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "dgradcorr"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 2298,
+  "standalone_translated_routine_count": 2306,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",

@@ -7,6 +7,7 @@ mod apply_dpot_mod;
 pub mod dfpt;
 pub mod dfpt_kernels;
 pub mod dfpt_type;
+mod dgradcorr;
 mod displacement;
 pub mod dv_of_drho_lr;
 pub mod dynamics;
@@ -25,6 +26,7 @@ pub mod response;
 pub mod response_kernels;
 pub mod response_operators;
 pub mod rigid;
+pub mod setup_dgc;
 pub mod sternheimer;
 pub mod symmetry;
 
