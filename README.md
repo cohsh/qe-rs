@@ -1,6 +1,6 @@
 # qe-rs
 
-An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/tree/qe-7.6). The serial solver runs small periodic calculations with multiple atomic species. The library includes numerical routines from PWscf, PHonon, EPW, Wannier90, NEB, CPV and their dependencies.
+An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/tree/qe-7.6). The serial solver runs small periodic calculations with multiple atomic species and computes their phonons. The library includes numerical routines from PWscf, PHonon, EPW, Wannier90, NEB, CPV and their dependencies.
 
 **Early development.** The `qe-pw` command accepts a documented subset of PWscf input. General `pw.x` compatibility, complete restart directories, parallel execution and coupled workflows remain open.
 
@@ -12,20 +12,20 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `████▊···············` | 78 / 325 | 24.00% | 52 | 18 | 8 |
-| `PHonon` | `█████▋··············` | 73 / 260 | 28.08% | 19 | 35 | 19 |
+| `PW` | `████▊···············` | 78 / 325 | 24.00% | 52 | 24 | 2 |
+| `PHonon` | `█████▋··············` | 73 / 260 | 28.08% | 21 | 52 | 0 |
 | `PP` | `▌···················` | 4 / 150 | 2.67% | 4 | 0 | 0 |
 | `EPW` | `██▋·················` | 19 / 142 | 13.38% | 17 | 2 | 0 |
 | `external/wannier90` | `█▊··················` | 11 / 129 | 8.53% | 9 | 2 | 0 |
 | `CPV` | `██··················` | 12 / 122 | 9.84% | 12 | 0 | 0 |
 | `NEB` | `██████▍·············` | 12 / 38 | 31.58% | 12 | 0 | 0 |
-| `Modules` | `███▋················` | 37 / 205 | 18.05% | 23 | 9 | 5 |
+| `Modules` | `███▋················` | 37 / 205 | 18.05% | 23 | 11 | 3 |
 | `FFTXlib` | `███▍················` | 8 / 47 | 17.02% | 4 | 1 | 3 |
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 1 | 4 | 0 |
-| `upflib` | `██████████▉·········` | 33 / 61 | 54.10% | 16 | 14 | 3 |
+| `upflib` | `██████████▉·········` | 33 / 61 | 54.10% | 16 | 16 | 1 |
 | `XClib` | `██████████████▉·····` | 23 / 31 | 74.19% | 8 | 11 | 4 |
 | `external/lapack` | `████▎···············` | 1,334 / 6,249 | 21.35% | 1314 | 18 | 2 |
-| `Other sources` | `▍···················` | 43 / 2,143 | 2.01% | 16 | 22 | 5 |
+| `Other sources` | `▍···················` | 43 / 2,143 | 2.01% | 16 | 27 | 0 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
 | --- | --- | --- | --- |
@@ -38,6 +38,9 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `create_qlist.x` | `EPW/ZG/src/local/create_qlist.f90` | Yes | Yes |
 | `pw.x` | `PW/src/pwscf.f90` | No | No |
 | `ph.x` | `PHonon/PH/phonon.f90` | No | No |
+| `dynmat.x` | `PHonon/PH/dynmat.f90` | Yes | Yes |
+| `q2r.x` | `PHonon/PH/q2r.f90` | Yes | Yes |
+| `matdyn.x` | `PHonon/PH/matdyn.f90` | Yes | Yes |
 | `pwi2xsf.x` | `PW/tools/pwi2xsf.f90` | Yes | Yes |
 | `ibrav2cell.x` | `PW/tools/ibrav2cell.f90` | Yes | Yes |
 | `cell2ibrav.x` | `PW/tools/cell2ibrav.f90` | Yes | Yes |
@@ -53,7 +56,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 1507 have numerical comparisons for the mapped scope, 136 have partial checks and 49 have implementation records only.
+Of the mapped files, 1509 have numerical comparisons for the mapped scope, 168 have partial checks and 15 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -123,19 +126,38 @@ The [direct comparison](VERIFY.md#direct-pwscf-comparison) uses the unmodified Q
 
 The equivalent explicit-cell Ar input reproduces the first row. The general `pw.x` entry remains marked unavailable in the program table. The `qe-pw` command implements only the modes described here.
 
-## Phonons at the zone center
+## Phonons
 
-With a `ph.x` input, `qe-pw` continues from the converged ground state into the linear response. It prints the dynamical matrix of the q point in Ry/bohr², the squared frequencies in Ry² and the frequencies in THz and cm⁻¹.
+With a `ph.x` input, `qe-pw` continues from the converged ground state into the linear response. It prints the dynamical matrix of each q point in Ry/bohr², the squared frequencies in Ry² and the frequencies in THz and cm⁻¹. It also writes the matrix files of `ph.x`, which `q2r`, `matdyn` and `dynmat` read.
+
+This example computes the phonons of Si on a 2×2×2 grid of q points, transforms the matrices to force constants and interpolates the frequencies at five q points. Run it from the repository root.
 
 ```sh
-project=$PWD
-(cd "$QE_REFERENCE/QEHeat/examples/pseudo" && \
-  "$project/target/release/qe-pw" -in "$project/tests/pw/si.in" --ph "$project/tests/ph/gamma.in")
+cargo build --release --locked --offline --bin qe-pw --bin q2r --bin matdyn
+programs=$PWD/target/release
+inputs=$PWD/tests
+mkdir si-phonons && (
+  cd si-phonons || exit 1
+  cp "$QE_REFERENCE/QEHeat/examples/pseudo/Si_ONCV_PBE-1.1.upf" . &&
+  "$programs/qe-pw" -in "$inputs/pw/si.in" --ph "$inputs/ph/grid.in" &&
+  "$programs/q2r" < "$inputs/ph/q2r.in" &&
+  "$programs/matdyn" < "$inputs/ph/matdyn.in"
+)
 ```
 
-This mode covers q = (0, 0, 0) for norm-conserving potentials with or without nonlinear core corrections, the local-density and PBE functionals, one spin channel, and fixed or smeared occupations. The displacements follow the representations of the crystal symmetry that the ground state uses. With `nosym=.true.` every Cartesian displacement is its own representation. The [phonon input](tests/ph/gamma.in) supplies the threshold, the mixing factors and optional masses. Its `prefix`, `outdir` and `fildyn` entries are accepted and unused, because the ground state stays in memory and the results go to standard output. Other q points, spin polarization, ultrasoft and PAW data sets, effective charges, the dielectric tensor and restart files remain open. The `ph.x` entry stays unavailable in the program table.
+The frequencies in cm⁻¹ are in `matdyn.freq` and the modes in `matdyn.modes`. For the zone center alone, use [gamma.in](tests/ph/gamma.in) as the phonon input.
 
-The [phonon comparison](VERIFY.md#gamma-point-phonon-comparison) runs the unmodified `pw.x` and `ph.x` on the same input bytes. Both programs took the same SCF and DFPT iterations on the small regression grids below. The three highest frequencies agree with the reference at every digit shown.
+| Part of the phonon input | Supported entries |
+| --- | --- |
+| q points | One wave vector, a grid with `ldisp`, `nq1`, `nq2` and `nq3`, or a list or path with `ldisp` and `qplot`. `start_q` and `last_q` select a part of a grid. |
+| k points | The points of the ground state or a new grid from `nk1`, `nk2`, `nk3`, `k1`, `k2` and `k3`. |
+| Electric field | `epsil`, `zeu` and `zue` at the zone center of an insulator. |
+| Convergence | `tr2_ph`, `alpha_mix`, `nmix_ph` and `niter_ph`. |
+| Output | `fildyn`, as text or with the extension `.xml`. |
+
+The response covers norm-conserving potentials with or without nonlinear core corrections, the PZ and PBE functionals, one spin channel and fixed or smeared occupations. The displacements follow the representations of the crystal symmetry that the ground state uses. With `nosym=.true.` every Cartesian displacement is its own representation. The entries `prefix` and `outdir` have no effect, because the ground state stays in memory. Spin polarization, ultrasoft and PAW data sets, Raman tensors, electron-phonon coupling and restart files remain open. The `ph.x` entry therefore stays unavailable in the program table.
+
+The [phonon comparison](VERIFY.md#phonon-comparison) runs the unmodified `pw.x`, `ph.x`, `q2r.x`, `matdyn.x` and `dynmat.x` on the same input bytes. At the zone center both programs took the same SCF and DFPT iterations on the small regression grids below. The three highest frequencies agree with the reference at every digit shown.
 
 | Cell | SCF iterations | DFPT iterations per representation | Highest frequencies (cm⁻¹) |
 | --- | ---: | ---: | --- |
@@ -150,7 +172,19 @@ The [phonon comparison](VERIFY.md#gamma-point-phonon-comparison) runs the unmodi
 | Al pair, displaced, Marzari–Vanderbilt smearing | 8 | 6 | 247.2361, 257.7555, 257.7555 |
 | Al pair, displaced, Gaussian smearing, eight operations | 8 | 6 | 253.0145, 261.1385, 261.1385 |
 
-The rows without a named functional use PZ LDA. The undisplaced Si and MgO cells with their 48 operations have threefold representations. Their optical frequencies agree within 0.002 cm⁻¹ at the default threshold. The acoustic sum rule is not imposed, so the three lowest frequencies of these coarse grids differ from zero. Check cutoff and k-point convergence separately for material predictions.
+The rows without a named functional use PZ LDA. The undisplaced Si and MgO cells with their 48 operations have threefold representations. Their frequencies agree within 0.001 cm⁻¹ with the response threshold `tr2_ph=1.0d-18`. The acoustic sum rule is not imposed, so the three lowest frequencies of these coarse grids differ from zero.
+
+At other wave vectors the program first computes the bands at k and k+q with the converged potential. The table shows q in units of 2π/a.
+
+| Cell | q | DFPT iterations per representation | Highest frequencies (cm⁻¹) |
+| --- | --- | ---: | --- |
+| Si, diamond | (0.1, 0.25, 0.45) | 11 | 390.7036, 464.3177, 621.1455 |
+| Si, pair displaced about its inversion center, four operations | (0.5, 0.5, 0.5) | 6 or 7 | 441.2431, 482.6900, 486.7381 |
+| Si, displaced with core correction, PBE | (0.25, 0.25, 0) | 10 or 11 | 395.8521, 458.0217, 579.4006 |
+| Al pair, displaced, Marzari–Vanderbilt smearing | (0.25, 0.1, 0) | 10, 19 or 20 | 104.3165, 145.2979, 208.8783 |
+| Al pair, displaced, Gaussian smearing, eight operations | (0, 0.5, 0) | 6, 7 or 9 | 175.9553, 178.6481, 178.7281 |
+
+For MgO with its cubic symmetry and PBE both programs give the dielectric constant 5.27975 and the effective charges 4.10332 and −1.19716. These cells test the arithmetic. Check cutoff and k-point convergence separately for material predictions.
 
 ## One-atom electronic calculation
 
@@ -179,7 +213,7 @@ Given band energies, k-point weights and an electron count, the serial [PW solve
 
 ## Additional program interfaces
 
-Build these commands with `cargo build --release --locked --offline --bins`. Each has a [separate-process comparison](VERIFY.md#serial-geometry-bands-and-matrix-kernels) against the original program.
+Build these commands with `cargo build --release --locked --offline --bins`. Each has a [separate-process comparison](VERIFY.md#serial-geometry-bands-and-matrix-kernels) against the original program. The [phonon comparison](VERIFY.md#phonon-comparison) covers `dynmat`, `q2r` and `matdyn`.
 
 | Rust command | Tested input and observable |
 | --- | --- |
@@ -195,6 +229,9 @@ Build these commands with `cargo build --release --locked --offline --bins`. Eac
 | `pwi2xsf` | Convert preprocessed explicit-cell inputs and image sequences to XSF with `ibrav=0`. |
 | `lambda` | Integrate weighted phonon linewidth files and write the coupling and spectral data. |
 | `sumpdos` | Sum projected DOS files, including collinear spin and k-resolved examples. |
+| `dynmat` | Read a dynamical matrix file, apply sum rules and the field of a longitudinal mode and write modes, activities and permittivities. |
+| `q2r` | Transform the matrices of a grid of q points to force constants. |
+| `matdyn` | Interpolate frequencies and modes along paths, densities of states and Eliashberg functions from force constants. |
 | `fqha` | Calculate vibrational free energies from the phonon DOS. |
 
 The program table marks a verified workflow for the stated input domain. Other branches, including the historical nonzero-`ibrav` call in the XSF converter, remain outside the claim.

@@ -115,6 +115,28 @@ small group of q, its classes and character table, the order of the
 displacement patterns by representation and the printed list of the modes.
 The tables cover the 32 point groups without spin-orbit coupling.
 
+## 2026-12-31 — Phonon dispersion and interpolation
+
+Extended the response to any wave vector: the bands at k and k+q from a
+second diagonalization, the small group and the star of q, uniform grids,
+lists and paths of q points. Added the response of insulators to an electric
+field, with the dielectric tensor and the effective charges from the field
+and from the displacements. The phonon command now writes the matrix files
+of `ph.x` as text or XML, the list of the q points and the frequencies along
+a path.
+
+Translated the programs `q2r`, `matdyn` and `dynmat`: the force constants of
+a grid, the acoustic sum rules, the long-range part of polar crystals, the
+interpolated frequencies and modes, the densities of states from broadening
+and from tetrahedra, the phonon linewidths with the Eliashberg function, and
+the infrared and Raman activities. A grid can have the prime factors 2, 3
+and 5. Names of high-symmetry points in a path and noncollinear magnetic
+crystals remain open.
+
+Added comparisons of each program with the original on the matrices and force
+constants of the public examples, and of whole calculations from the ground
+state to the interpolated frequencies.
+
 ## 2026-12-30 — Experimental Wannier90 localization and EPW transfer
 
 Added the serial isolated-band minimizer, EPW rotation-file reader and

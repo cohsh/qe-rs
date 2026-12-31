@@ -483,3 +483,16 @@ Phonons at the zone center (2026-12-31):
   corresponding source files apply, including the credits to C. Bungaro
   and Andrea Dal Corso in PHonon/PH/set_irr.f90. See
   licenses/QE-GPL-2.0.txt.
+
+Phonon dispersion and interpolation (2026-12-31):
+  Rust translations of the response at any q point and to an electric
+  field, the matrix files and the programs q2r.x, matdyn.x and dynmat.x
+  from the pinned PHonon/PH, LR_Modules, PW/src and Modules sources. Source
+  paths, definitions and original Git objects appear in
+  reference/port-map.json. The PWSCF group, Quantum ESPRESSO group and
+  Quantum ESPRESSO Foundation notices of the corresponding source files
+  apply, including the credit to Nicolas Mounet for the acoustic sum rules
+  in LR_Modules/dynmat_sub.f90 and PHonon/PH/do_q2r.f90. With
+  asr='all' matdyn prints the original request to cite C. Lin, S. Poncé
+  and N. Marzari, npj Comput. Mater. 8, 236 (2022). See
+  licenses/QE-GPL-2.0.txt.

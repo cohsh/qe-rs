@@ -162,19 +162,48 @@ With GNU Fortran 11.4.1 and Rust 1.98.0, all 15 inputs passed in all four build 
 
 The collinear PZ case adds eight Al k points for each of two spin channels. The suite checks the two magnetization measures within 2e-6 Bohr magnetons and the second density column within 5e-8 electrons per cubic bohr. The same energy, occupation, stress and force criteria apply. With four build pairs the suite now includes 64 SCF comparisons. Including LSDA, the largest absolute differences were below 6.1e-12 Ry for total energy and 5.8e-11 Bohr magnetons for the magnetization measures.
 
-Further inputs serve the [phonon comparison](#gamma-point-phonon-comparison) under the same thresholds: the Si cell with time reversal between k and -k (`si-inv`), the displaced MgO cell with the PZ functional (`mgo-pz`), its cell with full symmetry (`mgo-pz-sym`) and a displaced Si pair that keeps four operations (`si-c2h`). With them the matrix has 20 inputs. All of them passed in all four build pairs.
+Further inputs serve the [phonon comparison](#phonon-comparison) under the same thresholds: the Si cell with time reversal between k and -k (`si-inv`), the displaced MgO cell with the PZ functional (`mgo-pz`), its cell with full symmetry (`mgo-pz-sym`) and a displaced Si pair that keeps four operations (`si-c2h`). With them the matrix has 20 inputs. All of them passed in all four build pairs.
 
 Four more inputs extend the matrix to 24: Si with the nonlinear core correction and PBE (`si-nlcc-pbe`), and a [two-atom Al cell](tests/pw/al2.in) with Gaussian smearing, with Marzari–Vanderbilt smearing and with its eight symmetry operations (`al2-gaussian`, `al2-mv`, `al2-sym`). Its ten bands leave empty states above the smeared Fermi level. No criterion changed. All 24 inputs passed in all four build pairs. In the four new inputs the final total energies differ by at most 1.8e-14 Ry and the eigenvalues by at most 6.3e-15 Ry.
 
+Three inputs start from atomic orbitals or list their k points (`si-atomic`, `mgo-default`, `si-list-sym`) and extend the matrix to 27.
+
 An independent Si relaxation starts with one displaced site. Check every fixed-cell BFGS evaluation against the ordered XML step records. Require matching SCF counts, total energy within 2e-9 Ry, positions within 2e-6 bohr and forces within 2e-6 Ry/bohr. In the regression case the two programs use 12, 10, 10 and 9 electronic iterations.
 
-## Gamma-point phonon comparison
+## Phonon comparison
 
-The inputs, observables and acceptance criteria below were fixed before the first run. The cells with point symmetry were added later, then the cells with the PBE functional and the metals, then the names of the representations. The rules of each addition were fixed before any run with it. The rule for the names of the displacement patterns is the exception: the first run with names showed that QE 7.6 prints blanks in their place.
+Six drivers run the original phonon programs and the Rust programs in separate fresh directories. Each driver states its inputs, its rules and their derivation at its head and repeats the limits in its report.
 
-The [phonon driver](tools/validate_phonon.py) runs QE 7.6 `pw.x` and then `ph.x`, and Rust `qe-pw` with `--ph`, in separate fresh directories. Both sides receive the same PW input, UPF and [phonon input](tests/ph/gamma.in) bytes. The original response starts from the files of its own `pw.x` run. The Rust program computes the ground state and the response in one process. Neither program consumes the other program's intermediate results.
+| Driver | Original programs | Inputs |
+| --- | --- | --- |
+| [phonon](tools/validate_phonon.py) | `pw.x`, `ph.x` | 32 calculations at one q point |
+| [dispersion](tools/validate_dispersion.py) | `pw.x`, `ph.x` | Four grids and one list of q points |
+| [dynmat](tools/validate_dynmat.py) | `dynmat.x` | 28 inputs on matrices of the public examples |
+| [q2r](tools/validate_q2r.py) | `q2r.x` | 19 inputs on matrices of the public examples |
+| [matdyn](tools/validate_matdyn.py) | `matdyn.x` | 38 inputs on force constants and matrices of the public examples |
+| [interpolation](tools/validate_interpolation.py) | `pw.x`, `ph.x`, `q2r.x`, `matdyn.x` | Three crystals from the ground state to interpolated frequencies |
 
-The inputs reuse the [direct PWscf comparison](#direct-pwscf-comparison), whose driver checks the complete SCF observables of the same input bytes.
+Prepare both references with `--phonon`. The helper then also builds the linear-response libraries, `ph.x` and the three programs after it and records the hash of each executable. The phonon drivers reject a prepared tree without these records, so rebuild older caches. The crystal driver accepts both kinds of tree and checks every recorded hash.
+
+```sh
+python3 -IB tools/pw_reference.py --source "$QE_REFERENCE" --output "$QE_RS_PW_O0" --optimization O0 --jobs 8 --phonon
+python3 -IB tools/pw_reference.py --source "$QE_REFERENCE" --output "$QE_RS_PW_O3" --optimization O3 --jobs 8 --phonon
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" --case crystal --case phonon --case dispersion \
+  --case dynmat --case q2r --case matdyn --case interpolation --workers-per-case 2
+```
+
+The rules of each driver and of each later addition were fixed before the first run with it, with four exceptions. No numerical limit changed.
+
+- The first run with the names of the displacement patterns showed that QE 7.6 prints blanks in their place. The driver compares them with the labels of the modes instead.
+- The first runs away from the zone center showed that the O0 and O3 builds of the original disagree about the iteration history in crystals with degenerate bands. The histories of the crystals with 48 operations are reported and not judged. Their inputs use `tr2_ph = 1e-18` instead of `1e-14`, so that truncation errors stay below the unchanged rule of the matrices.
+- gfortran writes a list-directed number below 0.1 with an exponent and any other one without it. The comparison of the text now accepts the form that belongs to the value of each program.
+- The interpolation driver compared two of its files only from the second run on.
+
+### Response at one q point
+
+The phonon driver gives both sides the same PW input, UPF and [phonon input](tests/ph/gamma.in) bytes. The original response starts from the files of its own `pw.x` run. The Rust program computes the ground state and the response in one process. The ground states reuse inputs of the [direct PWscf comparison](#direct-pwscf-comparison), whose driver checks the complete SCF observables.
+
+These cases compute the zone center from the displacements alone.
 
 | Phonon case | Cell | Operations | Representation dimensions |
 | --- | --- | ---: | --- |
@@ -192,15 +221,27 @@ The inputs reuse the [direct PWscf comparison](#direct-pwscf-comparison), whose 
 | `al2_mv` | Displaced Al pair with Marzari–Vanderbilt smearing | 1 | 1 each |
 | `al2_sym` | Displaced Al pair with its symmetry | 8 | 1, 1, 2 and 2 |
 
-The phonon input selects the q point (0, 0, 0), `tr2_ph = 1e-14` and the XML dynamical matrix file `dyn.xml`. The original default `search_sym=.true.` classifies the patterns and the modes by the representations of the point group of the crystal. For `mgo_pz_sym` the driver adds `search_sym=.false.`, which keeps the plain grouping of the patterns in the comparison. The MgO cell with PBE has the same group and uses the default. The first translation of the response covered the local-density approximation, which is why the displaced MgO cell appears with both functionals.
+The original default `search_sym=.true.` classifies the patterns and the modes by the representations of the point group of the crystal. For `mgo_pz_sym` the driver adds `search_sym=.false.`, which keeps the plain grouping of the patterns in the comparison.
 
-Prepare both references with `--phonon`. The helper then also builds the linear-response libraries and `ph.x` and records the hash of that executable. The phonon driver rejects a prepared tree without this record, so rebuild older caches. The crystal driver accepts both kinds of tree and checks every recorded hash.
+The other cases use a second set of bands, another q point or an electric field. The star counts the wave vectors whose matrices the file receives, including −q.
 
-```sh
-python3 -IB tools/pw_reference.py --source "$QE_REFERENCE" --output "$QE_RS_PW_O0" --optimization O0 --jobs 8 --phonon
-python3 -IB tools/pw_reference.py --source "$QE_REFERENCE" --output "$QE_RS_PW_O3" --optimization O3 --jobs 8 --phonon
-python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" --case crystal --case phonon --workers-per-case 2
-```
+| Phonon case | q (2π/a) | Operations of the crystal and of q | Star | Purpose |
+| --- | --- | ---: | ---: | --- |
+| `si_sym_grid` | (0, 0, 0) | 48, 48 | 1 | New grid of k points |
+| `si_q` | (0.1, 0.25, 0.45) | 1, 1 | 2 | General q point, PZ |
+| `si_nlcc_pbe_q` | (0.25, 0.25, 0) | 1, 1 | 2 | Core correction and PBE |
+| `al2_mv_q` | (0.25, 0.1, 0) | 1, 1 | 2 | Metal |
+| `si_c2h_q` | (0.3, −0.1, 0.2) | 4, 1 | 4 | Star of a crystal with four operations |
+| `si_list_delta` | (0, 0, 0.5) | 48, 8 | 6 | Explicit list of k points |
+| `si_inv_l`, `si_c2h_l` | (0.5, 0.5, 0.5) | 1, 1 and 4, 4 | 1 | Zone boundary, time reversal in the small group |
+| `si_sym_x` | (0, 0, 1) | 48, 16 | 3 | Zone boundary of a nonsymmorphic crystal |
+| `mgo_sym_l` | (0.5, 0.5, 0.5) | 48, 12 | 4 | Threefold axis |
+| `mgo_pz_sym_x` | (0, 0, 1) | 48, 16 | 3 | Zone boundary with a new shifted grid |
+| `al2_sym_y` | (0, 0.5, 0) | 8, 4 | 2 | Metal with symmetry |
+| `mgo_pz_field`, `si_c2h_field`, `mgo_sym_field` | (0, 0, 0) | 1, 4 and 48 | 1 | `epsil`: dielectric tensor and charges dP/du |
+| `si_nlcc_pbe_field`, `si_c2h_charges` | (0, 0, 0) | 1 and 4 | 1 | `epsil` and `zue` with and without a core correction |
+| `si_sym_grid_field` | (0, 0, 0) | 48, 48 | 1 | `epsil` without charges on a new grid of k points |
+| `mgo_pz_zue` | (0, 0, 0) | 1, 1 | 1 | `zue`: charges dF/dE from the displacements |
 
 Read every reference observable from what unmodified `ph.x` writes by itself.
 
@@ -209,12 +250,14 @@ Read every reference observable from what unmodified `ph.x` writes by itself.
 | `_ph0/crystal.phsave/patterns.1.xml` | Number of representations, perturbations of each and displacement patterns |
 | `_ph0/crystal.phsave/dynmat.1.0.xml` | Matrix of the terms that do not depend on the density response, in the pattern basis |
 | `_ph0/crystal.phsave/dynmat.1.<irr>.xml` | Contribution of representation `irr`, including its core-correction term |
-| `dyn.xml` | Masses, Cartesian matrix of the q point and frequencies |
-| Standard output | Ewald parameter and, for every DFPT iteration, the solver threshold, mixing factor, squared residual, average solver iterations and, for a metal, the Fermi energy shift of each perturbation. The point group and the label of every mode |
+| `_ph0/crystal.phsave/tensors.xml` | Dielectric tensor and effective charges |
+| `_ph0/crystal.save/data-file-schema.xml` | Bands, occupations and Fermi energy at k and k+q |
+| `dyn.xml` | Masses, star of q, Cartesian matrix of each member and frequencies |
+| Standard output | Ewald parameter and, for every DFPT iteration, the solver threshold, mixing factor, squared residual, average solver iterations and, for a metal at the zone center, the Fermi energy shift of each perturbation. The point group and the label of every mode |
 
 Without point symmetry both programs take one representation with one perturbation for each Cartesian displacement. Require six such representations and identity patterns in the reference file. With point symmetry the original diagonalizes a random matrix that has the symmetry of the crystal and groups its eigenvectors. Roundoff then selects the basis of a degenerate representation, so compare the space it spans through the projector `sum u u^+` of its patterns. Take every matrix of the pattern basis to the Cartesian displacements with the patterns of the program that wrote it, `u D u^+`, and compare the results element by element. Identity patterns leave the elements unchanged. A missing tag, an unfinished or unconverged representation and an unknown `ph_` record stop the driver.
 
-Require the same q point, the same order of the small group with its time reversal, the same representations in the same order and the same SCF stopping iteration. The final total energy keeps its bound of 2e-9 Ry. For every representation of dimension one, require the same number of DFPT iterations and a mixing factor that agrees at its three printed decimals, and apply the limits of the iteration history below. The solver stops each equation separately, so its truncation errors below the threshold depend on the basis of a degenerate representation. The driver reports the history of such a representation without judging it. The matrices of that representation are judged like all others.
+Require the same q point, the same order of the small group with its time reversal, the same star in the same order, the same representations in the same order and the same SCF stopping iteration. The final total energy keeps its bound of 2e-9 Ry. For the electric field and for every representation of dimension one, require the same number of DFPT iterations and a mixing factor that agrees at its three printed decimals, and apply the limits of the iteration history below. The solver stops each equation separately, so its truncation errors below the threshold depend on the basis of a degenerate representation or of degenerate bands. The driver reports such a history without judging it. It requires that both programs find two occupied bands within 3e-6 Ry in each of the crystals for which it does not judge any history. The matrices are judged in every case.
 
 With `search_sym` require the same name of the point group and the same range and label of every mode. QE 7.6 classifies the displacement patterns too, but it does not write their names to the file that carries the patterns, so its list of representations shows blanks. The patterns and the modes span the same displacements, and the decomposition of that space into irreducible representations is unique. Require therefore that each name of a pattern occurs, counted with the dimension of its representation, as often as among the labels of the original modes. The frequencies printed beside the labels are not judged. Every mode must appear in the list. The original omits a mode below 1e-3 cm⁻¹, and no cell has such a mode. Without `search_sym` neither program may report a name.
 
@@ -223,8 +266,13 @@ A displacement that keeps the symmetry of a metal changes its Fermi energy to fi
 | Observable | Tolerance |
 | --- | ---: |
 | Each real and imaginary element of the projector of a representation | 1e-9 |
-| Each real and imaginary matrix element after `dynmat0`, after every representation and in the Cartesian matrix | 3e-6 Ry/bohr² |
+| Each real and imaginary matrix element after `dynmat0`, after every representation and in the Cartesian matrices of the star | 3e-6 Ry/bohr² |
+| Each element of the dielectric tensor and of the effective charges | 1e-5 |
 | Squared frequency | 3e-6 × 3 nat / smallest mass, in Ry² |
+| Member of the star, k point of the bands | 1e-13 × 2π/a |
+| Band energy and Fermi energy at k and k+q | 3e-6 Ry |
+| Weight of a k point and occupation of an insulator | 1e-14 |
+| Occupation of a metal at k and k+q | 2.3e-4 |
 | Ewald parameter | 5e-5 |
 | Solver threshold | 1e-3 relative |
 | Residual norm, the square root of the printed squared residual | 1e-6 + 1e-3 × reference |
@@ -233,17 +281,72 @@ A displacement that keeps the symmetry of a metal changes its Fermi energy to fi
 
 The original separates two representations when the relative gap of their eigenvalues exceeds 1e-4, so binary64 roundoff moves a projector by about 1e-11. The dynamical matrix is a first-order observable of a ground state converged to 1e-12 Ry and follows the eigenvalue rule of the direct comparison. An eigenvalue of the mass-scaled Hermitian matrix moves by at most the norm of its perturbation. The squared-frequency bound takes that norm from the element tolerance, with the mass in Rydberg atomic units. The reference value is the signed square of the XML frequency, converted with the constants of the pinned module. The residual norm is a first-order quantity limited by the square root of the SCF threshold. The other allowances follow the printed resolution: four decimals for the Ewald parameter, four significant digits for the threshold and the squared residual and one decimal for the average iteration count. Printed decimals are judged in exact rational arithmetic.
 
-The report lists the frequencies of both programs without judging them, because their error has no bound near zero. Eigenvectors are not compared, because degenerate modes have no unique basis. The comparison covers the dynamical matrix at the Gamma point for norm-conserving potentials and one spin channel. It does not cover other q points, the dielectric tensor or effective charges.
+The report lists the frequencies of both programs without judging them, because their error has no bound near zero. The displacements of the modes are compared in the written files. The comparison covers norm-conserving potentials and one spin channel.
 
-With GNU Fortran 11.4.1 and Rust 1.98.0, the four cells without point symmetry and with the local-density approximation passed in all four build pairs. Both programs stopped the SCF cycle at the same iteration (12, 12, 13 and 14) and took seven DFPT iterations for every representation. The largest absolute differences were 1.2e-13 Ry/bohr² after `dynmat0`, 1.9e-9 Ry/bohr² in the contribution of one representation, 9.3e-10 Ry/bohr² in the Cartesian matrix and 8.3e-15 Ry² in the squared frequencies. The three Si inputs stay below 5e-15 Ry/bohr² in every matrix. Against the printed history, the solver threshold differs by at most 3.9e-7, the residual norm by at most 9.4e-7 and the average solver iteration count by 0.05. Each of these lies within the printed resolution.
+### Written files
 
-The three local-density cells with point symmetry also passed in all four build pairs. The programs agree in the SCF iterations (12, 11 and 15), the representations and their DFPT iterations (five or six for each). The projectors differ by at most 6.7e-16. In `si_c2h`, where every representation has dimension one, the matrices differ by at most 4.7e-15 Ry/bohr². In the two cells with threefold representations the largest differences are 1.6e-6 Ry/bohr² in the contribution of one representation, 1.2e-6 Ry/bohr² in the Cartesian matrix and 9.5e-11 Ry² in the squared frequencies. The basis of the degenerate patterns follows roundoff, and the truncation error of the solver follows that basis.
+The phonon and dispersion drivers also compare every file that `ph.x` writes for the programs after it, as text or XML. The names of the files, their text and integers and the last column, the number of decimals and the form of each real number are exact. A printed value may differ by one unit of its last digit and, in addition, by the allowance of its kind before printing.
 
-The cells with PBE and the metals passed in all four build pairs as well, with the same iteration counts and mixing factors. The largest differences in any matrix are 1.8e-12 Ry/bohr² for `si_nlcc_pbe`, 4.8e-10 Ry/bohr² for `mgo` and 8.5e-15 Ry/bohr² for the three Al cells. The Fermi energy shifts reach 3.8e-3 Ry/bohr and agree within 5.0e-8 Ry/bohr, the rounding of the printed values. The cell `mgo_sym` with threefold representations differs by at most 9.0e-7 Ry/bohr² in the contribution of one representation and 7.1e-7 Ry/bohr² in the Cartesian matrix.
+| Numbers in the files | Allowance before printing |
+| --- | ---: |
+| Crystal, masses and q points | 1e-13 × the larger of one and the value |
+| Matrices, tensors and squared frequencies | the limits above |
+| Displacements of the modes | 4 E / gap |
 
-A separate diagnostic run repeated the four cells with degenerate representations at `tr2_ph = 1e-18`. The Cartesian matrices then differ by at most 1.2e-9 Ry/bohr² for `si_sym`, 3.1e-9 Ry/bohr² for `mgo_pz_sym` and 2.3e-8 Ry/bohr² for `mgo_sym`. At `tr2_ph = 1e-14` the two original builds already differ from each other by up to 9.1e-7 Ry/bohr² for `mgo_pz_sym`. The larger differences of the cells with threefold representations are therefore truncation errors of the response iteration. The twofold representations of `al2_sym` agree within 3e-15 Ry/bohr² at both thresholds.
+Degenerate modes have no unique basis. The driver therefore multiplies the displacements by the square roots of the masses, normalizes them and compares the projector on each group of modes. E is the limit of the squared frequencies, a group ends at a gap above 100 E, and the gap in the limit is the distance to the next group.
 
-With `search_sym` the name of the point group and the label of every mode agree in the twelve cells that use it, in all four build pairs. The names of the displacement patterns occur as often as those of the modes. These cells belong to the groups C_1, C_2h, C_4v and O_h. The character tables of the other groups have unit tests but no comparison with the original.
+### Grids and lists of q points
+
+The dispersion driver sets `ldisp=.true.`. Both programs reduce a uniform grid by the symmetry of the crystal or read a list with `qplot`. The list, the order of each small group and the size of each star must agree with each other and with the values that follow from the crystal. All rules above apply at every computed q point. At the zone center of an insulator `ldisp` implies the dielectric tensor and both kinds of effective charges.
+
+| Case | q points |
+| --- | --- |
+| `si_sym`, `mgo_sym` | The three points of a 2×2×2 grid |
+| `al2_sym` | The three points of a 1×2×2 grid of a metal |
+| `si_c2h_part` | Two of the six points of a 2×2×2 grid, selected with `start_q` and `last_q` |
+| `si_c2h_path` | Three points from the input with the zone center in the second place |
+
+### Programs that read the written matrices
+
+The drivers `dynmat`, `q2r` and `matdyn` give the same matrices or force constants of the public examples to both programs and compare the exit status, all output files and all messages as described above. The allowances are near the binary64 roundoff, because both programs start from the same decimal numbers.
+
+| Driver | Numbers | Allowance before printing |
+| --- | --- | ---: |
+| `q2r` | Force constants, transformed linewidths and effective charges | 1e-14 |
+| `q2r` | Sum of the imaginary parts | 2e-12 |
+| `dynmat` | Squared frequencies | E = 1e-13 of the largest one |
+| `dynmat` | Sums over a group of modes: projector, activities and mode charges | 4 E / gap |
+| `matdyn` | Squared frequencies | E = 1e-13 of the largest one, 1e-11 with constants that each program wrote |
+| `matdyn` | Projectors and linewidths of a group | 4 E / gap |
+| `matdyn` | Energies of a density of states | the largest change s of a frequency that E allows |
+| `matdyn` | Densities of states and Eliashberg functions | s times the largest slope within two rows |
+
+The inputs include 22 errors that stop the original. The Rust program must stop with the same exit status and the same text. In a few situations rounding errors or unset variables decide the output of the original, for example the broadened density of states of a crystal with degenerate modes. The drivers list these situations at their head and leave them out.
+
+### From the ground state to interpolated frequencies
+
+In the interpolation driver each side runs its programs one after the other with the inputs [grid.in](tests/ph/grid.in), [q2r.in](tests/ph/q2r.in) and [matdyn.in](tests/ph/matdyn.in), and every program reads what the ones before it wrote on the same side. The limits follow from those of the matrices: √2 × 3e-6 Ry/bohr² for a force constant and, in an insulator, 1e-5 Ry/bohr² more for the long-range part that `q2r` subtracts. The norm of the matrix at any q point changes at most by 3 nat √N times this limit, where N counts the cells of the grid, which bounds the squared frequencies.
+
+### Results
+
+With GNU Fortran 10.3.0 and Rust 1.98.1, all inputs of the six drivers passed against both builds of the original. In the crystals without degenerate bands both programs take the same SCF and DFPT iterations at every q point. These are the largest differences there.
+
+| Observable | Largest difference |
+| --- | ---: |
+| Matrix after `dynmat0` | 1.0e-13 Ry/bohr² |
+| Contribution of one representation, MgO with PBE | 6.2e-10 Ry/bohr² |
+| Contribution of one representation, other crystals | 2.0e-11 Ry/bohr² |
+| Band energy at k and k+q | 6.0e-15 Ry |
+| Occupation of a metal at k and k+q | 1.9e-14 |
+| Dielectric tensor | 5.1e-12 |
+| Effective charges | 1.5e-11 |
+| Fermi energy shift, whose printed digits limit the comparison | 5.0e-8 Ry/bohr |
+
+In the cubic crystals roundoff selects the basis of degenerate patterns and bands, and the truncation error of the solver follows that basis. The contribution of one representation differs by at most 2.1e-7 Ry/bohr² there, except at one q point of the MgO grid, where the difference is 1.6e-6 Ry/bohr². The O3 build of the original stops one of its DFPT cycles a step earlier at this point than the O0 build and the Rust program. The dielectric tensors differ by at most 1.2e-10 and the effective charges by at most 3.4e-9. An earlier diagnostic run at `tr2_ph = 1e-14` showed differences of up to 9.1e-7 Ry/bohr² between the two original builds for `mgo_pz_sym`.
+
+The point group and the label of every mode agree in all cases that have them. The groups are C_1, C_i, C_2h, C_2v, C_4v, D_3d, D_4h and O_h. The character tables of the other groups have unit tests but no comparison with the original.
+
+The messages and files of `q2r`, `dynmat` and `matdyn` agree within the printed digits. After whole calculations the force constants of MgO differ by at most 4.0e-7 Ry/bohr² and the interpolated squared frequencies by at most 0.80 cm⁻², where the limits are 1.4e-5 Ry/bohr² and 249 cm⁻². For Si and Al the squared frequencies differ by at most 7.3e-11 cm⁻².
 
 ## Serial electronic states
 

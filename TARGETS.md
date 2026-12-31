@@ -16,13 +16,13 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `KCW` | 0 / 189 | 0.00% | 0 | 0 | 0 |
 | `KS_Solvers` | 2 / 28 | 7.14% | 1 | 1 | 0 |
 | `LAXlib` | 1 / 39 | 2.56% | 1 | 0 | 0 |
-| `LR_Modules` | 38 / 79 | 48.10% | 12 | 21 | 5 |
-| `Modules` | 37 / 205 | 18.05% | 23 | 9 | 5 |
+| `LR_Modules` | 38 / 79 | 48.10% | 12 | 26 | 0 |
+| `Modules` | 37 / 205 | 18.05% | 23 | 11 | 3 |
 | `NEB` | 12 / 38 | 31.58% | 12 | 0 | 0 |
-| `PHonon` | 73 / 260 | 28.08% | 19 | 35 | 19 |
+| `PHonon` | 73 / 260 | 28.08% | 21 | 52 | 0 |
 | `PIOUD` | 0 / 22 | 0.00% | 0 | 0 | 0 |
 | `PP` | 4 / 150 | 2.67% | 4 | 0 | 0 |
-| `PW` | 78 / 325 | 24.00% | 52 | 18 | 8 |
+| `PW` | 78 / 325 | 24.00% | 52 | 24 | 2 |
 | `PWCOND` | 0 / 44 | 0.00% | 0 | 0 | 0 |
 | `QEHeat` | 0 / 19 | 0.00% | 0 | 0 | 0 |
 | `TDDFPT` | 0 / 87 | 0.00% | 0 | 0 | 0 |
@@ -47,4 +47,4 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `install` | 0 / 13 | 0.00% | 0 | 0 | 0 |
 | `pseudo` | 0 / 1 | 0.00% | 0 | 0 | 0 |
 | `test-suite` | 0 / 50 | 0.00% | 0 | 0 | 0 |
-| `upflib` | 33 / 61 | 54.10% | 16 | 14 | 3 |
+| `upflib` | 33 / 61 | 54.10% | 16 | 16 | 1 |

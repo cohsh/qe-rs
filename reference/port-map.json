@@ -20637,7 +20637,7 @@
       ],
       "source_blob": "c9abf2cbab3ef5693f1e2b3664e5cbb4ae2c49a5",
       "source_path": "PW/src/start_k.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "init_start_k",
         "reset_grid"
@@ -20650,7 +20650,7 @@
       ],
       "source_blob": "d60232981eed10c7b5f35dd5c72dcdb29d671801",
       "source_path": "upflib/upf_ions.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "n_atom_wfc"
       ],
@@ -20662,7 +20662,7 @@
       ],
       "source_blob": "c71979c8d35811d701e6e0c1fc4af4a79a3f5bd3",
       "source_path": "upflib/atwfc_mod.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "init_tab_atwfc",
         "interp_atwfc",
@@ -20678,7 +20678,7 @@
       ],
       "source_blob": "33762a008ce31d29473a74ad96eebfdcba988385",
       "source_path": "Modules/atomic_wfc_mod.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "atomic_wfc_acc",
         "atomic_wfc_lsda"
@@ -20691,7 +20691,7 @@
       ],
       "source_blob": "6f2132a123e00f128b37189cdf736b7a78cca222",
       "source_path": "PW/src/atomic_wfc.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "atomic_wfc"
       ],
@@ -20703,7 +20703,7 @@
       ],
       "source_blob": "ef29702b4337a21055ed6bc2df60661b807ce755",
       "source_path": "LR_Modules/set_small_group_of_q.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "set_small_group_of_q",
         "smallg_q"
@@ -20716,7 +20716,7 @@
       ],
       "source_blob": "68e9ae5ec4e22da90d9d3e03f459a095161271d0",
       "source_path": "PW/src/set_kplusq.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "set_kplusq"
       ],
@@ -20728,7 +20728,7 @@
       ],
       "source_blob": "06e2758081fd136531b3d91598c2b37b4d434719",
       "source_path": "LR_Modules/setup_nscf.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "setup_nscf"
       ],
@@ -20740,7 +20740,7 @@
       ],
       "source_blob": "383d4a896b1e6b5f9280a7e9bf186e31cd49f143",
       "source_path": "LR_Modules/non_scf_ph.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "non_scf_ph"
       ],
@@ -20752,7 +20752,7 @@
       ],
       "source_blob": "43d9e50319fb5fbb8597675cc9cccf8a018ff6d3",
       "source_path": "LR_Modules/c_bands_ph.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "c_bands_nscf_ph"
       ],
@@ -20764,7 +20764,7 @@
       ],
       "source_blob": "bca8ea560e266aeefcab0d7455888d8f71c07812",
       "source_path": "PHonon/PH/run_nscf.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "run_nscf"
       ],
@@ -20776,7 +20776,7 @@
       ],
       "source_blob": "baf876e8cdab85bf8ddb89352d3fac5a9c7ef913",
       "source_path": "PHonon/PH/init_representations.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "init_representations"
       ],
@@ -20788,7 +20788,7 @@
       ],
       "source_blob": "04b29526e39b97ddbc1b65512b582d4a722b086c",
       "source_path": "PW/src/commutator_Hx_psi.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "commutator_Hx_psi"
       ],
@@ -20800,7 +20800,7 @@
       ],
       "source_blob": "690c51d4c1103ca0330904c0c8f268489e78146c",
       "source_path": "PHonon/PH/phescf.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "phescf"
       ],
@@ -20812,7 +20812,7 @@
       ],
       "source_blob": "70db9edc34bea4b67a5dddd500c2783b24a229d4",
       "source_path": "PHonon/PH/solve_e.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "solve_e"
       ],
@@ -20824,7 +20824,7 @@
       ],
       "source_blob": "567d246fc8b8a56139fe27ba6f180ecc2c4012fd",
       "source_path": "PHonon/PH/dvpsi_e.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "dvpsi_e"
       ],
@@ -20836,7 +20836,7 @@
       ],
       "source_blob": "154860a311bb810ab7150721ccdad5578320ddc0",
       "source_path": "PHonon/PH/dielec.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "dielec"
       ],
@@ -20848,7 +20848,7 @@
       ],
       "source_blob": "1d66e4bb3eb460b470657ff77e5d933afd3f2a66",
       "source_path": "PHonon/PH/zstar_eu.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "zstar_eu"
       ],
@@ -20860,7 +20860,7 @@
       ],
       "source_blob": "e9ed69e4cc193c63988dccdcb2542907ab52f3e7",
       "source_path": "PHonon/PH/q_points.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "q_points"
       ],
@@ -20872,7 +20872,7 @@
       ],
       "source_blob": "68a1204c98777530c09a39493f07479d45951738",
       "source_path": "PHonon/PH/check_initial_status.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "check_initial_status"
       ],
@@ -20884,7 +20884,7 @@
       ],
       "source_blob": "1d75f1c90ab14147c4accc235be1b1098aec7de1",
       "source_path": "PHonon/PH/prepare_q.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "prepare_q"
       ],
@@ -20896,7 +20896,7 @@
       ],
       "source_blob": "1187c7b83a24ec6bea3bdcefc63f07f6ce4bfbf3",
       "source_path": "PHonon/PH/add_zstar_ue.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "add_zstar_ue"
       ],
@@ -20908,7 +20908,7 @@
       ],
       "source_blob": "4e956f56cb7d90be6e20dc1fca602fb065b6d436",
       "source_path": "PHonon/PH/sym_and_write_zue.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "sym_and_write_zue"
       ],
@@ -20920,7 +20920,7 @@
       ],
       "source_blob": "266eac1bc873d5d7293a289401c70303a9b146cc",
       "source_path": "PHonon/PH/io_dyn_mat.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "write_dyn_mat_header",
         "write_dyn_mat",
@@ -20942,7 +20942,7 @@
       ],
       "source_blob": "07570d54cc24f38264e4f0f2c5a05a536e4514fa",
       "source_path": "PHonon/PH/io_dyn_mat_old.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "write_dyn_on_file",
         "write_old_dyn_mat_head",
@@ -20956,7 +20956,7 @@
       ],
       "source_blob": "26bcf0852c98a4ecfdd4301d82571bf58032fd2b",
       "source_path": "PHonon/PH/write_eigenvectors.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "write_eigenvectors",
         "writemodes",
@@ -20971,7 +20971,7 @@
       ],
       "source_blob": "2e92437b6fd4e2bb550df856da95dd97487703ac",
       "source_path": "Modules/has_xml.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "has_xml"
       ],
@@ -20983,7 +20983,7 @@
       ],
       "source_blob": "6c2242ada40ab968d475cc6d39cc199c9a53c047",
       "source_path": "PHonon/PH/write_qplot_data.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "write_qplot_data"
       ],
@@ -20995,7 +20995,7 @@
       ],
       "source_blob": "4c11efd53c129aac3a2ef0e26188f3202aa716a4",
       "source_path": "PHonon/PH/write_epsilon_and_zeu.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "write_epsilon_and_zeu"
       ],
@@ -21008,7 +21008,7 @@
       ],
       "source_blob": "96042b6a164825c601a05bde9569228f0e3a21bd",
       "source_path": "LR_Modules/dynmat_sub.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "readmat2",
         "RamanIR",
@@ -21028,7 +21028,7 @@
       ],
       "source_blob": "ba6437ecfc6635771c0fa8bfde1668be77f40405",
       "source_path": "PHonon/PH/q2r.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_program": "q2r",
       "translated_routines": [],
       "whole_source_implemented": false
@@ -21040,7 +21040,7 @@
       ],
       "source_blob": "f537321a0c9f26dc58fe7219c9afb411fb48da74",
       "source_path": "PHonon/PH/dynmat.f90",
-      "status": "implemented",
+      "status": "numerically_validated",
       "translated_program": "dynmat",
       "translated_routines": [],
       "whole_source_implemented": false
@@ -21051,7 +21051,7 @@
       ],
       "source_blob": "92099bef279b06687977d8dd0c6a57f7f85f30c5",
       "source_path": "PW/src/wsweight.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "wsinit",
         "wsweight"
@@ -21064,7 +21064,7 @@
       ],
       "source_blob": "3f16df1195bbd2317c305b68dcf6d0eccaaf9976",
       "source_path": "PW/src/tetra.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "tetra_init"
       ],
@@ -21087,7 +21087,10 @@
     "JDOS_Gaus.x",
     "memory_pw4gww.x",
     "abcoeff_to_eps.x",
-    "plotproj.x"
+    "plotproj.x",
+    "dynmat.x",
+    "q2r.x",
+    "matdyn.x"
   ],
   "upstream_commit": "9f93ddec427d2b9a45bb72d828c6d324f62fcabd",
   "whole_project_complete": false
