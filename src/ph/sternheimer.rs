@@ -7,12 +7,12 @@
 //! Quantum ESPRESSO group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
-//! Fixed and smeared occupations, one spin channel, one spinor component,
-//! complex k points and q=0 are translated: ikks(ik)=ikqs(ik)=ik and evq is
-//! evc. Tetrahedra, two chemical potentials, the Gamma-only algorithm,
-//! ultrasoft and PAW terms, Hubbard terms, noncollinear magnetism, task
-//! groups and MPI reductions are not included. k-point arguments are
-//! zero-based, band and plane-wave counts keep their Fortran meaning.
+//! Fixed and smeared occupations, one spin channel, one spinor component
+//! and complex k points are translated. Tetrahedra, two chemical
+//! potentials, the Gamma-only algorithm, ultrasoft and PAW terms, Hubbard
+//! terms, noncollinear magnetism, task groups and MPI reductions are not
+//! included. k-point arguments are zero-based, band and plane-wave counts
+//! keep their Fortran meaning.
 
 #![allow(
     clippy::too_many_arguments,
@@ -30,6 +30,7 @@ use crate::precision::{
 use crate::pw::cartesian_column;
 use crate::pw::electrons::{Result, StationaryIons};
 use crate::pw::fft_scalar_FFTW::storage;
+use crate::pw::fft_wave::WaveMap;
 use crate::pw::hamiltonian::LocalHamiltonian;
 use crate::pw::nonlocal::{dimension, product, s_psi};
 use crate::pw::read_namelists_module::Smearing;
@@ -40,13 +41,15 @@ const ZERO: Z = Z { re: 0.0, im: 0.0 };
 
 /// Rust owner for the ground-state module variables read by the response
 /// routines: evc(npwx,nbnd,nks), et(nbnd,nks), the scalar potential vrs,
-/// the Fermi energy ef in Ry, nbnd_occ and alpha_pv.
+/// the Fermi energy ef in Ry, nbnd_occ and alpha_pv. Every point k is
+/// followed by k+q in the list unless lgamma is set.
 pub struct GroundState<'a> {
     pub ions: &'a StationaryIons,
     pub evc: &'a [Z],
     pub et: &'a [f64],
     pub vrs: &'a [f64],
     pub ef: f64,
+    pub lgamma: bool,
     pub nbnd: usize,
     pub nbnd_occ: Vec<usize>,
     pub alpha_pv: f64,
@@ -59,10 +62,14 @@ impl<'a> GroundState<'a> {
         et: &'a [f64],
         vrs: &'a [f64],
         ef: f64,
+        lgamma: bool,
     ) -> Result<Self> {
         let nks = ions.points.len();
         if nks == 0 || et.is_empty() || et.len() % nks != 0 {
             return Err("expected the same number of bands at every k point".into());
+        }
+        if !lgamma && nks % 2 != 0 {
+            return Err("expected pairs of k and k+q points".into());
         }
         let nbnd = et.len() / nks;
         let npwx = ions.basis.npwx() as usize;
@@ -76,6 +83,7 @@ impl<'a> GroundState<'a> {
             et,
             vrs,
             ef,
+            lgamma,
             nbnd,
             nbnd_occ,
             alpha_pv,
@@ -86,9 +94,20 @@ impl<'a> GroundState<'a> {
         self.ions.basis.npwx() as usize
     }
 
-    /// At q=0 every k point is its own k+q partner.
+    /// The number of k points of the response, without the points k+q.
     pub fn nksq(&self) -> usize {
-        self.ions.points.len()
+        let nks = self.ions.points.len();
+        if self.lgamma { nks } else { nks / 2 }
+    }
+
+    /// The position of the k point ik of the response in the whole list.
+    pub fn ikks(&self, ik: usize) -> usize {
+        if self.lgamma { ik } else { 2 * ik }
+    }
+
+    /// The position of its partner k+q.
+    pub fn ikqs(&self, ik: usize) -> usize {
+        if self.lgamma { ik } else { 2 * ik + 1 }
     }
 
     pub fn ngk(&self, ik: usize) -> usize {
@@ -252,12 +271,14 @@ fn metallic_projection(
     Ok((wg1, wwg))
 }
 
-/// One k point of the unperturbed Hamiltonian with its wave FFT map,
-/// kinetic energies and projectors.
+/// The unperturbed Hamiltonian at k+q, with its wave FFT map, kinetic
+/// energies and projectors, and the FFT map of the orbitals at k.
 pub struct KOperator<'a> {
     pub ground: &'a GroundState<'a>,
     pub ik: usize,
-    pub(super) h: LocalHamiltonian<'a>,
+    h: LocalHamiltonian<'a>,
+    /// The same at k when it differs from k+q.
+    h_k: Option<LocalHamiltonian<'a>>,
 }
 
 impl<'a> KOperator<'a> {
@@ -265,11 +286,27 @@ impl<'a> KOperator<'a> {
         if ik >= ground.nksq() {
             return Err("k point outside the response list".into());
         }
-        let h = ground
-            .ions
-            .basis
-            .at_k(dimension(ik + 1)?, ground.ions.tpiba2)?;
-        Ok(Self { ground, ik, h })
+        let (ikk, ikq) = (ground.ikks(ik), ground.ikqs(ik));
+        let ions = ground.ions;
+        let at = |ik: usize| -> Result<LocalHamiltonian<'a>> {
+            Ok(ions.basis.at_k(dimension(ik + 1)?, ions.tpiba2)?)
+        };
+        let h = at(ikq)?;
+        let mut h_k = None;
+        if ikk != ikq {
+            h_k = Some(at(ikk)?);
+        }
+        Ok(Self { ground, ik, h, h_k })
+    }
+
+    /// The FFT map of the plane waves k+G.
+    pub(super) fn wave_k(&self) -> &WaveMap<'_> {
+        self.h_k.as_ref().unwrap_or(&self.h).wave()
+    }
+
+    /// The FFT map of the plane waves k+q+G.
+    pub(super) fn wave_kplusq(&self) -> &WaveMap<'_> {
+        self.h.wave()
     }
 
     /// g2kin at k+q in Ry.
@@ -306,8 +343,9 @@ impl<'a> KOperator<'a> {
         let mut hpsi = vec![ZERO; size];
         let mut spsi = vec![ZERO; size];
         ah.fill(ZERO);
+        // current_k = ikqs(ik)
         ground.ions.action(
-            &ground.ions.points[ik],
+            &ground.ions.points[ground.ikqs(ik)],
             &self.h,
             ground.vrs,
             npwx,
@@ -340,9 +378,10 @@ impl<'a> KOperator<'a> {
         let ground = self.ground;
         let npwx = ground.npwx();
         let nbnd = ground.nbnd;
-        let evq = ground.evc_k(self.ik);
+        let ikq = ground.ikqs(self.ik);
+        let evq = ground.evc_k(ikq);
         let mut ps = vec![ZERO; product(nbnd, m)?];
-        let k = ground.nbnd_occ[self.ik];
+        let k = ground.nbnd_occ[ikq];
         let (n_, m_, k_, npwx_, nbnd_) = (
             dimension(n)?,
             dimension(m)?,
@@ -469,11 +508,11 @@ impl<'a> KOperator<'a> {
             return Err("cft_wave: truncated coefficient column".into());
         }
         if isw == 1 {
-            let npw = ground.ngk(ik);
-            self.h.wave().invfft_wave(&evc_g[..npw], evc_r)?;
+            let npw = ground.ngk(ground.ikks(ik));
+            self.wave_k().invfft_wave(&evc_g[..npw], evc_r)?;
         } else if isw == -1 {
-            let npwq = ground.ngk(ik);
-            self.h.wave().fwfft_wave(&mut evc_g[..npwq], evc_r)?;
+            let npwq = ground.ngk(ground.ikqs(ik));
+            self.wave_kplusq().fwfft_wave(&mut evc_g[..npwq], evc_r)?;
         } else {
             return Err("cft_wave: Wrong value for isw".into());
         }

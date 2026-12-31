@@ -22,7 +22,7 @@ use super::geometry::{
     scompact_dyn,
 };
 use super::phonon::Phonon;
-use super::symmetry::{ModeSymmetry, Star, Symmetry, star_q1, symdyn_munu_new};
+use super::symmetry::{Star, Symmetry, star_q1, symdyn_munu_new};
 use crate::constants::{AMU_RY, RY_TO_CMM1, RY_TO_THZ};
 use crate::fortran::Complex64 as Z;
 use crate::precision::{complex_product, complex_quotient};
@@ -48,26 +48,16 @@ impl Phonon<'_> {
     /// representations of the normal modes.
     pub fn dynmatrix_new(&mut self) -> Result<(Vec<StarMatrix>, Vec<f64>, Vec<[f64; 2]>, Vec<Z>)> {
         let ions = self.ground.ions;
-        let nat = dimension(self.nat)?;
-        let group = self.group.view(&ions.cell.at, &ions.bg);
-        let context = ModeSymmetry {
-            group: &group,
-            xq: self.control.xq,
-            rtau: &self.group.rtau,
-            irt: &self.group.irt,
-            nat,
-            nsymq: dimension(self.control.nsymq)?,
-            irotmq: self.group.irotmq,
-            minus_q: self.control.minus_q,
-        };
+        let (group, irt) = (ions.symmetry.view(), ions.symmetry.atom_images());
+        let context = self.group.context(&group, irt, self.control.xq)?;
         // From here on dyn is in the Cartesian basis.
         symdyn_munu_new(&mut self.r#dyn, &self.u, &context)?;
         let star = star_q1(self.control.xq, &group)?;
         let matrices = q2qstar_ph(
             &mut self.r#dyn,
             &group,
-            nat,
-            &self.group.irt,
+            context.nat,
+            irt,
             &self.group.rtau,
             &star,
         )?;

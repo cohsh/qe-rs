@@ -19,6 +19,7 @@ pub mod fqha;
 pub mod geometry;
 pub mod ifconstants;
 mod incdrhoscf_mod;
+mod init_representations;
 pub mod irreps;
 pub mod lambda;
 mod localdos_mod;
@@ -28,8 +29,10 @@ pub mod response;
 pub mod response_kernels;
 pub mod response_operators;
 pub mod rigid;
+mod run_nscf;
 mod set_small_group_of_q;
 pub mod setup_dgc;
+mod setup_nscf;
 pub mod sternheimer;
 pub mod symmetry;
 

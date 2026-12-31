@@ -6,11 +6,9 @@
 //! group. LR_Modules/symdvscf.f90, Copyright (C) 2001 PWSCF group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
-//! One spin channel on a single FFT grid. PAW mixing, the image of a q
-//! point away from the zone center under time reversal and MPI reductions
-//! are not included. The mixing history that
-//! the original keeps in a scratch file stays in memory with the same
-//! arithmetic.
+//! One spin channel on a single FFT grid. PAW mixing and MPI reductions
+//! are not included. The mixing history that the original keeps in a
+//! scratch file stays in memory with the same arithmetic.
 
 #![allow(
     clippy::too_many_arguments,
@@ -18,6 +16,7 @@
     reason = "Keep the original argument lists and loop order"
 )]
 
+use super::geometry::hermitian_average;
 use super::setup_dgc::GradientResponse;
 use crate::blas::{DCOPY, DDOT, DNRM2, DSCAL};
 use crate::constants::tpi;
@@ -42,7 +41,8 @@ pub struct ResponseControl {
     pub nsymq: usize,
     pub minus_q: bool,
     pub lr_npert: usize,
-    /// The operations of the small group of q, read when nsymq exceeds one.
+    /// The operations of the small group of q, read when nsymq exceeds one
+    /// and when minus_q holds away from the zone center.
     pub symmetry: Option<ResponseSymmetry>,
     /// upert_mq(lr_npert,lr_npert) of the current perturbations, the matrix
     /// of the operation that sends q to -q + G. Present with minus_q.
@@ -70,6 +70,10 @@ pub struct ResponseSymmetry {
     pub t_rev: Vec<i32>,
     /// gi(3,nsymq): S q = q + G, Cartesian in units of 2 pi / alat.
     pub gi: Vec<[f64; 3]>,
+    /// gimq(3): S(irotmq) q = -q + G, read with minus_q.
+    pub gimq: [f64; 3],
+    /// The one-based operation irotmq.
+    pub irotmq: i32,
     /// Direct lattice vectors at(3,3) in units of alat.
     pub at: [[f64; 3]; 3],
     /// FFT dimensions nr1, nr2 and nr3.
@@ -252,31 +256,54 @@ pub fn psymdvscf(control: &ResponseControl, dvtosym: &mut [Z]) -> Result<()> {
     symdvscf(control, dvtosym)
 }
 
+/// Visit the points of an nr1 x nr2 x nr3 grid in storage order. Every
+/// phase starts at one and is multiplied by term(:,isym) along the axes.
+fn visit_grid(
+    [nr1, nr2, nr3]: [i32; 3],
+    term: &[[Z; 3]],
+    mut visit: impl FnMut(usize, [i32; 3], &[Z]) -> Result<()>,
+) -> Result<()> {
+    let step = |phase: &mut [Z], axis: usize| {
+        for (value, term) in phase.iter_mut().zip(term) {
+            *value = complex_product(*value, term[axis]);
+        }
+    };
+    let mut phase = vec![Z::from_real(1.0); term.len()];
+    let mut point = 0;
+    for k in 1..=nr3 {
+        for j in 1..=nr2 {
+            for i in 1..=nr1 {
+                visit(point, [i, j, k], &phase)?;
+                step(&mut phase, 0);
+                point += 1;
+            }
+            step(&mut phase, 1);
+        }
+        step(&mut phase, 2);
+    }
+    Ok(())
+}
+
 /// Symmetrize lr_npert responses on (nr1,nr2,nr3,1,lr_npert) with respect
-/// to the small group of q. The time-reversal image of a q point away from
-/// the zone center is not translated.
+/// to the small group of q and to the operation that sends q to -q + G.
 pub fn symdvscf(control: &ResponseControl, dvtosym: &mut [Z]) -> Result<()> {
     let npert = control.lr_npert;
     if npert == 0 || dvtosym.len() % npert != 0 {
         return Err("symdvscf: inconsistent array extents".into());
     }
-    if control.nsymq == 1 && !control.minus_q {
-        return Ok(());
-    }
-    if control.minus_q {
-        if control.lgamma {
-            for value in dvtosym.iter_mut() {
-                *value = Z {
-                    re: value.re,
-                    im: 0.0,
-                };
-            }
-        } else {
-            return Err("symdvscf: the -q+G image is not ported".into());
-        }
-    }
     let nsymq = control.nsymq;
-    if nsymq == 1 {
+    let mut image = control.minus_q;
+    if image && control.lgamma {
+        // Special case: q = Gamma. S(irotmq) = I, Gi = 0.
+        for value in dvtosym.iter_mut() {
+            *value = Z {
+                re: value.re,
+                im: 0.0,
+            };
+        }
+        image = false;
+    }
+    if nsymq == 1 && !image {
         return Ok(());
     }
     let Some(group) = &control.symmetry else {
@@ -307,67 +334,80 @@ pub fn symdvscf(control: &ResponseControl, dvtosym: &mut [Z]) -> Result<()> {
     let (s_scaled, ftau) = scale_sym_ops(&group.s, &group.ft, nr1, nr2, nr3)?;
     let at = &group.at;
     // term(:,isym): the phase step of S q = q + G along each grid axis.
-    let term: Vec<[Z; 3]> = group
-        .gi
-        .iter()
-        .map(|gi| {
-            std::array::from_fn(|axis| {
-                let gf = gi[0] * at[axis][0] * n[axis]
-                    + gi[1] * at[axis][1] * n[axis]
-                    + gi[2] * at[axis][2] * n[axis];
-                Z {
-                    re: gf.cos(),
-                    im: gf.sin(),
-                }
-            })
+    let term = |gi: &[f64; 3]| -> [Z; 3] {
+        std::array::from_fn(|axis| {
+            let gf = gi[0] * at[axis][0] * n[axis]
+                + gi[1] * at[axis][1] * n[axis]
+                + gi[2] * at[axis][2] * n[axis];
+            Z {
+                re: gf.cos(),
+                im: gf.sin(),
+            }
         })
-        .collect();
-    let step = |phase: &mut [Z], axis: usize| {
-        for (value, term) in phase.iter_mut().zip(&term) {
-            *value = complex_product(*value, term[axis]);
+    };
+    // sum(ipert) = sum_jpert upert(jpert,ipert) dv(ri,rj,rk,jpert) phase
+    let rotated_sum = |isym: usize,
+                       [i, j, k]: [i32; 3],
+                       upert: &[Z],
+                       dv: &[Z],
+                       phase: Z,
+                       sum: &mut [Z]|
+     -> Result<()> {
+        let (ri, rj, rk) = rotate_grid_point(&s_scaled[isym], &ftau[isym], i, j, k, nr1, nr2, nr3);
+        let rotated = usize::try_from((ri - 1) + nr1 * ((rj - 1) + nr2 * (rk - 1)))?;
+        sum.fill(ZERO);
+        for ipert in 0..npert {
+            for jpert in 0..npert {
+                let factor =
+                    complex_product(upert[jpert + npert * ipert], dv[rotated + nnr * jpert]);
+                sum[ipert] = complex_sum(sum[ipert], complex_product(factor, phase));
+            }
         }
+        Ok(())
     };
     let mut dvsym = vec![ZERO; dvtosym.len()];
     let mut add_dvsym = vec![ZERO; npert];
-    let mut phase = vec![Z::from_real(1.0); nsymq];
-    let mut point = 0;
-    for k in 1..=nr3 {
-        for j in 1..=nr2 {
-            for i in 1..=nr1 {
-                for isym in 0..nsymq {
-                    let (ri, rj, rk) =
-                        rotate_grid_point(&s_scaled[isym], &ftau[isym], i, j, k, nr1, nr2, nr3);
-                    let rotated = usize::try_from((ri - 1) + nr1 * ((rj - 1) + nr2 * (rk - 1)))?;
-                    add_dvsym.fill(ZERO);
-                    for ipert in 0..npert {
-                        for jpert in 0..npert {
-                            let upert = group.upert[jpert + npert * (ipert + npert * isym)];
-                            add_dvsym[ipert] = complex_sum(
-                                add_dvsym[ipert],
-                                complex_product(
-                                    complex_product(upert, dvtosym[rotated + nnr * jpert]),
-                                    phase[isym],
-                                ),
-                            );
-                        }
-                    }
-                    for ipert in 0..npert {
-                        let value = if group.t_rev[isym] == 0 {
-                            add_dvsym[ipert]
-                        } else {
-                            add_dvsym[ipert].conj()
-                        };
-                        let sum = &mut dvsym[point + nnr * ipert];
-                        *sum = complex_sum(*sum, value);
-                    }
-                }
-                step(&mut phase, 0);
-                point += 1;
-            }
-            step(&mut phase, 1);
+    if image {
+        // Symmetrize with respect to S(irotmq)*q = -q + Gi, time reversal
+        // together with the spatial symmetry S(irotmq).
+        let irotmq = usize::try_from(group.irotmq - 1)?;
+        let upert_mq = control.upert_mq.as_deref().unwrap_or_default();
+        if irotmq >= nsymq || upert_mq.len() != npert * npert {
+            return Err("symdvscf: inconsistent image of -q+G".into());
         }
-        step(&mut phase, 2);
+        visit_grid(group.nr, &[term(&group.gimq)], |point, r, phase| {
+            rotated_sum(irotmq, r, upert_mq, dvtosym, phase[0], &mut add_dvsym)?;
+            for ipert in 0..npert {
+                let at_r = point + nnr * ipert;
+                dvsym[at_r] = hermitian_average(dvtosym[at_r], add_dvsym[ipert]);
+            }
+            Ok(())
+        })?;
+        dvtosym.copy_from_slice(&dvsym);
     }
+    // If there is no spatial symmetry other than identity, return.
+    if nsymq == 1 {
+        return Ok(());
+    }
+    // Here we symmetrize with respect to the small group of q.
+    dvsym.fill(ZERO);
+    let term: Vec<[Z; 3]> = group.gi.iter().map(term).collect();
+    visit_grid(group.nr, &term, |point, r, phase| {
+        for isym in 0..nsymq {
+            let upert = &group.upert[npert * npert * isym..npert * npert * (isym + 1)];
+            rotated_sum(isym, r, upert, dvtosym, phase[isym], &mut add_dvsym)?;
+            for ipert in 0..npert {
+                let value = if group.t_rev[isym] == 0 {
+                    add_dvsym[ipert]
+                } else {
+                    add_dvsym[ipert].conj()
+                };
+                let sum = &mut dvsym[point + nnr * ipert];
+                *sum = complex_sum(*sum, value);
+            }
+        }
+        Ok(())
+    })?;
     let count = Z::from_real(nsymq as f64);
     for (value, sum) in dvtosym.iter_mut().zip(&dvsym) {
         *value = complex_quotient(*sum, count);
@@ -437,16 +477,16 @@ mod tests {
         );
     }
 
-    #[test]
-    fn time_reversal_at_the_zone_center_keeps_the_real_part_only() {
-        let mut control = ResponseControl {
+    /// One perturbation at the zone center.
+    fn control(nsymq: usize, minus_q: bool, symmetry: Option<ResponseSymmetry>) -> ResponseControl {
+        ResponseControl {
             xq: [0.0; 3],
             lgamma: true,
             lgamma_gamma: false,
-            nsymq: 1,
-            minus_q: true,
+            nsymq,
+            minus_q,
             lr_npert: 1,
-            symmetry: None,
+            symmetry,
             upert_mq: None,
             dmuxc: Vec::new(),
             gc_lr: None,
@@ -455,7 +495,12 @@ mod tests {
             nmix_ph: 4,
             tr2_ph: 1.0e-12,
             convt: false,
-        };
+        }
+    }
+
+    #[test]
+    fn time_reversal_at_the_zone_center_keeps_the_real_part_only() {
+        let mut control = control(1, true, None);
         let mut field = vec![Z { re: 1.0, im: 2.0 }, Z { re: -3.0, im: 4.0 }];
         psymdvscf(&control, &mut field).unwrap();
         assert_eq!(field, [Z::from_real(1.0), Z::from_real(-3.0)]);
@@ -475,6 +520,8 @@ mod tests {
             ft: vec![[0.0; 3]; 2],
             t_rev: vec![0; 2],
             gi: vec![[0.0; 3]; 2],
+            gimq: [0.0; 3],
+            irotmq: 1,
             at: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
             nr: [4, 1, 1],
             upert,
@@ -485,23 +532,7 @@ mod tests {
     fn small_group_average_projects_on_the_character_of_each_perturbation() {
         let one = Z::from_real(1.0);
         let minus = Z::from_real(-1.0);
-        let mut control = ResponseControl {
-            xq: [0.0; 3],
-            lgamma: true,
-            lgamma_gamma: false,
-            nsymq: 2,
-            minus_q: false,
-            lr_npert: 1,
-            symmetry: Some(inversion(vec![one, minus])),
-            upert_mq: None,
-            dmuxc: Vec::new(),
-            gc_lr: None,
-            alpha_mix: Vec::new(),
-            niter_ph: 0,
-            nmix_ph: 4,
-            tr2_ph: 1.0e-12,
-            convt: false,
-        };
+        let mut control = control(2, false, Some(inversion(vec![one, minus])));
         let z = |re: f64, im: f64| Z { re, im };
         let values = [z(1.0, 8.0), z(2.0, 4.0), z(3.0, 2.0), z(6.0, 1.0)];
         // An odd perturbation keeps the odd part: point i goes to -i.
@@ -543,6 +574,37 @@ mod tests {
         let mut field = [values, values].concat();
         assert!(psymdvscf(&control, &mut field).is_err());
         control.symmetry = None;
+        assert!(psymdvscf(&control, &mut field).is_err());
+    }
+
+    #[test]
+    fn time_reversal_at_the_zone_boundary_relates_a_field_to_its_image() {
+        let one = Z::from_real(1.0);
+        let z = |re: f64, im: f64| Z { re, im };
+        let mut group = inversion(vec![one]);
+        group.s.truncate(1);
+        group.ft.truncate(1);
+        group.t_rev.truncate(1);
+        group.gi.truncate(1);
+        // q = -q + G: the field keeps f(r) = conjg(f(r) exp(iGr)).
+        group.gimq = [1.0, 0.0, 0.0];
+        let mut control = control(1, true, Some(group));
+        control.xq = [0.5, 0.0, 0.0];
+        control.lgamma = false;
+        control.upert_mq = Some(vec![one]);
+        let mut field = vec![one; 4];
+        // Applying the average twice changes nothing.
+        for _ in 0..2 {
+            psymdvscf(&control, &mut field).unwrap();
+            for (value, expected) in field
+                .iter()
+                .zip([one, z(0.5, -0.5), z(0.0, 0.0), z(0.5, 0.5)])
+            {
+                assert!((value.re - expected.re).abs() < 1.0e-15);
+                assert!((value.im - expected.im).abs() < 1.0e-15);
+            }
+        }
+        control.upert_mq = None;
         assert!(psymdvscf(&control, &mut field).is_err());
     }
 }

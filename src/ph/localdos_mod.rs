@@ -52,7 +52,7 @@ pub fn localdos_new(
     ldos_data.dos_ef = 0.0;
     let mut psic = vec![ZERO; v_siz];
     for ik in 0..ground.nksq() {
-        let ikk = ik;
+        let ikk = ground.ikks(ik);
         let npw = ground.ngk(ikk);
         let weight = ground.wk(ikk)?;
         let evc = ground.evc_k(ikk);

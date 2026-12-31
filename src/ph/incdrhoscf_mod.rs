@@ -2,7 +2,7 @@
 //! Copyright (C) 2001-2026 Quantum ESPRESSO group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
-//! Only incdrhoscf is translated: one spinor component and q=0, where the
+//! Only incdrhoscf is translated, for one spinor component. The
 //! occupations of a metal are already in dpsi. The noncollinear routine,
 //! task groups and the accelerated branches are not included.
 
@@ -29,7 +29,7 @@ impl KOperator<'_> {
         let nnr = ground.ions.basis.nnr();
         storage(drhoscf.len(), nnr)?;
         let wgt = 2.0 * weight / ground.ions.omega;
-        let (ikk, ikq) = (ik, ik);
+        let (ikk, ikq) = (ground.ikks(ik), ground.ikqs(ik));
         let npw = ground.ngk(ikk);
         let npwq = ground.ngk(ikq);
         let evc = ground.evc_k(ikk);
@@ -40,11 +40,9 @@ impl KOperator<'_> {
         let mut psi = vec![ZERO; nnr];
         for ibnd in 0..ground.nbnd_occ[ikk] {
             let column = ibnd * npwx;
-            self.h
-                .wave()
+            self.wave_k()
                 .wave_g2r(&evc[column..column + npw], &mut psi)?;
-            self.h
-                .wave()
+            self.wave_kplusq()
                 .wave_g2r(&dpsi[column..column + npwq], &mut dpsic)?;
             for ir in 0..nnr {
                 drhoscf[ir] = complex_sum(

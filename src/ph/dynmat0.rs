@@ -118,7 +118,7 @@ impl Phonon<'_> {
             });
         }
         for ik in 0..ground.nksq() {
-            let ikk = ik;
+            let ikk = ground.ikks(ik);
             let vkb = &ions.points[ikk].projectors;
             let nkb = vkb.nkb;
             let evc = ground.evc_k(ikk);

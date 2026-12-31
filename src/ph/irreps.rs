@@ -107,11 +107,13 @@ fn degenerate(a: f64, b: f64) -> bool {
 /// random Hermitian matrix symmetrized with that group. Modes with equal
 /// eigenvalues eigen form one representation. With search_sym the modes
 /// are classified and ordered by the number num_rap_mode of their
-/// representation, which has the name name_rap_mode. Returns nirr.
+/// representation, which has the name name_rap_mode. The random sequence
+/// starts again. Returns nirr.
 pub fn set_irr_new(
     context: &ModeSymmetry<'_>,
     lgamma: bool,
     search_sym: Option<&ModeLabels<'_>>,
+    random: &mut RandomNumbers,
     u: &mut [Z],
     npert: &mut [i32],
     eigen: &mut [f64],
@@ -130,7 +132,6 @@ pub fn set_irr_new(
     ] {
         storage(length, nmodes)?;
     }
-    let mut random = RandomNumbers::default();
     // arg = randy(0) restarts the sequence and discards its first number.
     random.randy(Some(0));
     let mut wdyn = vec![ZERO; 9 * n * n];
@@ -142,7 +143,7 @@ pub fn set_irr_new(
         nat,
         &mut wdyn,
         lgamma,
-        &mut random,
+        random,
     )?;
     symdynph_gq_new(&mut wdyn, context)?;
     transform_blocks(n, &mut wdyn, context.group.at, context.group.bg, 1, None)?;
@@ -428,6 +429,7 @@ pub fn find_irrep(
     lgamma: bool,
     lgamma_gamma: bool,
     search_sym: Option<&ModeLabels<'_>>,
+    random: &mut RandomNumbers,
     u: &mut [Z],
     npert: &mut [i32],
     num_rap_mode: &mut [i32],
@@ -439,6 +441,7 @@ pub fn find_irrep(
             context,
             lgamma,
             search_sym,
+            random,
             u,
             npert,
             &mut w2,
@@ -601,10 +604,23 @@ mod tests {
         let mut npert = vec![0; 6];
         let mut num = vec![0; 6];
         let mut name = vec![FChar::<15>::default(); 6];
-        let nirr = find_irrep(
-            &context, 2, true, false, None, &mut u, &mut npert, &mut num, &mut name,
-        )
-        .unwrap();
+        let mut random = RandomNumbers::default();
+        let mut find = |nsym, search_sym: Option<&ModeLabels<'_>>, u: &mut [Z], num: &mut [i32]| {
+            find_irrep(
+                &context,
+                nsym,
+                true,
+                false,
+                search_sym,
+                &mut random,
+                u,
+                &mut npert,
+                num,
+                &mut name,
+            )
+            .map(|nirr| (nirr, npert.clone(), name.clone()))
+        };
+        let (nirr, npert, _) = find(2, None, &mut u, &mut num).unwrap();
         // The group has one-dimensional representations only.
         assert_eq!(nirr, 6);
         assert_eq!(npert, [1; 6]);
@@ -646,11 +662,12 @@ mod tests {
             amass: &[1.0],
             ityp: &[0, 0],
         };
-        let search_sym = Some(&labels);
-        let nirr = find_irrep(
-            &context, 2, true, false, search_sym, &mut u, &mut npert, &mut num, &mut name,
-        )
-        .unwrap();
+        // The sequence of the first call starts again.
+        let before = u.clone();
+        let (nirr, _, name) = find(2, Some(&labels), &mut u, &mut num).unwrap();
+        for column in u.chunks_exact(6) {
+            assert!(before.chunks_exact(6).any(|old| old == column));
+        }
         assert_eq!((nirr, &num[..]), (6, &[1, 1, 1, 2, 2, 2][..]));
         for (imode, name) in name.iter().enumerate() {
             let expected = if parity(&u, imode) < 0.0 {
@@ -661,10 +678,7 @@ mod tests {
             assert_eq!(name.to_string(), expected);
         }
         // Without symmetry every Cartesian displacement is its own pattern.
-        let nirr = find_irrep(
-            &context, 1, true, false, search_sym, &mut u, &mut npert, &mut num, &mut name,
-        )
-        .unwrap();
+        let (nirr, _, name) = find(1, Some(&labels), &mut u, &mut num).unwrap();
         assert_eq!(nirr, 6);
         assert_eq!((u[0].re, u[7].re, u[1].re), (1.0, 1.0, 0.0));
         assert_eq!((num, name[5].to_string()), (vec![1; 6], "A".to_owned()));

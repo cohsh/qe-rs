@@ -1,4 +1,4 @@
-//! Phonons at the zone center for scalar norm-conserving insulators and
+//! Phonons at one wave vector for scalar norm-conserving insulators and
 //! metals with smeared occupations, QE 7.6.
 //! PHonon/PH/phq_readin.f90, Copyright (C) 2001-2020 Quantum
 //! ESPRESSO group. PHonon/PH/{phq_setup,phq_init,solve_linter,phqscf}.f90,
@@ -11,16 +11,16 @@
 //! Copyright (C) 2001-2016 Quantum ESPRESSO group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
-//! The ground state is passed in memory, so q=0 needs no non-self-consistent
-//! run. The crystal operations of the ground state are the small group of
-//! q: the displacements are grouped by irreducible representation and the
-//! response is averaged over the group. With search_sym the displacements
-//! and the normal modes have the names of their representations. Without
-//! symmetry every Cartesian displacement is its own representation. Wave
-//! vectors away from the zone center, the real wave-function algorithm of a
-//! single k point at the zone center, tetrahedra, spin polarization,
-//! ultrasoft and PAW terms, the electric-field response and restart files
-//! are not included.
+//! The ground state is passed in memory. At the zone center its bands are
+//! used as they are. Another q point, or a new grid of k points, needs the
+//! bands of run_nscf at k and k+q. The displacements are grouped by the
+//! irreducible representations of the small group of q and the response is
+//! averaged over the group. With search_sym the displacements and the
+//! normal modes have the names of their representations. Without symmetry
+//! every Cartesian displacement is its own representation. Grids of q
+//! points, the real wave-function algorithm of a single k point at the zone
+//! center, tetrahedra, spin polarization, ultrasoft and PAW terms, the
+//! electric-field response and restart files are not included.
 
 #![allow(
     non_upper_case_globals,
@@ -32,27 +32,27 @@
 use super::dfpt::{MixPotential, ResponseControl, ResponseSymmetry, setup_dmuxc, shifted_shells};
 use super::dfpt_kernels::{Iteration, dfpt_kernel};
 use super::dfpt_type::{allocate_dfpt_data, dfpt_data_type};
-use super::find_mode_sym::ModeLabels;
-use super::geometry::{Cartesian, Image, Tensor, Translations};
-use super::irreps::{PatternSymmetry, find_irrep, find_irrep_sym};
-use super::prepare_sym_analysis::prepare_sym_analysis;
-use super::response::sgam_lr;
+use super::geometry::Cartesian;
+use super::init_representations::{
+    ModeRepresentations, Representations, SmallGroup, init_representations,
+};
+use super::irreps::{PatternSymmetry, find_irrep_sym};
+use super::run_nscf::{Bands, run_nscf};
 use super::setup_dgc::setup_dgc;
 use super::sternheimer::{GroundState, ResponseBuffers};
-use super::symmetry::{ModeSymmetry, Symmetry, set_giq, symmorphic_or_nzb};
-use crate::constants::tpi;
+use crate::cell::dot;
+use crate::constants::{eps8, tpi};
 use crate::diagnostics::QeError;
-use crate::fortran::{Complex64 as Z, FChar};
+use crate::fortran::Complex64 as Z;
 use crate::precision::{complex_product, complex_real_product};
 use crate::pw::cartesian_column;
-use crate::pw::divide_class::RapPointGroup;
 use crate::pw::electrons::{Density, Result, Species, StationaryIons};
 use crate::pw::fft_scalar_FFTW::storage;
 use crate::pw::nonlocal::{dimension, k_plus_g, phase, product};
+use crate::pw::random_numbers::RandomNumbers;
 use crate::pw::read_namelists_module::{Section, number, records};
-use crate::pw::rhoc_mod::interp_rhc;
+use crate::pw::rhoc_mod::{init_tab_rhc, interp_rhc};
 use crate::pw::self_consistency::ScfResult;
-use crate::pw::symm_base::s_axis_to_cart;
 
 const ZERO: Z = Z { re: 0.0, im: 0.0 };
 
@@ -73,6 +73,9 @@ pub struct PhononInput {
     /// Wave vector in units of 2 pi / alat.
     pub xq: [f64; 3],
     pub lgamma: bool,
+    /// nk1, nk2, nk3, k1, k2 and k3 of a new grid of k points, zero to keep
+    /// the points of the ground state.
+    pub new_grid: [i32; 6],
 }
 
 /// Read the title line, the INPUTPH namelist and the q point. amass holds
@@ -96,6 +99,13 @@ pub fn phq_readin(text: &str, amass: &[f64]) -> Result<PhononInput> {
     inputph.indexed_reals("alpha_mix", &mut alpha_mix)?;
     let niter_ph = inputph.optional_integer("niter_ph", dimension(maxter)?)?;
     let nmix_ph = inputph.optional_integer("nmix_ph", 4)?;
+    let mut new_grid = [0; 6];
+    for (value, key) in new_grid
+        .iter_mut()
+        .zip(["nk1", "nk2", "nk3", "k1", "k2", "k3"])
+    {
+        *value = inputph.optional_integer(key, 0)?;
+    }
     let trans = inputph.logical("trans", true)?;
     let epsil = inputph.logical("epsil", false)?;
     let ldisp = inputph.logical("ldisp", false)?;
@@ -175,81 +185,8 @@ pub fn phq_readin(text: &str, amass: &[f64]) -> Result<PhononInput> {
         amass,
         xq,
         lgamma,
+        new_grid,
     })
-}
-
-/// The symmetry operations seen by the phonon code with their fractional
-/// translations ft in crystal axes, their atom map and the Bravais vectors
-/// rtau associated with every rotated atom.
-pub(super) struct SmallGroup {
-    pub(super) nsym: i32,
-    pub(super) s: [[[i32; 3]; 3]; 48],
-    pub(super) ft: Translations,
-    pub(super) invs: Image,
-    pub(super) t_rev: Image,
-    pub(super) irt: Vec<Image>,
-    pub(super) rtau: Vec<Translations>,
-    pub(super) irotmq: i32,
-}
-
-impl SmallGroup {
-    /// The operations of the ground state in their original order. A ground
-    /// state computed without symmetry keeps the identity alone.
-    fn new(ions: &StationaryIons) -> Result<Self> {
-        let nat = ions.cell.tau.len();
-        let mut out = Self {
-            nsym: 1,
-            s: [[[0; 3]; 3]; 48],
-            ft: [[0.0; 3]; 48],
-            invs: [0; 48],
-            t_rev: [0; 48],
-            irt: vec![[0; 48]; nat],
-            rtau: Vec::new(),
-            irotmq: 0,
-        };
-        if let Some(group) = ions.symmetry() {
-            storage(group.atom_images().len(), nat)?;
-            let nsym = group.rotations().len();
-            out.nsym = dimension(nsym)?;
-            out.s[..nsym].copy_from_slice(group.rotations());
-            out.ft[..nsym].copy_from_slice(group.translations());
-            out.invs[..nsym].copy_from_slice(group.inverses());
-            out.irt.copy_from_slice(group.atom_images());
-        } else {
-            out.s[0] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-            out.invs[0] = 1;
-            for (na, image) in out.irt.iter_mut().enumerate() {
-                image[0] = dimension(na + 1)?;
-            }
-        }
-        Ok(out)
-    }
-
-    pub(super) fn view<'a>(&'a self, at: &'a Tensor, bg: &'a Tensor) -> Symmetry<'a> {
-        Symmetry {
-            at,
-            bg,
-            nsym: self.nsym,
-            s: &self.s,
-            invs: &self.invs,
-            t_rev: &self.t_rev,
-        }
-    }
-}
-
-/// The irreducible representations of the modes, found with search_sym.
-pub struct ModeRepresentations {
-    /// The point group of the small group of q and its character table.
-    pub rap: RapPointGroup,
-    /// Its rotations in Cartesian axes.
-    pub sr: Vec<Tensor>,
-    /// The number of the representation of each displacement pattern, and
-    /// of each normal mode after dynmatrix_new.
-    pub num_rap_mode: Vec<i32>,
-    /// The name of the representation of each displacement pattern.
-    pub name_rap_mode: Vec<FChar<15>>,
-    /// What print_mode_sym writes about the normal modes.
-    pub mode_symmetry: Vec<u8>,
 }
 
 /// Rust owner of the PHonon module variables of one q point: the
@@ -284,10 +221,10 @@ pub struct Phonon<'a> {
     pub amass: Vec<f64>,
     /// Alpha used in the Ewald sum of the ionic term.
     pub alpha: f64,
-    pub(super) group: SmallGroup,
+    pub group: SmallGroup,
     /// The matrices of the small group of q in the pattern basis.
     pub(super) patterns: PatternSymmetry,
-    pub(super) representations: Option<ModeRepresentations>,
+    pub representations: Option<ModeRepresentations>,
 }
 
 /// xk + G of the plane waves at the zero-based k point ik, in units of
@@ -322,10 +259,36 @@ pub fn set_drhoc(ions: &StationaryIons, q: [f64; 3]) -> Result<Vec<Vec<f64>>> {
     })
 }
 
+/// Let the radial tables reach every |q+G|, which init_vlocq and set_drhoc
+/// do before they interpolate. A table that is long enough does not change,
+/// and neither do the elements of one that is replaced.
+fn extend_tables(ions: &mut StationaryIons, xq: [f64; 3]) -> Result<()> {
+    let tpiba2 = ions.tpiba2;
+    let ecutrho = ions.cell.gcutm * tpiba2;
+    let qmax = (tpiba2 * (xq[0].powi(2) + xq[1].powi(2) + xq[2].powi(2))).sqrt() + ecutrho.sqrt();
+    let qg2 = shifted_shells(ions, xq)?.into_iter().fold(0.0, f64::max);
+    let mut replaced = false;
+    for sp in &mut ions.species {
+        replaced |= sp.local_table.init_tab_vloc(&sp.atom, qmax)? == -1;
+        if let Some(core) = &mut sp.rhocg {
+            init_tab_rhc(
+                &mut core.tab_rhc,
+                &sp.atom,
+                (tpiba2 * qg2).sqrt(),
+                ions.omega,
+            )?;
+        }
+    }
+    if replaced {
+        eprintln!("init_vloc: Interpolation table for Vloc re-allocated");
+    }
+    Ok(())
+}
+
 impl<'a> Phonon<'a> {
     /// Set the quantities that do not depend on the perturbation: the
-    /// potential derivative, the occupied bands, the small group of q and
-    /// the displacement patterns.
+    /// potential derivative, the occupied bands and the matrices of the
+    /// small group of q on the displacement patterns.
     pub fn phq_setup(
         ions: &'a mut StationaryIons,
         evc: &'a [Z],
@@ -335,24 +298,15 @@ impl<'a> Phonon<'a> {
         wg: &'a [f64],
         ef: f64,
         input: &PhononInput,
-        noinv: bool,
+        representations: Representations,
     ) -> Result<Self> {
-        if !input.lgamma {
-            return Err("phq_setup: q points away from the zone center are not ported".into());
-        }
         let nat = ions.cell.tau.len();
         let nks = ions.points.len();
-        if nks == 1 {
-            // lgamma_gamma selects the algorithm with real wave functions.
-            let xk = cartesian_column(&ions.basis.klist().xk, 1)?;
-            if xk.iter().all(|x| x.abs() < 1.0e-12) {
-                return Err("phq_setup: a single k point at the zone center is not ported".into());
-            }
-        }
         if input.amass.len() != ions.species.len() {
             return Err("phq_setup: expected one mass per species".into());
         }
         let nlcc_any = ions.species.iter().any(|sp| sp.rhocg.is_some());
+        extend_tables(ions, input.xq)?;
         let dmuxc = setup_dmuxc(ions, rho)?;
         // The thresholds that setup_dgc lowers stay lowered for every later
         // evaluation of the functional.
@@ -360,12 +314,12 @@ impl<'a> Phonon<'a> {
         let gc_lr = setup_dgc(ions, &mut dft, rho)?;
         ions.dft = dft;
         let ions: &'a StationaryIons = ions;
-        let ground = GroundState::new(ions, evc, et, vrs, ef)?;
+        let ground = GroundState::new(ions, evc, et, vrs, ef, input.lgamma)?;
         storage(wg.len(), product(ground.nbnd, nks)?)?;
-        let mut group = SmallGroup::new(ions)?;
         let grid = ions.basis.dimensions();
         let nr = [grid.nr1, grid.nr2, grid.nr3];
-        if ions.symmetry().is_some_and(|sym| !sym.check_grid_sym(nr)) {
+        let symmetry = &ions.symmetry;
+        if !symmetry.check_grid_sym(nr) {
             return Err(QeError {
                 routine: "phq_setup",
                 message: "FFT grid incompatible with symmetry",
@@ -373,85 +327,29 @@ impl<'a> Phonon<'a> {
             }
             .into());
         }
-        let time_reversal = !noinv;
-        let nmodes = 3 * nat;
-        // lgamma: the small group of q is the crystal group.
-        let nsymq = usize::try_from(group.nsym)?;
-        let mut minus_q = true;
-        if !time_reversal {
-            minus_q = false;
-        }
-        let (at, bg) = (&ions.cell.at, &ions.bg);
-        let rtau = sgam_lr(&group.view(at, bg), &group.irt, &ions.cell.tau)?;
-        group.rtau = rtau;
-        let images = set_giq(
-            input.xq,
-            &group.view(at, bg),
-            dimension(nsymq)?,
-            minus_q,
-            input.lgamma,
-        )?;
-        group.irotmq = images.irotmq;
-        let (ft, gi) = (&group.ft[..nsymq], &images.gi[..nsymq]);
-        let search_sym = input.search_sym && symmorphic_or_nzb(at, ft, gi)?;
-        let sr = s_axis_to_cart(&group.s[..nsymq], at, bg);
-        let rap = if search_sym {
-            let t_rev = &group.t_rev;
-            Some(prepare_sym_analysis(dimension(nsymq)?, &sr, t_rev, false)?)
-        } else {
-            None
-        };
-        let symmetry = (nsymq > 1).then(|| ResponseSymmetry {
-            s: group.s[..nsymq].to_vec(),
-            ft: ft.to_vec(),
-            t_rev: group.t_rev[..nsymq].to_vec(),
-            gi: gi.to_vec(),
-            at: *at,
+        let Representations {
+            group,
+            u,
+            npert,
+            nirr,
+            labels,
+        } = representations;
+        let (nsymq, minus_q) = (group.nsymq, group.minus_q);
+        let view = symmetry.view();
+        // At the zone center the image of q is the real part of the field.
+        let response_symmetry = (nsymq > 1 || minus_q && !input.lgamma).then(|| ResponseSymmetry {
+            s: symmetry.rotations()[..nsymq].to_vec(),
+            ft: symmetry.translations()[..nsymq].to_vec(),
+            t_rev: view.t_rev[..nsymq].to_vec(),
+            gi: group.images.gi[..nsymq].to_vec(),
+            gimq: group.images.gimq,
+            irotmq: group.images.irotmq,
+            at: *view.at,
             nr,
             upert: Vec::new(),
         });
-        let mut u = vec![ZERO; nmodes * nmodes];
-        let mut npert = vec![0; nmodes];
-        let mut num_rap_mode = vec![-1; nmodes];
-        let mut name_rap_mode = vec![FChar::<15>::default(); nmodes];
-        let view = group.view(at, bg);
-        let context = ModeSymmetry {
-            group: &view,
-            xq: input.xq,
-            rtau: &group.rtau,
-            irt: &group.irt,
-            nat: dimension(nat)?,
-            nsymq: dimension(nsymq)?,
-            irotmq: group.irotmq,
-            minus_q,
-        };
-        let labels = rap.as_ref().map(|rap| ModeLabels {
-            rap,
-            sr: &sr,
-            tau: &ions.cell.tau,
-            amass: &input.amass,
-            ityp: &ions.cell.ityp,
-        });
-        let nirr = find_irrep(
-            &context,
-            group.nsym,
-            input.lgamma,
-            false,
-            labels.as_ref(),
-            &mut u,
-            &mut npert,
-            &mut num_rap_mode,
-            &mut name_rap_mode,
-        )?;
-        let nirr = usize::try_from(nirr)?;
+        let context = group.context(&view, symmetry.atom_images(), input.xq)?;
         let patterns = find_irrep_sym(&context, &u, &npert, nirr)?;
-        let representations = rap.map(|rap| ModeRepresentations {
-            rap,
-            sr,
-            num_rap_mode,
-            name_rap_mode,
-            mode_symmetry: Vec::new(),
-        });
         let mut alpha_mix = input.alpha_mix.clone();
         if alpha_mix.len() < input.niter_ph {
             return Err("phq_setup: truncated alpha_mix".into());
@@ -468,7 +366,7 @@ impl<'a> Phonon<'a> {
             nsymq,
             minus_q,
             lr_npert: 0,
-            symmetry,
+            symmetry: response_symmetry,
             upert_mq: None,
             dmuxc,
             gc_lr,
@@ -478,6 +376,7 @@ impl<'a> Phonon<'a> {
             tr2_ph: input.tr2_ph,
             convt: false,
         };
+        let nmodes = 3 * nat;
         Ok(Self {
             ground,
             rho,
@@ -500,7 +399,7 @@ impl<'a> Phonon<'a> {
             alpha: 0.0,
             group,
             patterns,
-            representations,
+            representations: labels,
         })
     }
 
@@ -550,8 +449,7 @@ impl<'a> Phonon<'a> {
         let ions = self.ground.ions;
         let xq = self.control.xq;
         for (na, tau) in ions.cell.tau.iter().enumerate() {
-            let arg = (xq[0] * tau[0] + xq[1] * tau[1] + xq[2] * tau[2]) * tpi;
-            self.eigqts[na] = phase(arg);
+            self.eigqts[na] = phase(dot(xq, *tau) * tpi);
         }
         if self.nlcc_any {
             self.drc = set_drhoc(ions, xq)?;
@@ -563,7 +461,23 @@ impl<'a> Phonon<'a> {
         self.becp1.clear();
         self.alphap.clear();
         for ik in 0..self.ground.nksq() {
-            let ikk = ik;
+            let (ikk, ikq) = (self.ground.ikks(ik), self.ground.ikqs(ik));
+            if ikk != ikq {
+                let xk = &ions.basis.klist().xk;
+                let at_k = cartesian_column(xk, dimension(ikk + 1)?)?;
+                let at_kplusq = cartesian_column(xk, dimension(ikq + 1)?)?;
+                let found: Cartesian = std::array::from_fn(|i| at_kplusq[i] - at_k[i]);
+                if (0..3).any(|i| (xq[i] - found[i]).abs() > eps8) {
+                    eprintln!("k points {} and {}", ikk + 1, ikq + 1);
+                    eprintln!("Expected q {xq:?}, found {found:?}");
+                    return Err(QeError {
+                        routine: "phq_init",
+                        message: "wrong order of k points",
+                        code: 1,
+                    }
+                    .into());
+                }
+            }
             let npw = self.ground.ngk(ikk);
             // init_us_2 at k: the projectors of the ground state.
             let vkb = &ions.points[ikk].projectors;
@@ -717,41 +631,58 @@ pub struct PhononOutput {
     pub representations: Option<ModeRepresentations>,
 }
 
-/// Set up and initialize the phonon variables of one q point.
+/// Set up and initialize the phonon variables of one q point. The bands
+/// are those of the ground state unless nscf replaces them.
 pub fn initialize_ph<'a>(
     ions: &'a mut StationaryIons,
     scf: &'a ScfResult,
+    nscf: Option<&'a Bands>,
     vrs: &'a [f64],
     input: &PhononInput,
-    noinv: bool,
+    representations: Representations,
 ) -> Result<Phonon<'a>> {
     let state = &scf.state;
+    let (evc, et, wg, ef) = match nscf {
+        Some(bands) => (&bands.evc, &bands.et, &bands.wg, bands.ef),
+        None => (&state.evc, &state.solver.e, &state.wg, state.ef),
+    };
     let mut ph = Phonon::phq_setup(
         ions,
-        &state.evc,
-        &state.solver.e,
+        evc,
+        et,
         vrs,
         &state.rho,
-        &state.wg,
-        state.ef,
+        wg,
+        ef,
         input,
-        noinv,
+        representations,
     )?;
     ph.phq_init()?;
     Ok(ph)
 }
 
-/// The phonon calculation at the q point of the input.
+/// The phonon calculation at the q point of the input. ions keeps the
+/// operations of the crystal in the order of the small group of q and the
+/// k points of the response. newgrid selects its automatic grid of k
+/// points.
 pub fn do_phonon(
     ions: &mut StationaryIons,
     scf: &ScfResult,
     input: &PhononInput,
-    noinv: bool,
+    newgrid: bool,
 ) -> Result<PhononOutput> {
     // The converged ground state holds the potential of its output
     // density, which is what read_file rebuilds from the saved density.
     let vrs = ions.set_vrs(&scf.potential.v)?;
-    let mut ph = initialize_ph(ions, scf, &vrs, input, noinv)?;
+    let mut random = RandomNumbers::default();
+    let representations = init_representations(ions, input, &mut random)?;
+    // prepare_q sets setup_pw when the saved bands are not sufficient.
+    let setup_pw = !input.lgamma || newgrid;
+    let mut nscf = None;
+    if setup_pw {
+        nscf = Some(run_nscf(ions, &vrs, newgrid, input.xq, &mut random)?);
+    }
+    let mut ph = initialize_ph(ions, scf, nscf.as_ref(), &vrs, input, representations)?;
     let dyn0 = ph.dyn_rec.clone();
     let (iterations, dyn_rec) = ph.phqscf()?;
     let (star, w2, freq, z) = ph.dynmatrix_new()?;
@@ -775,21 +706,29 @@ pub fn do_phonon(
 }
 
 /// Phonon frequencies and dynamical matrix from a converged ground state
-/// and the text of a ph.x input. A gradient-corrected functional keeps the
-/// lower density thresholds of the response in ions afterwards.
-pub fn phonon(
-    ions: &mut StationaryIons,
-    scf: &ScfResult,
-    text: &str,
-    noinv: bool,
-) -> Result<PhononOutput> {
+/// and the text of a ph.x input. Afterwards ions keeps the k points of the
+/// response and, for a gradient-corrected functional, its lower density
+/// thresholds.
+pub fn phonon(ions: &mut StationaryIons, scf: &ScfResult, text: &str) -> Result<PhononOutput> {
     if !scf.converged {
         return Err("phonon: the ground state is not converged".into());
+    }
+    if ions.nspin != 1 {
+        return Err("phonon: spin polarization is not ported".into());
     }
     let mut amass = ions.amass.clone();
     amass.resize(ions.species.len(), 0.0);
     let input = phq_readin(text, &amass)?;
-    do_phonon(ions, scf, &input, noinv)
+    let [nk1, nk2, nk3, k1, k2, k3] = input.new_grid;
+    let newgrid = ions.start_k.reset_grid(nk1, nk2, nk3, k1, k2, k3);
+    if input.lgamma && ions.points.len() == 1 {
+        // lgamma_gamma selects the algorithm with real wave functions.
+        let xk = cartesian_column(&ions.basis.klist().xk, 1)?;
+        if xk.iter().all(|x| x.abs() < 1.0e-12) {
+            return Err("phq_readin: a single k point at the zone center is not ported".into());
+        }
+    }
+    do_phonon(ions, scf, &input, newgrid)
 }
 
 #[cfg(test)]
@@ -811,18 +750,19 @@ mod tests {
         assert!(input.search_sym && input.lgamma);
         assert_eq!(input.fildyn, "dyn.xml");
         assert_eq!(input.amass, [28.0, 3.0]);
-        assert_eq!(input.xq, [0.0; 3]);
+        assert_eq!((input.xq, input.new_grid), ([0.0; 3], [0; 6]));
     }
 
     #[test]
     fn a_missing_title_falls_back_to_the_default_and_keeps_the_namelist() {
-        let text = "&INPUTPH tr2_ph=1.0e-10 /\n0.5, 0.0 0.0\n";
+        let text = "&INPUTPH tr2_ph=1.0e-10, nk1=2, nk2=3, nk3=4, k3=1 /\n0.5, 0.0 0.0\n";
         let input = phq_readin(text, &[1.0]).unwrap();
         assert_eq!(input.title, "default");
         assert_eq!(input.tr2_ph, 1.0e-10);
         assert_eq!(input.fildyn, "matdyn");
         assert_eq!(input.xq, [0.5, 0.0, 0.0]);
         assert!(!input.lgamma);
+        assert_eq!(input.new_grid, [2, 3, 4, 0, 0, 1]);
     }
 
     #[test]

@@ -161,7 +161,7 @@ fn main() -> Result<()> {
         }
     }
     if let Some(text) = ph {
-        write_phonon(&phonon(&mut ions, &result, &text, params.noinv)?);
+        write_phonon(&phonon(&mut ions, &result, &text)?);
     }
     Ok(())
 }

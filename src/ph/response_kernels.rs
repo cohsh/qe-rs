@@ -3,7 +3,7 @@
 //! group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
-//! One spin channel, complex k points and q=0, with fixed or smeared
+//! One spin channel and complex k points, with fixed or smeared
 //! occupations: the bands of a metal carry their occupations through
 //! orthogonalize. The time-reversed equations of the noncollinear magnetic
 //! case, ultrasoft and PAW augmentation, and MPI reductions are not
@@ -61,7 +61,7 @@ pub fn sternheimer_kernel(
     let mut tot_num_iter = 0;
     let mut tot_cg_calls = 0;
     for ik in 0..nksq {
-        let (ikk, ikq) = (ik, ik);
+        let (ikk, ikq) = (ground.ikks(ik), ground.ikqs(ik));
         let npwq = ground.ngk(ikq);
         let (ikmk, ikmkmq) = (ikk, ikq);
         let evc = ground.evc_k(ikmk);

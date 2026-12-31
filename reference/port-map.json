@@ -20687,11 +20687,71 @@
         "set_kplusq"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/setup_nscf.rs"
+      ],
+      "source_blob": "06e2758081fd136531b3d91598c2b37b4d434719",
+      "source_path": "LR_Modules/setup_nscf.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "setup_nscf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/run_nscf.rs"
+      ],
+      "source_blob": "383d4a896b1e6b5f9280a7e9bf186e31cd49f143",
+      "source_path": "LR_Modules/non_scf_ph.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "non_scf_ph"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/run_nscf.rs"
+      ],
+      "source_blob": "43d9e50319fb5fbb8597675cc9cccf8a018ff6d3",
+      "source_path": "LR_Modules/c_bands_ph.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "c_bands_nscf_ph"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/run_nscf.rs"
+      ],
+      "source_blob": "bca8ea560e266aeefcab0d7455888d8f71c07812",
+      "source_path": "PHonon/PH/run_nscf.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "run_nscf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/init_representations.rs"
+      ],
+      "source_blob": "baf876e8cdab85bf8ddb89352d3fac5a9c7ef913",
+      "source_path": "PHonon/PH/init_representations.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "init_representations"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 2345,
+  "standalone_translated_routine_count": 2350,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",

@@ -23,7 +23,7 @@
 
 use super::dv_of_drho_lr::dv_of_drho_xc;
 use super::phonon::{Phonon, kplusg};
-use super::sternheimer::ResponseBuffers;
+use super::sternheimer::{KOperator, ResponseBuffers};
 use crate::blas::{ZAXPY, ZDOTC, ZGEMM};
 use crate::fortran::Complex64 as Z;
 use crate::precision::{
@@ -142,15 +142,16 @@ impl Phonon<'_> {
         Ok(())
     }
 
-    /// dvpsi(npwx,nbnd) = dV_bare/du |evc> at the k point ik for the
-    /// displacement uact. addnlcc is false in every caller.
+    /// dvpsi(npwx,nbnd) = dV_bare/du |evc> for the displacement uact, with
+    /// the orbitals at the k point ik and the result at k+q. addnlcc is
+    /// false in every caller.
     pub fn dvqpsi_us(&self, ik: usize, uact: &[Z], dvpsi: &mut [Z]) -> Result<()> {
         let ground = &self.ground;
         let ions = ground.ions;
         let npwx = ground.npwx();
         let nbnd = ground.nbnd;
         let nnr = ions.basis.nnr();
-        let (ikk, ikq) = (ik, ik);
+        let (ikk, ikq) = (ground.ikks(ik), ground.ikqs(ik));
         let npw = ground.ngk(ikk);
         let npwq = ground.ngk(ikq);
         storage(dvpsi.len(), product(npwx, nbnd)?)?;
@@ -158,16 +159,19 @@ impl Phonon<'_> {
         let mut aux2 = vec![ZERO; nnr];
         dvpsi.fill(ZERO);
         self.compute_dvloc(uact, false, &mut dvlocin)?;
-        let h = ions.basis.at_k(dimension(ikk + 1)?, ions.tpiba2)?;
-        let wave = h.wave();
+        let operator = KOperator::new(ground, ik)?;
         let evc = ground.evc_k(ikk);
         for ibnd in 0..nbnd {
             let column = ibnd * npwx;
-            wave.wave_g2r(&evc[column..column + npw], &mut aux2)?;
+            operator
+                .wave_k()
+                .wave_g2r(&evc[column..column + npw], &mut aux2)?;
             for ir in 0..nnr {
                 aux2[ir] = complex_product(aux2[ir], dvlocin[ir]);
             }
-            wave.wave_r2g(&mut aux2, &mut dvpsi[column..column + npwq])?;
+            operator
+                .wave_kplusq()
+                .wave_r2g(&mut aux2, &mut dvpsi[column..column + npwq])?;
         }
         self.dvqpsi_us_only(ik, uact, dvpsi)
     }
@@ -179,7 +183,7 @@ impl Phonon<'_> {
         let ions = ground.ions;
         let npwx = ground.npwx();
         let nbnd = ground.nbnd;
-        let ikq = ik;
+        let ikq = ground.ikqs(ik);
         let vkb = &ions.points[ikq].projectors;
         let nkb = vkb.nkb;
         let tpiba = self.tpiba();
@@ -299,7 +303,7 @@ impl Phonon<'_> {
         let mut dynwrk = vec![ZERO; nmodes * nmodes];
         let mut wdyn = vec![ZERO; nmodes * nmodes];
         for ik in 0..nksq {
-            let (ikk, ikq) = (ik, ik);
+            let (ikk, ikq) = (self.ground.ikks(ik), self.ground.ikqs(ik));
             let npwq = self.ground.ngk(ikq);
             let vkb = &ions.points[ikq].projectors;
             let kg = kplusg(ions, ikq)?;
