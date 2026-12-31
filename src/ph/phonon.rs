@@ -11,13 +11,14 @@
 //! GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
 //! The ground state is passed in memory, so q=0 needs no non-self-consistent
-//! run. Only the identity operation of a ground state computed without
-//! symmetry is accepted: every Cartesian displacement is its own irreducible
-//! representation. Wave vectors away from the zone center, the real
-//! wave-function algorithm of a single k point at the zone center, metals,
-//! spin polarization, gradient corrections, ultrasoft and PAW terms, the
-//! electric-field response, restart files and the mode-symmetry labels are
-//! not included.
+//! run. The crystal operations of the ground state are the small group of
+//! q: the displacements are grouped by irreducible representation and the
+//! response is averaged over the group. Without symmetry every Cartesian
+//! displacement is its own representation. Wave vectors away from the zone
+//! center, the real wave-function algorithm of a single k point at the zone
+//! center, metals, spin polarization, gradient corrections, ultrasoft and
+//! PAW terms, the electric-field response, restart files and the
+//! mode-symmetry labels are not included.
 
 #![allow(
     non_upper_case_globals,
@@ -26,14 +27,16 @@
     reason = "Keep the original names, indices and argument lists"
 )]
 
-use super::dfpt::{MixPotential, ResponseControl, setup_dmuxc, shifted_shells};
+use super::dfpt::{MixPotential, ResponseControl, ResponseSymmetry, setup_dmuxc, shifted_shells};
 use super::dfpt_kernels::{Iteration, dfpt_kernel};
 use super::dfpt_type::{allocate_dfpt_data, dfpt_data_type};
 use super::geometry::{Cartesian, Image, Tensor, Translations};
+use super::irreps::{PatternSymmetry, find_irrep, find_irrep_sym};
 use super::response::sgam_lr;
 use super::sternheimer::{GroundState, ResponseBuffers};
-use super::symmetry::{Symmetry, set_giq, set_irr_nosym_new};
+use super::symmetry::{ModeSymmetry, Symmetry, set_giq, symmorphic_or_nzb};
 use crate::constants::tpi;
+use crate::diagnostics::QeError;
 use crate::fortran::{Complex64 as Z, FChar};
 use crate::precision::{complex_product, complex_real_product};
 use crate::pw::cartesian_column;
@@ -168,11 +171,13 @@ pub fn phq_readin(text: &str, amass: &[f64]) -> Result<PhononInput> {
     })
 }
 
-/// The symmetry operations seen by the phonon code with their atom map
-/// and fractional translations. A ground state computed without symmetry
-/// keeps the identity alone.
+/// The symmetry operations seen by the phonon code with their fractional
+/// translations ft in crystal axes, their atom map and the Bravais vectors
+/// rtau associated with every rotated atom.
 pub(super) struct SmallGroup {
+    pub(super) nsym: i32,
     pub(super) s: [[[i32; 3]; 3]; 48],
+    pub(super) ft: Translations,
     pub(super) invs: Image,
     pub(super) t_rev: Image,
     pub(super) irt: Vec<Image>,
@@ -181,11 +186,43 @@ pub(super) struct SmallGroup {
 }
 
 impl SmallGroup {
+    /// The operations of the ground state in their original order. A ground
+    /// state computed without symmetry keeps the identity alone.
+    fn new(ions: &StationaryIons) -> Result<Self> {
+        let nat = ions.cell.tau.len();
+        let mut out = Self {
+            nsym: 1,
+            s: [[[0; 3]; 3]; 48],
+            ft: [[0.0; 3]; 48],
+            invs: [0; 48],
+            t_rev: [0; 48],
+            irt: vec![[0; 48]; nat],
+            rtau: Vec::new(),
+            irotmq: 0,
+        };
+        if let Some(group) = ions.symmetry() {
+            storage(group.atom_images().len(), nat)?;
+            let nsym = group.rotations().len();
+            out.nsym = dimension(nsym)?;
+            out.s[..nsym].copy_from_slice(group.rotations());
+            out.ft[..nsym].copy_from_slice(group.translations());
+            out.invs[..nsym].copy_from_slice(group.inverses());
+            out.irt.copy_from_slice(group.atom_images());
+        } else {
+            out.s[0] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+            out.invs[0] = 1;
+            for (na, image) in out.irt.iter_mut().enumerate() {
+                image[0] = dimension(na + 1)?;
+            }
+        }
+        Ok(out)
+    }
+
     pub(super) fn view<'a>(&'a self, at: &'a Tensor, bg: &'a Tensor) -> Symmetry<'a> {
         Symmetry {
             at,
             bg,
-            nsym: 1,
+            nsym: self.nsym,
             s: &self.s,
             invs: &self.invs,
             t_rev: &self.t_rev,
@@ -226,6 +263,8 @@ pub struct Phonon<'a> {
     /// Alpha used in the Ewald sum of the ionic term.
     pub alpha: f64,
     pub(super) group: SmallGroup,
+    /// The matrices of the small group of q in the pattern basis.
+    pub(super) patterns: PatternSymmetry,
 }
 
 /// xk + G of the plane waves at the zero-based k point ik, in units of
@@ -281,9 +320,6 @@ impl<'a> Phonon<'a> {
         if !input.lgamma {
             return Err("phq_setup: q points away from the zone center are not ported".into());
         }
-        if ions.nsym() != 1 {
-            return Err("phq_setup: crystal symmetries are not ported, use nosym=.true.".into());
-        }
         if ions.dft.isgradient {
             return Err("phq_setup: gradient corrections are not ported".into());
         }
@@ -303,30 +339,25 @@ impl<'a> Phonon<'a> {
         storage(wg.len(), product(ground.nbnd, nks)?)?;
         let nlcc_any = ions.species.iter().any(|sp| sp.rhocg.is_some());
         let dmuxc = setup_dmuxc(ions, rho)?;
+        let mut group = SmallGroup::new(ions)?;
+        let grid = ions.basis.dimensions();
+        let nr = [grid.nr1, grid.nr2, grid.nr3];
+        if ions.symmetry().is_some_and(|sym| !sym.check_grid_sym(nr)) {
+            return Err(QeError {
+                routine: "phq_setup",
+                message: "FFT grid incompatible with symmetry",
+                code: 1,
+            }
+            .into());
+        }
         let time_reversal = !noinv;
         let nmodes = 3 * nat;
         // lgamma: the small group of q is the crystal group.
-        let nsymq = ions.nsym();
+        let nsymq = usize::try_from(group.nsym)?;
         let mut minus_q = true;
         if !time_reversal {
             minus_q = false;
         }
-        let mut s = [[[0; 3]; 3]; 48];
-        s[0] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-        let mut invs = [0; 48];
-        invs[0] = 1;
-        let mut irt = vec![[0; 48]; nat];
-        for (na, image) in irt.iter_mut().enumerate() {
-            image[0] = dimension(na + 1)?;
-        }
-        let mut group = SmallGroup {
-            s,
-            invs,
-            t_rev: [0; 48],
-            irt,
-            rtau: Vec::new(),
-            irotmq: 0,
-        };
         let (at, bg) = (&ions.cell.at, &ions.bg);
         let rtau = sgam_lr(&group.view(at, bg), &group.irt, &ions.cell.tau)?;
         group.rtau = rtau;
@@ -338,21 +369,45 @@ impl<'a> Phonon<'a> {
             input.lgamma,
         )?;
         group.irotmq = images.irotmq;
-        // find_irrep without symmetry: one Cartesian displacement each.
+        let (ft, gi) = (&group.ft[..nsymq], &images.gi[..nsymq]);
+        let search_sym = input.search_sym && symmorphic_or_nzb(at, ft, gi)?;
+        let symmetry = (nsymq > 1).then(|| ResponseSymmetry {
+            s: group.s[..nsymq].to_vec(),
+            ft: ft.to_vec(),
+            t_rev: group.t_rev[..nsymq].to_vec(),
+            gi: gi.to_vec(),
+            at: *at,
+            nr,
+            upert: Vec::new(),
+        });
         let mut u = vec![ZERO; nmodes * nmodes];
         let mut npert = vec![0; nmodes];
-        let mut nirr = 0;
         let mut num_rap_mode = vec![-1; nmodes];
         let mut name_rap_mode = vec![FChar::<15>::default(); nmodes];
-        set_irr_nosym_new(
+        let view = group.view(at, bg);
+        let context = ModeSymmetry {
+            group: &view,
+            xq: input.xq,
+            rtau: &group.rtau,
+            irt: &group.irt,
+            nat: dimension(nat)?,
+            nsymq: dimension(nsymq)?,
+            irotmq: group.irotmq,
+            minus_q,
+        };
+        let nirr = find_irrep(
+            &context,
+            group.nsym,
+            input.lgamma,
+            false,
+            search_sym,
             &mut u,
             &mut npert,
-            &mut nirr,
-            dimension(nat)?,
-            input.search_sym,
             &mut num_rap_mode,
             &mut name_rap_mode,
         )?;
+        let nirr = usize::try_from(nirr)?;
+        let patterns = find_irrep_sym(&context, &u, &npert, nirr)?;
         let mut alpha_mix = input.alpha_mix.clone();
         if alpha_mix.len() < input.niter_ph {
             return Err("phq_setup: truncated alpha_mix".into());
@@ -369,7 +424,7 @@ impl<'a> Phonon<'a> {
             nsymq,
             minus_q,
             lr_npert: 0,
-            symmetry: None,
+            symmetry,
             dmuxc,
             alpha_mix,
             niter_ph: input.niter_ph,
@@ -385,7 +440,7 @@ impl<'a> Phonon<'a> {
             nat,
             u,
             npert,
-            nirr: usize::try_from(nirr)?,
+            nirr,
             eigqts: vec![ZERO; nat],
             vlocq: Vec::new(),
             drc: Vec::new(),
@@ -398,6 +453,7 @@ impl<'a> Phonon<'a> {
             amass: input.amass.clone(),
             alpha: 0.0,
             group,
+            patterns,
         })
     }
 
@@ -497,8 +553,16 @@ impl<'a> Phonon<'a> {
         for irr in 0..self.nirr {
             let npe = usize::try_from(self.npert[irr])?;
             let mut dfpt_data = allocate_dfpt_data(ions, npe)?;
-            // ph_set_upert_phonon
             self.control.lr_npert = npe;
+            let (upert, _) = self.patterns.ph_set_upert_phonon(
+                irr,
+                npe,
+                self.control.nsymq,
+                self.control.minus_q,
+            )?;
+            if let Some(symmetry) = &mut self.control.symmetry {
+                symmetry.upert = upert;
+            }
             let mut buffers = ResponseBuffers::new(product(npe, nksq)?, size);
             let history = self.solve_linter(irr, imode0, &mut dfpt_data, &mut buffers)?;
             if self.control.convt {
@@ -579,6 +643,8 @@ pub struct PhononOutput {
     /// Alpha used in the Ewald sum.
     pub alpha: f64,
     pub npert: Vec<i32>,
+    /// Displacement patterns u(3*nat,3*nat), one column per mode.
+    pub u: Vec<Z>,
     /// dyn_rec after dynmat0_new, in the pattern basis.
     pub dyn0: Vec<Z>,
     /// The iterations of each irreducible representation.
@@ -638,6 +704,7 @@ pub fn do_phonon(
         xq: input.xq,
         alpha: ph.alpha,
         npert: ph.npert.clone(),
+        u: ph.u.clone(),
         dyn0,
         iterations,
         dyn_rec,

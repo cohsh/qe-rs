@@ -93,6 +93,10 @@ impl Symmetry {
     pub fn inverses(&self) -> &[i32] {
         &self.invs[..self.nsym]
     }
+    /// Fractional translations of the retained operations in crystal axes.
+    pub fn translations(&self) -> &[[f64; 3]] {
+        &self.ft[..self.nsym]
+    }
 
     /// setup reduces the Bravais grid before irreducible_BZ checks the
     /// crystal equivalents and renormalizes their weights.
@@ -167,7 +171,7 @@ impl Symmetry {
         Ok(list)
     }
 
-    pub(super) fn check_grid_sym(&self, nr: [i32; 3]) -> bool {
+    pub(crate) fn check_grid_sym(&self, nr: [i32; 3]) -> bool {
         nr.iter().all(|&n| n > 0)
             && self
                 .rotations()

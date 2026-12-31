@@ -182,16 +182,18 @@ fn write_phonon(out: &PhononOutput) {
     }
     let nmodes = out.w2.len();
     let nat = nmodes / 3;
-    for nu in 0..nmodes {
-        for mu in 0..nmodes {
-            let value = out.dyn0[mu + nmodes * nu];
-            println!(
-                "ph_dyn0 {} {} {:.17e} {:.17e}",
-                mu + 1,
-                nu + 1,
-                value.re,
-                value.im
-            );
+    for (name, matrix) in [("u", &out.u), ("dyn0", &out.dyn0)] {
+        for nu in 0..nmodes {
+            for mu in 0..nmodes {
+                let value = matrix[mu + nmodes * nu];
+                println!(
+                    "ph_{name} {} {} {:.17e} {:.17e}",
+                    mu + 1,
+                    nu + 1,
+                    value.re,
+                    value.im
+                );
+            }
         }
     }
     for (irr, (history, record)) in out.iterations.iter().zip(&out.dyn_rec).enumerate() {

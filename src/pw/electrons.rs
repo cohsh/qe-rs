@@ -558,9 +558,9 @@ impl StationaryIons {
         self.core.is_some()
     }
 
-    /// Number of crystal symmetries retained by the ground state.
-    pub(crate) fn nsym(&self) -> usize {
-        self.symmetry.as_ref().map_or(1, |group| group.nsym)
+    /// Crystal symmetries of the ground state, None with nosym.
+    pub(crate) fn symmetry(&self) -> Option<&super::symm_base::Symmetry> {
+        self.symmetry.as_ref()
     }
 
     pub(crate) fn site(&self, na: usize) -> &Species {
