@@ -10,9 +10,9 @@ ph.x writes by itself.
 The acceptance below was fixed before the first run. The cells with point symmetry
 were added later, then the cells with the PBE functional and the metals, then the names
 of the representations, then the wave vectors away from the zone center and the new grid
-of k points, then the response to an electric field. The rules of each addition were
-fixed before any run with it, except for the names of the displacement patterns, which
-QE 7.6 does not print.
+of k points, then the response to an electric field, then the effective charges from the
+displacements. The rules of each addition were fixed before any run with it, except for the
+names of the displacement patterns, which QE 7.6 does not print.
 
 Exact: the q point, the order of the small group of q and its time reversal, the
 number of representations and their dimensions, the number of DFPT iterations of
@@ -56,7 +56,8 @@ rule of the eigenvalues in the direct PW comparison. The matrices in the pattern
 basis are first taken to the Cartesian displacements with the patterns of the program
 that wrote them, u D u^+. The identity patterns leave their elements unchanged.
 
-Electric field: every element of the dielectric tensor and of the effective charges within
+Electric field: every element of the dielectric tensor and of the effective charges, dP/du
+from the response to the field and dF/dE from the response to the displacements, within
 1.0e-5, the five decimals to which ph.x prints the charges. A tensor that the input does
 not request must be absent.
 
@@ -132,11 +133,16 @@ class Cell(NamedTuple):
         return self.metal and self.q == GAMMA
 
     @property
+    def field(self):
+        """Whether the original solves the response to an electric field."""
+        return "epsil=.true." in self.settings
+
+    @property
     def tensors(self):
-        """The results of the response to an electric field."""
-        if "epsil=.true." not in self.settings:
-            return ()
-        return tuple(TENSORS)[:1 if "zeu=.false." in self.settings else None]
+        """The requested dielectric tensor and effective charges."""
+        requested = dict(epsilon=self.field, zstareu=self.field and "zeu=.false." not in self.settings,
+                         zstarue="zue=.true." in self.settings)
+        return tuple(name for name, wanted in requested.items() if wanted)
 
 
 # The direct comparison checks the complete SCF observables of the same PW input bytes.
@@ -179,35 +185,43 @@ CASES = {
     "mgo_sym_field": Cell("mgo-sym", crystal=48, group=48, settings="epsil=.true."),
     "si_sym_grid_field": Cell("si-sym", crystal=48, group=48,
                               settings="nk1=3, nk2=3, nk3=3, epsil=.true., zeu=.false."),
+    # The effective charges from the response to the displacements.
+    "mgo_pz_zue": Cell("mgo-pz", settings="zue=.true."),
+    "si_c2h_charges": Cell("si-c2h", crystal=4, group=4, settings="epsil=.true., zue=.true."),
 }
 NAT = 2  # atoms in every input cell
 MODES = 3 * NAT
+ATOMS, AXES = (range(1, size + 1) for size in (NAT, 3))
 
 
 class Tensor(NamedTuple):
-    """One result of the response to an electric field, whose first index is the field."""
+    """A dielectric tensor (field, field) or effective charges of the atoms.
+
+    The charges dP/du have the indices (field, displacement, atom) and dF/dE has
+    (displacement, field, atom).
+    """
 
     record: str  # of qe-pw
-    shape: tuple
-    done: str  # the flag and the tag of the original restart file
+    cells: list  # the one-based indices in the order of the original restart file
+    done: str  # the flag and the tag in this file
     tag: str
-
-    @property
-    def cells(self):
-        """The one-based indices in Fortran storage order."""
-        return [cell[::-1] for cell in product(*(range(1, size + 1) for size in reversed(self.shape)))]
 
 
 TENSORS = dict(
-    epsilon=Tensor("ph_epsil", (3, 3), "DONE_ELECTRIC_FIELD", "DIELECTRIC_CONSTANT"),
-    zstareu=Tensor("ph_zeu", (3, 3, NAT), "DONE_EFFECTIVE_CHARGE_EU", "EFFECTIVE_CHARGES_EU"),
+    epsilon=Tensor("ph_epsil", [(i, j) for j, i in product(AXES, AXES)],
+                   "DONE_ELECTRIC_FIELD", "DIELECTRIC_CONSTANT"),
+    zstareu=Tensor("ph_zeu", [(i, j, na) for na, j, i in product(ATOMS, AXES, AXES)],
+                   "DONE_EFFECTIVE_CHARGE_EU", "EFFECTIVE_CHARGES_EU"),
+    # The array zstarue(3,nat,3) has the atom before the field.
+    zstarue=Tensor("ph_zue", [(i, j, na) for j, na, i in product(AXES, ATOMS, AXES)],
+                   "DONE_EFFECTIVE_CHARGE_PH", "EFFECTIVE_CHARGES_UE"),
 )
 PH_INPUT = "tests/ph/gamma.in"
 PHONON = "phonon.in"  # its name in the directory of a run
 # ph.x keeps its restart files under outdir/_ph<image>/<prefix>.phsave and the bands of
 # its own run next to them.
 SAVE = "_ph0/crystal.phsave"
-BANDS = "_ph0/crystal.save/data-file-schema.xml"
+BANDS = "crystal.save/data-file-schema.xml"
 MATRIX = 3.0e-6
 ENERGY = crystal.EXTRA_LIMITS["nscf"]
 # Absolute and relative allowance. The reference scales the relative part.
@@ -260,6 +274,7 @@ RECORDS = {
     "ph_iter_e": (1, 0, 4),
     "ph_epsil": (2, 0, 1),
     "ph_zeu": (3, 0, 1),
+    "ph_zue": (3, 0, 1),
     "ph_rec": (3, 0, 2),
     "ph_star": (1, 0, 3),
     "ph_phi": (5, 0, 2),
@@ -282,21 +297,20 @@ LABEL = re.compile(r"freq \(\s*(\d+)-\s*(\d+)\) =\s*\S+  \[cm-1\]   --> (.+)$")
 NAME_WIDTH = 15
 
 
-def expected_counts(case, npert, steps, points, field=0):
-    """Observation counts of one case whose representations took the given iterations.
+def expected_counts(cell, npert, steps, points, field=0):
+    """Observation counts of one q point whose representations took the given iterations.
 
     `points` is the number of k points, with their partners k+q, of the bands that ph.x computes
     and `field` the number of iterations of the electric field.
     """
-    cell = CASES[case]
     square = 2 * MODES * MODES
     single = [count for size, count in zip(npert, steps, strict=True) if size == 1]
-    if cell.tensors:
+    if cell.field:
         single.append(field)
     judged = dict(iterations=len(single), **dict.fromkeys(STEP_FIELDS, sum(single))) if single else {}
     if cell.shifted and single:
         judged["fermi_shift"] = 2 * sum(single)
-    judged |= {name: math.prod(TENSORS[name].shape) for name in cell.tensors}
+    judged |= {name: len(TENSORS[name].cells) for name in cell.tensors}
     if cell.named:
         judged["names"] = 1 + 2 * MODES
     if cell.nscf:
@@ -307,26 +321,30 @@ def expected_counts(case, npert, steps, points, field=0):
                 star=3 * cell.star, phi=cell.star * square, w2=MODES, **judged)
 
 
-def coverage(report):
-    """Require every case, both phonon references and all fixed observation counts."""
+def coverage(report, cells=None, count=None):
+    """Require every q point, both phonon references and all fixed observation counts.
+
+    `cells` holds the cell of each compared q point by its label and `count` the number of inputs.
+    """
+    cells = CASES if cells is None else cells
     builds = report["reference_builds"]
-    if (report["cases"] != len(CASES) or set(builds) != {"O0", "O3"}
+    if (report["cases"] != (len(cells) if count is None else count) or set(builds) != {"O0", "O3"}
             or any(not isinstance(record.get("ph"), str) for record in builds.values())):
         return False
     for row in report["comparisons"]:
         results = row["results"]
-        if not oracle.core.case_coverage(CASES, (item["case"] for item in results))["complete"]:
+        if not oracle.core.case_coverage(cells, (item["case"] for item in results))["complete"]:
             return False
         for item in results:
-            cell = CASES[item["case"]]
+            cell = cells[item["case"]]
             steps, npert, points = (item[key][0] for key in ("iterations", "npert", "points"))
             field = len(item["field"][0])
             # Away from the zone center every k point has a partner.
             expected = points >= 1 and (cell.q == GAMMA or points % 2 == 0) if cell.nscf else points == 0
             if (len(steps) != len(npert) or any(type(n) is not int or n < 1 for n in (*steps, *npert))
                     or sum(npert) != MODES or item["patterns"]["nsymq"] != cell.group or not expected
-                    or bool(field) != bool(cell.tensors)
-                    or item["measurements"] != expected_counts(item["case"], npert, steps, points, field)):
+                    or bool(field) != cell.field
+                    or item["measurements"] != expected_counts(cell, npert, steps, points, field)):
                 return False
     return True
 
@@ -542,50 +560,56 @@ def displacements(info, nsym):
     return npert, u
 
 
-def bands(work):
+def bands(directory):
     """Read the bands that ph.x computes at k and k+q with their Fermi energy in Ry."""
-    root = document(work / BANDS).find("output")
+    root = document(directory / BANDS).find("output")
     if root is None:
         raise ValueError("missing bands in the PHonon output")
     return crystal.band_blocks(root, True), 2.0 * float(root.findtext("band_structure/fermi_energy"))
 
 
-def original(work, output, cell):
-    """Read the observables of unmodified ph.x: restart files, XML matrix and text."""
+def original(work, output, cell, iq=None):
+    """Read the observables of unmodified ph.x at one q point: restart files, XML matrix and text.
+
+    `iq` is the position in a grid of q points, whose files carry this number. Beyond the first
+    point every one has its own directory.
+    """
     if "JOB DONE." not in output:
         raise ValueError("PHonon did not finish normally")
-    atoms, axes, modes = (range(1, size + 1) for size in (NAT, 3, MODES))
+    modes = range(1, MODES + 1)
+    position = iq or 1
     # io_dyn_mat.f90 writes the geometry, the Cartesian matrix of each q and the frequencies.
-    final = document(work / "dyn.xml")
+    final = document(work / f"dyn{iq or ''}.xml")
     geometry = child(final, "GEOMETRY_INFO")
     if integer(geometry, "NUMBER_OF_ATOMS") != NAT or integer(geometry, "NUMBER_OF_Q") != cell.star:
         raise ValueError(f"expected {cell.star} matrices of a two-atom cell")
     masses = [numbers(geometry, f"MASS.{nt}", 1)[0] for nt in range(1, integer(geometry, "NUMBER_OF_TYPES") + 1)]
     star = []
     phi = {}
-    for iq in range(1, cell.star + 1):
-        block = child(final, f"DYNAMICAL_MAT_.{iq}")
+    for member in range(1, cell.star + 1):
+        block = child(final, f"DYNAMICAL_MAT_.{member}")
         star.append(tuple(numbers(block, "Q_POINT", 3)))
-        for na, nb in product(atoms, atoms):
-            phi.update(((iq, na, nb, *index), z)
-                       for index, z in matrix(block, f"PHI.{na}.{nb}", len(axes)).items())
+        for na, nb in product(ATOMS, ATOMS):
+            phi.update(((member, na, nb, *index), z)
+                       for index, z in matrix(block, f"PHI.{na}.{nb}", len(AXES)).items())
     tail = child(final, "FREQUENCIES_THZ_CMM1")
     # ph_restart.f90 writes the patterns before and the partial matrices during the run.
     save = work / SAVE
-    info = child(document(save / "patterns.1.xml"), "IRREPS_INFO")
+    info = child(document(save / f"patterns.{position}.xml"), "IRREPS_INFO")
     nsymq = integer(info, "QPOINT_GROUP_RANK")
     (minus_q,) = words(info, "MINUS_Q_SYM")
-    if integer(info, "QPOINT_NUMBER") != 1 or nsymq != cell.group or minus_q not in ("true", "false"):
-        raise ValueError(f"expected one q point with {cell.group} operations")
+    if integer(info, "QPOINT_NUMBER") != position or nsymq != cell.group or minus_q not in ("true", "false"):
+        raise ValueError(f"expected a q point with {cell.group} operations")
     npert, u = displacements(info, cell.crystal)
-    field = bool(cell.tensors)
+    field = cell.field
     alpha, rows, shifts = iterations(output, npert, cell.shifted, field)
-    points, fermi = bands(work) if cell.nscf else ([], None)
+    run = work / "_ph0" / (f"crystal.q_{iq}" if position > 1 else "")
+    points, fermi = bands(run) if cell.nscf else ([], None)
     return dict(
         bands=points,
         fermi=fermi,
         field=rows[0] if field else [],
-        tensors=field_tensors(save / "tensors.xml", cell.tensors) if field else {},
+        tensors=field_tensors(save / "tensors.xml", cell.tensors) if cell.tensors else {},
         star=star,
         alpha=alpha,
         masses=masses,
@@ -593,8 +617,8 @@ def original(work, output, cell):
         minus_q=minus_q == "true",
         npert=npert,
         u=u,
-        dyn0=partial_matrix(save / "dynmat.1.0.xml"),
-        rec=[partial_matrix(save / f"dynmat.1.{irr}.xml") for irr in range(1, len(npert) + 1)],
+        dyn0=partial_matrix(save / f"dynmat.{position}.0.xml"),
+        rec=[partial_matrix(save / f"dynmat.{position}.{irr}.xml") for irr in range(1, len(npert) + 1)],
         phi=phi,
         freq=[tuple(numbers(tail, f"OMEGA.{nu}", 2)) for nu in modes],
         history=rows[field:],
@@ -603,8 +627,34 @@ def original(work, output, cell):
     )
 
 
+def split_points(lines):
+    """Separate the qe-pw records by q point and read the list of all q points that follows them."""
+    found = {}
+    listed = []
+    for line in lines:
+        key, *values = line.split()
+        if key == "ph_x_q":
+            if len(values) != 4 or int(values[0]) != len(listed) + 1:
+                raise ValueError("malformed list of q points")
+            listed.append(tuple(map(float, values[1:])))
+        elif listed:
+            raise ValueError("phonon record after the list of q points")
+        elif key == "ph_iq":
+            (iq,) = map(int, values)
+            if iq <= max(found, default=0):
+                raise ValueError("repeated or misplaced q point")
+            found[iq] = []
+        elif not found:
+            raise ValueError("phonon record before the first q point")
+        else:
+            found[iq].append(line)
+    if not found or max(found) > len(listed):
+        raise ValueError("incomplete list of q points")
+    return found, listed
+
+
 def candidate(lines, tr2_ph, cell):
-    """Index every phonon record of qe-pw and require the complete set of a two-atom cell."""
+    """Index every phonon record of qe-pw at one q point and require the complete set of a two-atom cell."""
     found = {key: {} for key in RECORDS}
     names = {}
     listing = []
@@ -632,7 +682,7 @@ def candidate(lines, tr2_ph, cell):
         if len(values) != split + reals or index in found[key] or not all(map(math.isfinite, row)):
             raise ValueError("malformed, repeated or nonfinite phonon record " + key)
         found[key][index] = row
-    atoms, axes, modes = (range(1, size + 1) for size in (NAT, 3, MODES))
+    modes = range(1, MODES + 1)
     # The dimensions of the representations add up to the number of modes.
     (nirr,) = found["ph_nirr"].get((), (0,))
     irreps = range(1, nirr + 1)
@@ -650,7 +700,7 @@ def candidate(lines, tr2_ph, cell):
         "ph_iter": ((irr, step) for irr in irreps for step in range(1, steps[irr] + 1)),
         "ph_rec": product(irreps, modes, modes),
         "ph_star": product(range(1, cell.star + 1)),
-        "ph_phi": product(range(1, cell.star + 1), atoms, atoms, axes, axes),
+        "ph_phi": product(range(1, cell.star + 1), ATOMS, ATOMS, AXES, AXES),
         "ph_w2": product(modes),
         "ph_freq": product(modes),
     }
@@ -660,9 +710,9 @@ def candidate(lines, tr2_ph, cell):
                               for ipert in range(1, found["ph_npert"][irr,][0] + 1))
     elif found["ph_def"]:
         raise ValueError("unexpected Fermi energy shift")
-    if cell.tensors:
+    if cell.field:
         required["ph_iter_e"] = product(range(1, max(1, len(found["ph_iter_e"])) + 1))
-        required |= {TENSORS[name].record: TENSORS[name].cells for name in cell.tensors}
+    required |= {TENSORS[name].record: TENSORS[name].cells for name in cell.tensors}
     electric = ("ph_iter_e", *(tensor.record for tensor in TENSORS.values()))
     if any(found[key] for key in electric if key not in required):
         raise ValueError("unexpected response to an electric field")
@@ -721,15 +771,26 @@ def execute(name, exe, reference, work, files, env):
     cell = CASES[name]
     if reference:
         ground = crystal.original(work, oracle.run(command, work, env=env).stdout, cell.sample)
-        response = oracle.run([exe.with_name("ph.x"), "-in", PHONON], work, env=env)
-        result = original(work, response.stdout, cell)
+        phonon = oracle.run([exe.with_name("ph.x"), "-in", PHONON], work, env=env)
+        result = original(work, phonon.stdout, cell)
     else:
-        lines = oracle.run([*command, "--ph", PHONON], work, env=env).stdout.splitlines()
-        phonon = [line for line in lines if line.startswith("ph_")]
-        ground = crystal.candidate("\n".join(line for line in lines if not line.startswith("ph_")))
-        result = candidate(phonon, threshold(files[PHONON]), cell)
-    result["scf"] = dict(steps=ground["steps"], dr2=ground["dr2"], etot=ground["energy"]["etot"])
+        ground, found, listed = response(command, work, env)
+        if list(found) != [1] or listed != [cell.vector]:
+            raise ValueError("expected one q point")
+        result = candidate(found[1], threshold(files[PHONON]), cell)
+    result["scf"] = stopping(ground)
     return result
+
+
+def response(command, work, env):
+    """Run qe-pw with the phonon input. Returns the ground state and the parts of split_points."""
+    lines = oracle.run([*command, "--ph", PHONON], work, env=env).stdout.splitlines()
+    ground = crystal.candidate("\n".join(line for line in lines if not line.startswith("ph_")))
+    return ground, *split_points(line for line in lines if line.startswith("ph_"))
+
+
+def stopping(ground):
+    return dict(steps=ground["steps"], dr2=ground["dr2"], etot=ground["energy"]["etot"])
 
 
 def printed(check, field, text, value, *, digits=None, allowed=Fraction(0)):
@@ -781,107 +842,113 @@ def compare_history(check, left, right, shifts):
     check.record("iterations", len(left) == len(right), abs(len(left) - len(right)), len(left), len(right))
 
 
+def compare_point(name, cell, ref, got, units):
+    """Judge one q point of both programs. Returns its record and whether a value failed."""
+    sides = (ref, got)
+    limit = MATRIX * MODES / (min(ref["masses"]) * units["amu_ry"])
+    check = oracle.Tally(dict(RULES, w2=oracle.core.Rule("absolute_relative", atol=limit, rtol=0.0)))
+    crystal.same_stopping(name, ref["scf"], got["scf"])
+    if any(abs(x - y) > LIMITS["star"][0] for found in (got["xq"], *(side["star"][0] for side in sides))
+           for x, y in zip(cell.vector, found, strict=True)):
+        raise ValueError(f"{name}: different q points")
+    for key in ("nsymq", "minus_q", "npert"):
+        if got[key] != ref[key]:
+            raise ValueError(f"{name}: different {key}: {ref[key]} and {got[key]}")
+    # Follow the order of the calculation so that the first difference is the earliest one.
+    check("etot", ref["scf"]["etot"], got["scf"]["etot"])
+    if cell.nscf:
+        crystal.compare_bands(check, cell.sample, ref["bands"], got["bands"], "nscf")
+        check("nscf_fermi", ref["fermi"], got["fermi"])
+    for irr in range(len(ref["npert"])):
+        blocks(check, "patterns", projector(ref, irr), projector(got, irr))
+    check("ewald_alpha", ref["alpha"], got["alpha"])
+    blocks(check, "dyn0", *(cartesian(side["u"], side["dyn0"]) for side in sides))
+    if any(bool(side["names"]) != cell.named for side in sides):
+        raise ValueError(f"{name}: missing or unexpected names of the representations")
+    for left, right in zip(ref["names"], got["names"], strict=True):
+        check.record("names", left == right, float(left != right), left, right)
+    if cell.field:
+        # No Fermi energy moves in an insulator.
+        compare_history(check, ref["field"], got["field"], repeat(((), ())))
+    for tensor in cell.tensors:
+        for index, value in ref["tensors"][tensor].items():
+            check(tensor, value, got["tensors"][tensor][index])
+    # A displacement that keeps the symmetry of the cell moves the Fermi energy of a metal.
+    if cell.shifted and any(max(abs(x) for rows in side["shifts"] for row in rows for z in row for x in z)
+                            < SHIFTED for side in sides):
+        raise ValueError(f"{name}: missing Fermi energy shift")
+    for irr, (left, right) in enumerate(zip(ref["history"], got["history"], strict=True)):
+        if ref["npert"][irr] == 1:
+            compare_history(check, left, right, zip(*(side["shifts"][irr] for side in sides)))
+        blocks(check, "rec", *(cartesian(side["u"], side["rec"][irr]) for side in sides))
+    for left, right in zip(ref["star"], got["star"], strict=True):
+        for x, y in zip(left, right, strict=True):
+            check("star", x, y)
+    blocks(check, "phi", ref["phi"], got["phi"])
+    # write_dyn_mat_tail stores sign(w2) * sqrt(|w2|) in THz.
+    squares = [math.copysign((thz / units["ry_to_thz"]) ** 2, thz) for thz, _ in ref["freq"]]
+    for left, right in zip(squares, got["w2"], strict=True):
+        check("w2", left, right)
+    row = dict(
+        case=name,
+        errors=check.errors,
+        measurements=check.counts,
+        first_difference=check.first_difference,
+        limits=dict(w2=limit),
+        masses=ref["masses"],
+        patterns=dict(nsymq=ref["nsymq"], minus_q=ref["minus_q"]),
+        star=[side["star"] for side in sides],
+        points=[len(side["bands"]) for side in sides],
+        fermi=[side["fermi"] for side in sides],
+        npert=[side["npert"] for side in sides],
+        names=[side["names"] for side in sides],
+        iterations=[[len(rows) for rows in side["history"]] for side in sides],
+        history=[[[list(map(float, row)) for row in rows] for rows in side["history"]] for side in sides],
+        field=[[list(map(float, row)) for row in side["field"]] for side in sides],
+        tensors=[{tensor: [cells[index] for index in sorted(cells)]
+                  for tensor, cells in side["tensors"].items()} for side in sides],
+        fermi_shifts=[side["shifts"] if cell.shifted else [] for side in sides],
+        frequencies=[[list(pair) for pair in side["freq"]] for side in sides],
+        w2=[squares, got["w2"]],
+        steps=[side["scf"]["steps"] for side in sides],
+        dr2=[side["scf"]["dr2"] for side in sides],
+        etot=[side["scf"]["etot"] for side in sides],
+    )
+    return row, bool(check.failed)
+
+
 def compare(cases, expected, actual, units):
-    failures = []
-    results = []
-    for name, ref, got in zip(cases, expected, actual, strict=True):
-        cell = CASES[name]
-        sides = (ref, got)
-        limit = MATRIX * MODES / (min(ref["masses"]) * units["amu_ry"])
-        check = oracle.Tally(dict(RULES, w2=oracle.core.Rule("absolute_relative", atol=limit, rtol=0.0)))
-        crystal.same_stopping(name, ref["scf"], got["scf"])
-        if got["xq"] != cell.vector or any(abs(x - y) > LIMITS["star"][0] for side in sides
-                                           for x, y in zip(cell.vector, side["star"][0], strict=True)):
-            raise ValueError(f"{name}: different q points")
-        for key in ("nsymq", "minus_q", "npert"):
-            if got[key] != ref[key]:
-                raise ValueError(f"{name}: different {key}: {ref[key]} and {got[key]}")
-        # Follow the order of the calculation so that the first difference is the earliest one.
-        check("etot", ref["scf"]["etot"], got["scf"]["etot"])
-        if cell.nscf:
-            crystal.compare_bands(check, cell.sample, ref["bands"], got["bands"], "nscf")
-            check("nscf_fermi", ref["fermi"], got["fermi"])
-        for irr in range(len(ref["npert"])):
-            blocks(check, "patterns", projector(ref, irr), projector(got, irr))
-        check("ewald_alpha", ref["alpha"], got["alpha"])
-        blocks(check, "dyn0", *(cartesian(side["u"], side["dyn0"]) for side in sides))
-        if any(bool(side["names"]) != cell.named for side in sides):
-            raise ValueError(f"{name}: missing or unexpected names of the representations")
-        for left, right in zip(ref["names"], got["names"], strict=True):
-            check.record("names", left == right, float(left != right), left, right)
-        if cell.tensors:
-            # No Fermi energy moves in an insulator.
-            compare_history(check, ref["field"], got["field"], repeat(((), ())))
-            for tensor in cell.tensors:
-                for index, value in ref["tensors"][tensor].items():
-                    check(tensor, value, got["tensors"][tensor][index])
-        # A displacement that keeps the symmetry of the cell moves the Fermi energy of a metal.
-        if cell.shifted and any(max(abs(x) for rows in side["shifts"] for row in rows for z in row for x in z)
-                                < SHIFTED for side in sides):
-            raise ValueError(f"{name}: missing Fermi energy shift")
-        for irr, (left, right) in enumerate(zip(ref["history"], got["history"], strict=True)):
-            if ref["npert"][irr] == 1:
-                compare_history(check, left, right, zip(*(side["shifts"][irr] for side in sides)))
-            blocks(check, "rec", *(cartesian(side["u"], side["rec"][irr]) for side in sides))
-        for left, right in zip(ref["star"], got["star"], strict=True):
-            for x, y in zip(left, right, strict=True):
-                check("star", x, y)
-        blocks(check, "phi", ref["phi"], got["phi"])
-        # write_dyn_mat_tail stores sign(w2) * sqrt(|w2|) in THz.
-        squares = [math.copysign((thz / units["ry_to_thz"]) ** 2, thz) for thz, _ in ref["freq"]]
-        for left, right in zip(squares, got["w2"], strict=True):
-            check("w2", left, right)
-        if check.failed:
-            failures.append(name)
-        results.append(
-            dict(
-                case=name,
-                errors=check.errors,
-                measurements=check.counts,
-                first_difference=check.first_difference,
-                limits=dict(w2=limit),
-                masses=ref["masses"],
-                patterns=dict(nsymq=ref["nsymq"], minus_q=ref["minus_q"]),
-                star=[side["star"] for side in sides],
-                points=[len(side["bands"]) for side in sides],
-                fermi=[side["fermi"] for side in sides],
-                npert=[side["npert"] for side in sides],
-                names=[side["names"] for side in sides],
-                iterations=[[len(rows) for rows in side["history"]] for side in sides],
-                history=[[[list(map(float, row)) for row in rows] for rows in side["history"]] for side in sides],
-                field=[[list(map(float, row)) for row in side["field"]] for side in sides],
-                tensors=[{tensor: [cells[index] for index in sorted(cells)]
-                          for tensor, cells in side["tensors"].items()} for side in sides],
-                fermi_shifts=[side["shifts"] if cell.shifted else [] for side in sides],
-                frequencies=[[list(pair) for pair in side["freq"]] for side in sides],
-                w2=[squares, got["w2"]],
-                steps=[side["scf"]["steps"] for side in sides],
-                dr2=[side["scf"]["dr2"] for side in sides],
-                etot=[side["scf"]["etot"] for side in sides],
-            )
-        )
-    return dict(cases=len(cases), failed_cases=len(failures), failures=failures, results=results)
+    judged = [compare_point(name, CASES[name], ref, got, units)
+              for name, ref, got in zip(cases, expected, actual, strict=True)]
+    failures = [row["case"] for row, failed in judged if failed]
+    return dict(cases=len(cases), failed_cases=len(failures), failures=failures, results=[row for row, _ in judged])
 
 
-def main():
+def run_comparison(validator, description, *, inputs, execute, compare, acceptance=ACCEPTANCE, tools=(),
+                   phonon=("ph",)):
+    """Compare the phonon inputs of a validator with the units of the pinned source."""
     units = {}
 
-    def inputs(source, report):
+    def measured(source, report):
         units.update(constants(source, report))
         report["units"] = dict(units)
-        return input_files(source, report)
+        return inputs(source, report)
 
     return pw_reference.compare_programs(
-        __file__,
-        __doc__,
-        tools=("tools/validate_crystal.py", "tools/pw_relax.py", "tools/pw_lsda.py", "tools/validate_upf.py"),
-        inputs=inputs,
-        acceptance=ACCEPTANCE,
+        validator,
+        description,
+        tools=("tools/validate_crystal.py", "tools/pw_relax.py", "tools/pw_lsda.py", "tools/validate_upf.py", *tools),
+        inputs=measured,
+        acceptance=acceptance,
         driver="PHonon/PH/phonon.f90",
         execute=execute,
         compare=partial(compare, units=units),
-        phonon=("ph",),
+        phonon=phonon,
     )
+
+
+def main():
+    return run_comparison(__file__, __doc__, inputs=input_files, execute=execute, compare=compare)
 
 
 if __name__ == "__main__":

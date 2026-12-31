@@ -68,12 +68,12 @@ def records(cell=SI, npert=(1,) * phonon.MODES):
     if cell.shifted:
         found["ph_def"] = {(irr, step, ipert): (0.125 * irr, 0.25 * step - 0.5 * ipert)
                            for irr, step in product(irreps, (1, 2)) for ipert in range(1, npert[irr - 1] + 1)}
-    if cell.tensors:
+    if cell.field:
         found["ph_iter_e"] = {(step,): (1.0e-2 / step, 0.7, RESIDUALS[step - 1], 9.25) for step in (1, 2)}
-        for name in cell.tensors:
-            tensor = phonon.TENSORS[name]
-            # Every element differs, so that a transposed tensor is noticed.
-            found[tensor.record] = {(i, j, *na): (4.0 * i - 0.5 * j + 0.125 * sum(na),) for i, j, *na in tensor.cells}
+    for name in cell.tensors:
+        tensor = phonon.TENSORS[name]
+        # Every element differs, so that a transposed tensor is noticed.
+        found[tensor.record] = {(i, j, *na): (4.0 * i - 0.5 * j + 0.125 * sum(na),) for i, j, *na in tensor.cells}
     if cell.nscf:
         found["bands"] = spectrum(cell)
     if cell.named:
@@ -162,27 +162,32 @@ def printed_steps(rows, shifts=()):
 
 
 def tensors_file(found):
-    """Render the restart file of the electric field."""
+    """Render the restart file of the dielectric tensor and the effective charges."""
     parts = []
-    for tensor in phonon.TENSORS.values():
+    for name, tensor in phonon.TENSORS.items():
         done = tensor.record in found
         parts.append(node(tensor.done, str(done).lower()))
         if done:
-            # The first index runs fastest.
-            cells = sorted(found[tensor.record].items(), key=lambda item: item[0][::-1])
+            # The first index runs fastest. In zstarue(3,nat,3) the last one is the field.
+            order = (lambda i, j, na: (j, na, i)) if name == "zstarue" else (lambda *index: index[::-1])
+            cells = sorted(found[tensor.record].items(), key=lambda item: order(*item[0]))
             parts.append(reals(tensor.tag, [value for _, (value,) in cells]))
     return node("Root", node("EF_TENSORS", *parts))
 
 
-def reference_run(work, found):
-    """Write the files of a ph.x run with these observables and return its standard output."""
+def reference_run(work, found, iq=None):
+    """Write the files of a ph.x run with these observables and return its standard output.
+
+    `iq` is the position of the q point in a grid.
+    """
     save = work / phonon.SAVE
-    save.mkdir(parents=True)
+    save.mkdir(parents=True, exist_ok=True)
+    at = iq or 1
     if "bands" in found:
-        path = work / phonon.BANDS
-        path.parent.mkdir()
+        path = work.joinpath("_ph0", *([f"crystal.q_{iq}"] if at > 1 else []), phonon.BANDS)
+        path.parent.mkdir(parents=True)
         path.write_text(bands_file(found["bands"]))
-    if "ph_iter_e" in found:
+    if any(tensor.record in found for tensor in phonon.TENSORS.values()):
         (save / "tensors.xml").write_text(tensors_file(found))
     npert = [size for (size,) in found["ph_npert"].values()]
     irreps = range(1, len(npert) + 1)
@@ -190,7 +195,7 @@ def reference_run(work, found):
     ((group, minus_q),) = found["ph_group"].values()
     for irr in (0, *irreps):
         cells = stored(found["ph_rec"], phonon.MODES, irr) if irr else stored(found["ph_dyn0"], phonon.MODES)
-        (save / f"dynmat.1.{irr}.xml").write_text(
+        (save / f"dynmat.{at}.{irr}.xml").write_text(
             node("Root", node("PM_HEADER", node("DONE_IRR", "true")),
                  node("PARTIAL_MATRIX", reals("PARTIAL_DYN", cells))))
     patterns = []
@@ -199,17 +204,17 @@ def reference_run(work, found):
         patterns.append(node(f"REPRESENTION.{irr}", node("NUMBER_OF_PERTURBATIONS", npert[irr - 1]),
                              *(node(f"PERTURBATION.{ipert}", reals("DISPLACEMENT_PATTERN", column))
                                for ipert, column in enumerate(columns, 1))))
-    (save / "patterns.1.xml").write_text(
-        node("Root", node("IRREPS_INFO", node("QPOINT_NUMBER", 1), node("QPOINT_GROUP_RANK", group),
+    (save / f"patterns.{at}.xml").write_text(
+        node("Root", node("IRREPS_INFO", node("QPOINT_NUMBER", at), node("QPOINT_GROUP_RANK", group),
                           node("MINUS_Q_SYM", "true" if minus_q else "false"),
                           node("NUMBER_IRR_REP", len(npert)), *patterns)))
-    (work / "dyn.xml").write_text(node(
+    (work / f"dyn{iq or ''}.xml").write_text(node(
         "Root",
         node("GEOMETRY_INFO", node("NUMBER_OF_TYPES", 1), node("NUMBER_OF_ATOMS", phonon.NAT),
              reals("MASS.1", [MASS]), node("NUMBER_OF_Q", len(found["ph_star"]))),
-        *(node(f"DYNAMICAL_MAT_.{iq}", reals("Q_POINT", xq),
-               *(reals(f"PHI.{na}.{nb}", stored(found["ph_phi"], 3, iq, na, nb))
-                 for na, nb in product(ATOMS, ATOMS))) for (iq,), xq in found["ph_star"].items()),
+        *(node(f"DYNAMICAL_MAT_.{member}", reals("Q_POINT", xq),
+               *(reals(f"PHI.{na}.{nb}", stored(found["ph_phi"], 3, member, na, nb))
+                 for na, nb in product(ATOMS, ATOMS))) for (member,), xq in found["ph_star"].items()),
         node("FREQUENCIES_THZ_CMM1", *(reals(f"OMEGA.{nu}", found["ph_freq"][nu,]) for nu in MODES)),
     ))
     text = [f"     Alpha used in Ewald sum = {found['ph_ewald_alpha'][()][0]:8.4f}"]
@@ -257,6 +262,12 @@ class PhononChecks(unittest.TestCase):
         """Compare one candidate transcript with the unchanged reference."""
         got = dict(phonon.candidate(lines(found), TR2, SI), scf=SCF | scf)
         return phonon.compare(["si"], [self.ref], [got], UNITS)
+
+    def refused(self, *pairs):
+        """The reader rejects each set of records under the settings beside it."""
+        for found, cell in pairs:
+            with self.subTest(settings=cell.settings), self.assertRaises(ValueError):
+                phonon.candidate(lines(found), TR2, cell)
 
     def first_failure(self, key, index, values):
         row = self.judged(changed(self.found, key, index, values))
@@ -350,7 +361,7 @@ class PhononChecks(unittest.TestCase):
         json.dumps(row, sort_keys=True, allow_nan=False)
         self.assertEqual((row["failed_cases"], result["first_difference"]), (0, {}))
         self.assertEqual(result["measurements"],
-                         phonon.expected_counts("si", [1] * phonon.MODES, [2] * phonon.MODES, 0))
+                         phonon.expected_counts(SI, [1] * phonon.MODES, [2] * phonon.MODES, 0))
         self.assertEqual(result["limits"], dict(w2=phonon.MATRIX * phonon.MODES / MASS))
         for field, key, index, values in (
             ("patterns", "ph_u", (1, 2), (0.0, 2.0e-9)),
@@ -403,7 +414,7 @@ class PhononChecks(unittest.TestCase):
             self.assertEqual(result["first_difference"], {})
             self.assertGreater(result["errors"]["dyn0"], 0.0)
             self.assertLess(result["errors"]["dyn0"], 1.0e-14)
-            self.assertEqual(result["measurements"], phonon.expected_counts("si_c2h", npert, [2, 2, 2], 0))
+            self.assertEqual(result["measurements"], phonon.expected_counts(C2H, npert, [2, 2, 2], 0))
             self.assertEqual(result["measurements"]["thresh"], 2)
         # A pattern taken from another representation changes both projectors.
         self.assertEqual(judged(another_basis(found, 1, 2))["first_difference"]["field"], "patterns")
@@ -453,7 +464,7 @@ class PhononChecks(unittest.TestCase):
         bare, got = reference(plain, cell), observed(plain, cell)
         self.assertEqual((bare["names"], got["names"]), ([], []))
         result = phonon.compare(["mgo_pz_sym"], [bare], [got], UNITS)["results"][0]
-        self.assertEqual(result["measurements"], phonon.expected_counts("mgo_pz_sym", npert, [2, 2, 2], 0))
+        self.assertEqual(result["measurements"], phonon.expected_counts(cell, npert, [2, 2, 2], 0))
         for case in ("mgo_pz_sym", "si_c2h"):
             named = dict(got, names=names)
             with self.subTest(case=case), self.assertRaises(ValueError):
@@ -485,7 +496,7 @@ class PhononChecks(unittest.TestCase):
         result = judged(found)
         json.dumps(result, sort_keys=True, allow_nan=False)
         self.assertEqual(result["first_difference"], {})
-        self.assertEqual(result["measurements"], phonon.expected_counts("al2_sym", npert, [2, 2, 2], 0))
+        self.assertEqual(result["measurements"], phonon.expected_counts(cell, npert, [2, 2, 2], 0))
         self.assertEqual(result["measurements"]["fermi_shift"], 4)
         other = judged(changed(found, "ph_def", (1, 2, 1), (0.1252, 0.0)))
         self.assertEqual(other["first_difference"]["field"], "fermi_shift")
@@ -520,18 +531,15 @@ class PhononChecks(unittest.TestCase):
         self.assertEqual((len(ref["history"]), len(ref["shifts"])), (phonon.MODES, phonon.MODES))
         self.assertEqual(ref["tensors"]["epsilon"][1, 2], found["ph_epsil"][1, 2][0])
         self.assertEqual(ref["tensors"]["zstareu"][3, 1, 2], found["ph_zeu"][3, 1, 2][0])
-        for bad, other in ((found, SI), (records(), cell), (found, cell._replace(settings="epsil=.true., zeu=.false.")),
-                           (changed(found, "ph_iter_e", (1,)), cell), (changed(found, "ph_iter_e", (2,)), cell),
-                           (changed(found, "ph_epsil", (3, 3)), cell),
-                           (changed(found, "ph_zeu", (1, 1, 3), (0.0,)), cell)):
-            with self.subTest(settings=other.settings), self.assertRaises(ValueError):
-                phonon.candidate(lines(bad), TR2, other)
+        self.refused((found, SI), (records(), cell), (found, cell._replace(settings="epsil=.true., zeu=.false.")),
+                     (changed(found, "ph_iter_e", (1,)), cell), (changed(found, "ph_iter_e", (2,)), cell),
+                     (changed(found, "ph_epsil", (3, 3)), cell), (changed(found, "ph_zeu", (1, 1, 3), (0.0,)), cell))
         judged = partial(judge, case, ref)
         result = judged(found)
         json.dumps(result, sort_keys=True, allow_nan=False)
         steps = [2] * phonon.MODES
         self.assertEqual((result["first_difference"], result["measurements"]),
-                         ({}, phonon.expected_counts(case, [1] * phonon.MODES, steps, 0, 2)))
+                         ({}, phonon.expected_counts(cell, [1] * phonon.MODES, steps, 0, 2)))
         self.assertEqual((result["measurements"]["epsilon"], result["measurements"]["zstareu"]), (9, 18))
         self.assertEqual(result["measurements"]["thresh"], 2 + sum(steps))
         for field, key, index, values in (
@@ -552,6 +560,39 @@ class PhononChecks(unittest.TestCase):
         self.assertEqual(list(reference(found, cell)["tensors"]), ["epsilon"])
         self.assertEqual(list(observed(found, cell)["tensors"]), ["epsilon"])
 
+    def test_effective_charges_from_the_displacements_need_no_field(self):
+        case = "mgo_pz_zue"
+        cell = phonon.CASES[case]
+        both = phonon.CASES["si_c2h_charges"]
+        self.assertEqual((cell.field, cell.tensors), (False, ("zstarue",)))
+        self.assertEqual((both.field, both.tensors), (True, tuple(phonon.TENSORS)))
+        found = records(cell)
+        ref = reference(found, cell)
+        self.assertEqual(ref["tensors"]["zstarue"][3, 1, 2], found["ph_zue"][3, 1, 2][0])
+        self.refused((found, SI), (records(), cell), (found, both), (changed(found, "ph_zue", (3, 3, 2)), cell))
+        judged = partial(judge, case, ref)
+        result = judged(found)
+        json.dumps(result, sort_keys=True, allow_nan=False)
+        self.assertEqual((result["first_difference"], result["measurements"]["zstarue"]), ({}, 18))
+        self.assertEqual(result["measurements"],
+                         phonon.expected_counts(cell, [1] * phonon.MODES, [2] * phonon.MODES, 0))
+        other = judged(changed(found, "ph_zue", (2, 3, 1), (6.625 - 1.1e-5,)))
+        self.assertEqual(other["first_difference"]["field"], "zstarue")
+
+    def test_records_are_separated_by_q_point(self):
+        block = lines(self.found)
+        listed = ["ph_x_q 1 0.0 0.0 0.0", "ph_x_q 2 0.0 -0.5 0.25"]
+        points, found = phonon.split_points(["ph_iq 1", *block, "ph_iq 2", *block[:1], *listed])
+        self.assertEqual((points, found), ({1: block, 2: block[:1]}, [(0.0, 0.0, 0.0), (0.0, -0.5, 0.25)]))
+        # A run may skip the first points of the list.
+        self.assertEqual(list(phonon.split_points(["ph_iq 2", *block, *listed])[0]), [2])
+        for bad in (block, listed, ["ph_iq 1", *block], ["ph_iq 3", *block, *listed],
+                    ["ph_iq 1", *block, "ph_iq 1", *block, *listed], ["ph_iq 1", *listed, *block],
+                    ["ph_iq 1", *block, *listed[::-1]], [*block, "ph_iq 1", *listed],
+                    ["ph_iq 1", *block, "ph_x_q 1 0.0 0.0"]):
+            with self.subTest(first=bad[0], last=bad[-1]), self.assertRaises(ValueError):
+                phonon.split_points(bad)
+
     def test_another_wave_vector_has_a_star_and_bands_at_k_and_k_plus_q(self):
         for case in ("si_q", "al2_mv_q"):
             cell = phonon.CASES[case]
@@ -565,7 +606,7 @@ class PhononChecks(unittest.TestCase):
             json.dumps(result, sort_keys=True, allow_nan=False)
             self.assertEqual((result["first_difference"], result["points"]), ({}, [4, 4]))
             self.assertEqual(result["measurements"],
-                             phonon.expected_counts(case, [1] * phonon.MODES, [2] * phonon.MODES, 4))
+                             phonon.expected_counts(cell, [1] * phonon.MODES, [2] * phonon.MODES, 4))
             occupation, small, large = (("fractional", 2.0e-4, 2.4e-4) if cell.metal
                                         else ("occupation", 5.0e-15, 1.0e-13))
             (energy, weight), (_, _, *point) = found["bands"]["ph_band", 3, 2], found["bands"]["ph_k", 3]
@@ -611,6 +652,8 @@ class PhononChecks(unittest.TestCase):
         report = dict(cases=len(cases), comparisons=[row],
                       reference_builds={opt: {"ph": "digest"} for opt in ("O0", "O3")})
         self.assertTrue(phonon.coverage(report))
+        self.assertFalse(phonon.coverage(report, count=len(cases) - 1))
+        self.assertFalse(phonon.coverage(report, cells={"si": SI}, count=len(cases)))
         first, pair, field = (row["results"][list(cases).index(case)] for case in ("si", "al2_sym_y", "si_c2h_field"))
         for item, key, bad in ((pair["patterns"], "nsymq", 1), (first["measurements"], "w2", 5),
                                (pair["measurements"], "star", 3), (pair, "points", [3, 3]),

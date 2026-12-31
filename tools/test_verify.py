@@ -262,8 +262,8 @@ class ComparisonEvidence(unittest.TestCase):
             npert = [1] * phonon.MODES
             results = [dict(case=name, iterations=[list(steps), list(steps)], npert=[npert, npert],
                             points=[4 * cell.nscf] * 2, patterns=dict(nsymq=cell.group),
-                            field=[[[]] * 5 * bool(cell.tensors)] * 2,
-                            measurements=phonon.expected_counts(name, npert, steps, 4 * cell.nscf, 5))
+                            field=[[[]] * 5 * cell.field] * 2,
+                            measurements=phonon.expected_counts(cell, npert, steps, 4 * cell.nscf, 5))
                        for name, cell in phonon.CASES.items()]
             builds = {opt: {"ph": "digest"} for opt in ("O0", "O3")}
             for row in self.rows:
@@ -273,6 +273,7 @@ class ComparisonEvidence(unittest.TestCase):
             return dict(self.report, cases=len(phonon.CASES), reference_builds=builds)
 
         self.assertEqual(verify.report_counts("phonon", evidence())["inputs"], len(phonon.CASES))
+        grid = list(phonon.CASES).index("si_sym_grid_field")
         for change in (
             lambda results, builds: builds["O3"].clear(),
             lambda results, builds: builds.pop("O0"),
@@ -285,9 +286,10 @@ class ComparisonEvidence(unittest.TestCase):
             lambda results, builds: results[4]["patterns"].update(nsymq=1),
             lambda results, builds: results[4]["measurements"].update(names=0),
             lambda results, builds: results[0].update(points=[4, 4]),
-            lambda results, builds: results[-1].update(points=[0, 0]),
-            lambda results, builds: results[-1].update(field=[[], []]),
-            lambda results, builds: results[-1]["measurements"].pop("epsilon"),
+            lambda results, builds: results[grid].update(points=[0, 0]),
+            lambda results, builds: results[grid].update(field=[[], []]),
+            lambda results, builds: results[grid]["measurements"].pop("epsilon"),
+            lambda results, builds: results[-1]["measurements"].pop("zstarue"),
             lambda results, builds: results[0].update(field=[[[]], [[]]]),
         ):
             with self.assertRaisesRegex(ValueError, "incomplete phonon"):
