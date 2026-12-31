@@ -117,16 +117,7 @@ impl StartK {
         newgrid: bool,
     ) -> Result<KlistState> {
         if self.nks_start > 0 && !newgrid {
-            let nkstot = dimension(self.nks_start)?;
-            let xk = FArray::from_vec([3, self.nks_start], [1, 1], self.xk_start.concat())?;
-            let mut list = KlistState::new(nkstot, xk);
-            list.wk = Some(FArray::from_vec(
-                [self.nks_start],
-                [1],
-                self.wk_start.clone(),
-            )?);
-            list.nkstot = Some(nkstot);
-            return Ok(list);
+            return Ok(KlistState::with_weights(&self.xk_start, &self.wk_start)?);
         }
         let (nk1, nk2, nk3) = (self.nk1, self.nk2, self.nk3);
         let nkr = nk1

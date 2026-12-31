@@ -728,10 +728,21 @@ impl StationaryIons {
         ethr: f64,
     ) -> Result<DavidsonOutput> {
         let field = self.v_of_rho(rho)?;
-        self.c_bands_nscf(nbnd, &self.set_vrs(&field.v)?, ethr)
+        let vrs = self.set_vrs(&field.v)?;
+        Ok(self
+            .c_bands_nscf(nbnd, &vrs, ethr, &mut RandomNumbers::default())?
+            .1)
     }
 
-    fn c_bands_nscf(&self, nbnd: usize, vrs: &[f64], ethr: f64) -> Result<DavidsonOutput> {
+    /// The lowest nbnd states (npwx,nbnd,nks) and their energies in a fixed
+    /// potential. The starting orbitals continue the given random sequence.
+    pub(crate) fn c_bands_nscf(
+        &self,
+        nbnd: usize,
+        vrs: &[f64],
+        ethr: f64,
+        random: &mut RandomNumbers,
+    ) -> Result<(Vec<Z>, DavidsonOutput)> {
         if nbnd == 0
             || self
                 .points
@@ -740,8 +751,9 @@ impl StationaryIons {
         {
             return Err("unsupported number of bands for this basis".into());
         }
-        let mut evc = self.wfcinit(nbnd, vrs, &mut RandomNumbers::default())?;
-        self.solve_columns(&mut evc, vrs, ethr, Subspace::Retained, false, &[])
+        let mut evc = self.wfcinit(nbnd, vrs, random)?;
+        let solver = self.solve_columns(&mut evc, vrs, ethr, Subspace::Retained, false, &[])?;
+        Ok((evc, solver))
     }
 
     fn solve_columns(

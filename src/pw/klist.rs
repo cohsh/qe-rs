@@ -73,6 +73,16 @@ impl KlistState {
         }
     }
 
+    /// The points of a list with their weights, before init_igk.
+    pub(crate) fn with_weights(xk: &[[f64; 3]], wk: &[f64]) -> Result<Self, PwKernelError> {
+        let n = xk.len();
+        let nkstot = i32::try_from(n).map_err(|_| PwKernelError::IntegerOverflow)?;
+        let mut list = Self::new(nkstot, FArray::from_vec([3, n], [1, 1], xk.concat())?);
+        list.wk = Some(FArray::from_vec([n], [1], wk.to_vec())?);
+        list.nkstot = Some(nkstot);
+        Ok(list)
+    }
+
     /// Store spin up first, then the same coordinates and weights for down.
     pub(super) fn set_kup_and_kdw(&mut self) -> Result<FArray<i32, 1>, PwKernelError> {
         let nkstot = self
