@@ -369,6 +369,7 @@ impl<'a> Phonon<'a> {
             nsymq,
             minus_q,
             lr_npert: 0,
+            symmetry: None,
             dmuxc,
             alpha_mix,
             niter_ph: input.niter_ph,
