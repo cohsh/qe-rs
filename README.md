@@ -8,12 +8,12 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**1,599 / 9,988 source files (16.01%)** have Rust mappings covering 2,235 routines.
+**1,648 / 9,988 source files (16.50%)** have Rust mappings covering 2,292 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `████▏···············` | 68 / 325 | 20.92% | 52 | 14 | 2 |
-| `PHonon` | `█▊··················` | 23 / 260 | 8.85% | 23 | 0 | 0 |
+| `PW` | `████▎···············` | 70 / 325 | 21.54% | 52 | 15 | 3 |
+| `PHonon` | `████▏···············` | 53 / 260 | 20.38% | 23 | 25 | 5 |
 | `PP` | `▌···················` | 4 / 150 | 2.67% | 4 | 0 | 0 |
 | `EPW` | `██▋·················` | 19 / 142 | 13.38% | 17 | 2 | 0 |
 | `external/wannier90` | `█▊··················` | 11 / 129 | 8.53% | 9 | 2 | 0 |
@@ -23,9 +23,9 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `FFTXlib` | `███▍················` | 8 / 47 | 17.02% | 4 | 1 | 3 |
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 1 | 4 | 0 |
 | `upflib` | `██████████▏·········` | 31 / 61 | 50.82% | 16 | 14 | 1 |
-| `XClib` | `████████████▉·······` | 20 / 31 | 64.52% | 8 | 8 | 4 |
+| `XClib` | `█████████████▌······` | 21 / 31 | 67.74% | 8 | 9 | 4 |
 | `external/lapack` | `████▎···············` | 1,334 / 6,249 | 21.35% | 1314 | 18 | 2 |
-| `Other sources` | `▏···················` | 17 / 2,143 | 0.79% | 16 | 1 | 0 |
+| `Other sources` | `▎···················` | 33 / 2,143 | 1.54% | 16 | 17 | 0 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
 | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 1511 have numerical comparisons for the mapped scope, 73 have partial checks and 15 have implementation records only.
+Of the mapped files, 1511 have numerical comparisons for the mapped scope, 116 have partial checks and 21 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -122,6 +122,29 @@ The [direct comparison](VERIFY.md#direct-pwscf-comparison) uses the unmodified Q
 | Al, Fermi–Dirac | PZ | 8 | 8 | −4.1887029559 |
 
 The equivalent explicit-cell Ar input reproduces the first row. The general `pw.x` entry remains marked unavailable in the program table. The `qe-pw` command implements only the modes described here.
+
+## Phonons at the zone center
+
+With a `ph.x` input, `qe-pw` continues from the converged ground state into the linear response. It prints the dynamical matrix of the q point in Ry/bohr², the squared frequencies in Ry² and the frequencies in THz and cm⁻¹.
+
+```sh
+project=$PWD
+(cd "$QE_REFERENCE/QEHeat/examples/pseudo" && \
+  "$project/target/release/qe-pw" -in "$project/tests/pw/si.in" --ph "$project/tests/ph/gamma.in")
+```
+
+This mode covers q = (0, 0, 0) for norm-conserving potentials, the local-density approximation with or without nonlinear core corrections, one spin channel and fixed occupations. The ground state must disable point symmetry with `nosym=.true.`. Every Cartesian displacement is then its own representation. The [phonon input](tests/ph/gamma.in) supplies the threshold, the mixing factors and optional masses. Its `prefix`, `outdir` and `fildyn` entries are accepted and unused, because the ground state stays in memory and the results go to standard output. Other q points, symmetry-reduced representations, gradient corrections, metals, spin polarization, ultrasoft and PAW data sets, effective charges, the dielectric tensor and restart files remain open. The `ph.x` entry stays unavailable in the program table.
+
+The [phonon comparison](VERIFY.md#gamma-point-phonon-comparison) runs the unmodified `pw.x` and `ph.x` on the same input bytes. Both programs took the same SCF and DFPT iterations on the small regression grids below. The three highest frequencies agree with the reference at every digit shown.
+
+| Cell | SCF iterations | DFPT iterations per representation | Highest frequencies (cm⁻¹) |
+| --- | ---: | ---: | --- |
+| Si, diamond | 12 | 7 | 420.5067, 538.7901, 538.7901 |
+| Si, diamond with time reversal between k and −k | 12 | 7 | 420.5068, 538.7902, 538.7902 |
+| Si, displaced with core correction | 13 | 7 | 433.6324, 484.6700, 551.5079 |
+| MgO, displaced | 14 | 7 | 494.1182, 680.4384, 683.0371 |
+
+All four rows use PZ LDA. The acoustic sum rule is not imposed, so the three lowest frequencies of these coarse grids differ from zero. Check cutoff and k-point convergence separately for material predictions.
 
 ## One-atom electronic calculation
 

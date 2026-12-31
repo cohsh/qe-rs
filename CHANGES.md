@@ -82,6 +82,25 @@ error bounds and spectral routines. Extended the serial EPW library with
 isotropic frequency kernels, Coulomb and overlap operations. Extended
 dependency planning and the verification of full matrix records.
 
+## 2026-12-31 — Phonons at the zone center
+
+Connected the converged PWscf state to a serial linear response at
+q = (0, 0, 0) for norm-conserving potentials, the local-density
+approximation, one spin channel and fixed occupations without point
+symmetry. Translated the Sternheimer solver, the response self-consistency
+with its mixing, the perturbation of the local, nonlocal and core terms, the
+ionic and electronic parts of the dynamical matrix and its diagonalization.
+The ground state stays in memory instead of a save directory, and the mixing
+history stays in memory instead of a scratch file. Added a comparison with
+the unmodified `pw.x` and `ph.x` that reads the restart records, the XML
+matrix and the printed iteration history.
+
+Translated the symmetry-adapted displacement patterns, their representation
+matrices and the symmetrization of the response over the small group of q.
+These routines have unit tests only and are not yet connected to the phonon
+command. `LR_Modules/dfpt_type.f90` stays out of the source map until its
+second type, which serves metals, is translated.
+
 ## 2026-12-30 — Experimental Wannier90 localization and EPW transfer
 
 Added the serial isolated-band minimizer, EPW rotation-file reader and

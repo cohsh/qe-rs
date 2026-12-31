@@ -162,15 +162,19 @@ With GNU Fortran 11.4.1 and Rust 1.98.0, all 15 inputs passed in all four build 
 
 The collinear PZ case adds eight Al k points for each of two spin channels. The suite checks the two magnetization measures within 2e-6 Bohr magnetons and the second density column within 5e-8 electrons per cubic bohr. The same energy, occupation, stress and force criteria apply. With four build pairs the suite now includes 64 SCF comparisons. Including LSDA, the largest absolute differences were below 6.1e-12 Ry for total energy and 5.8e-11 Bohr magnetons for the magnetization measures.
 
+Two further inputs serve the [phonon comparison](#gamma-point-phonon-comparison): the Si cell with time reversal between k and -k (`si-inv`) and the displaced MgO cell with the PZ functional (`mgo-pz`). With them the matrix has 18 inputs. All of them passed in all four build pairs under the same thresholds.
+
 An independent Si relaxation starts with one displaced site. Check every fixed-cell BFGS evaluation against the ordered XML step records. Require matching SCF counts, total energy within 2e-9 Ry, positions within 2e-6 bohr and forces within 2e-6 Ry/bohr. In the regression case the two programs use 12, 10, 10 and 9 electronic iterations.
 
 ## Gamma-point phonon comparison
 
-This section is a draft. The comparison has not been run and no result is recorded. The inputs, observables and acceptance criteria below were fixed before the first run.
+The inputs, observables and acceptance criteria below were fixed before the first run.
 
 The [phonon driver](tools/validate_phonon.py) runs QE 7.6 `pw.x` and then `ph.x`, and Rust `qe-pw` with `--ph`, in separate fresh directories. Both sides receive the same PW input, UPF and [phonon input](tests/ph/gamma.in) bytes. The original response starts from the files of its own `pw.x` run. The Rust program computes the ground state and the response in one process. Neither program consumes the other program's intermediate results.
 
-The four inputs reuse the [direct PWscf comparison](#direct-pwscf-comparison): the Si cell, the same cell with time reversal between k and -k, Si with a nonlinear core correction and displaced MgO. All four disable point symmetry. The crystal driver checks the complete SCF observables of the same input bytes. Its matrix now includes the time-reversal variant as `si-inv`. The crystal results recorded above predate that input. The phonon input selects the q point (0, 0, 0), `tr2_ph = 1e-14` and the XML dynamical matrix file `dyn.xml`.
+The four inputs reuse the [direct PWscf comparison](#direct-pwscf-comparison): the Si cell, the same cell with time reversal between k and -k, Si with a nonlinear core correction and displaced MgO with the PZ functional. All four disable point symmetry. The crystal driver checks the complete SCF observables of the same input bytes as `si`, `si-inv`, `si-nlcc` and `mgo-pz`. The phonon input selects the q point (0, 0, 0), `tr2_ph = 1e-14` and the XML dynamical matrix file `dyn.xml`.
+
+The translated response covers the local-density approximation. `qe-pw` stops with an explicit error for a gradient-corrected functional before it computes any response. The displaced MgO input of the direct comparison selects PBE, so the phonon comparison uses the same bytes with `input_dft='PZ'`. The case list changed before any Rust result for that cell existed. No criterion changed.
 
 Prepare both references with `--phonon`. The helper then also builds the linear-response libraries and `ph.x` and records the hash of that executable. The phonon driver rejects a prepared tree without this record, so rebuild older caches. The crystal driver accepts both kinds of tree and checks every recorded hash.
 
@@ -205,7 +209,9 @@ Require the same q point, the same SCF stopping iteration and the same number of
 
 The dynamical matrix is a first-order observable of a ground state converged to 1e-12 Ry and follows the eigenvalue rule of the direct comparison. An eigenvalue of the mass-scaled Hermitian matrix moves by at most the norm of its perturbation. The squared-frequency bound takes that norm from the element tolerance, with the mass in Rydberg atomic units. The reference value is the signed square of the XML frequency, converted with the constants of the pinned module. The residual norm is a first-order quantity limited by the square root of the SCF threshold. The other allowances follow the printed resolution: four decimals for the Ewald parameter, four significant digits for the threshold and the squared residual and one decimal for the average iteration count. Printed decimals are judged in exact rational arithmetic.
 
-The report lists the frequencies of both programs without judging them, because their error has no bound near zero. Eigenvectors are not compared, because degenerate modes have no unique basis. The comparison covers the dynamical matrix at the Gamma point for norm-conserving potentials, one spin channel and fixed occupations without point symmetry. It does not cover other q points, symmetry-reduced representations, metals, the dielectric tensor or effective charges.
+The report lists the frequencies of both programs without judging them, because their error has no bound near zero. Eigenvectors are not compared, because degenerate modes have no unique basis. The comparison covers the dynamical matrix at the Gamma point for norm-conserving potentials, one spin channel and fixed occupations without point symmetry. It does not cover other q points, symmetry-reduced representations, gradient corrections, metals, the dielectric tensor or effective charges.
+
+With GNU Fortran 11.4.1 and Rust 1.98.0, all four inputs passed in all four build pairs. Both programs stopped the SCF cycle at the same iteration (12, 12, 13 and 14) and took seven DFPT iterations for every representation. The largest absolute differences were 1.2e-13 Ry/bohr² after `dynmat0`, 1.9e-9 Ry/bohr² in the contribution of one representation, 9.3e-10 Ry/bohr² in the Cartesian matrix and 8.3e-15 Ry² in the squared frequencies. The three Si inputs stay below 5e-15 Ry/bohr² in every matrix. Against the printed history, the solver threshold differs by at most 3.9e-7, the residual norm by at most 9.4e-7 and the average solver iteration count by 0.05. Each of these lies within the printed resolution.
 
 ## Serial electronic states
 

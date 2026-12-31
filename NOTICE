@@ -472,3 +472,14 @@ Wannier90 localization and EPW rotation files (2026-12-30):
   The pinned Wannier90 and EPW notices above apply. The new translations
   retain the original notices for wannierise, pw2wan, kfold, io and
   bloch2wannier. The original Fortran is compiled independently for tests.
+
+Phonons at the zone center (2026-12-31):
+  Rust translations of the Sternheimer solver, the response
+  self-consistency, the displacement perturbation, the dynamical matrix
+  and the symmetry-adapted patterns from the pinned LR_Modules, PHonon/PH,
+  PW/src, Modules and XClib sources. Source paths, definitions and original
+  Git objects appear in reference/port-map.json. The PWSCF group, Quantum
+  ESPRESSO group and Quantum ESPRESSO Foundation notices of the
+  corresponding source files apply, including the credits to C. Bungaro
+  and Andrea Dal Corso in PHonon/PH/set_irr.f90. See
+  licenses/QE-GPL-2.0.txt.

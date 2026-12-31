@@ -11096,7 +11096,9 @@
       "source_path": "Modules/random_numbers.f90",
       "status": "partially_numerically_validated",
       "translated_routines": [
-        "randy"
+        "randy",
+        "gauss_dist_scal",
+        "gauss_dist_cmplx"
       ],
       "whole_source_implemented": false
     },
@@ -19850,11 +19852,605 @@
         "dmebloch2wan"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/sternheimer.rs"
+      ],
+      "source_blob": "a4938449d049977685f8912c10d579b6e51212f7",
+      "source_path": "LR_Modules/cgsolve_all.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "cgsolve_all"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/sternheimer.rs"
+      ],
+      "source_blob": "d47b56fb966579081b6bb44e814f1875dc3b9a1c",
+      "source_path": "LR_Modules/cg_psi.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "cg_psi"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/response_kernels.rs"
+      ],
+      "source_blob": "f95e083ba2da49b5533993fc448f55695c6001e8",
+      "source_path": "LR_Modules/response_kernels.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "sternheimer_kernel",
+        "sternheimer_postprocess"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/sternheimer.rs"
+      ],
+      "source_blob": "1be9f0797abf9c4fd9eb5cd373a3c89284166263",
+      "source_path": "LR_Modules/ch_psi_all.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "ch_psi_all",
+        "ch_psi_all_k"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/apply_dpot_mod.rs"
+      ],
+      "source_blob": "b9163663fcafe99a6c4076b2dcfac65804c71dbe",
+      "source_path": "LR_Modules/apply_dpot_mod.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "apply_dpot_bands"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/sternheimer.rs"
+      ],
+      "source_blob": "0a6ed657b926b456c84adce0e1b3e1002915f21e",
+      "source_path": "LR_Modules/orthogonalize.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "orthogonalize"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/sternheimer.rs"
+      ],
+      "source_blob": "efa5c48ea118abf6dd675b78ed7d5fc0e0dc96fb",
+      "source_path": "LR_Modules/setup_nbnd_occ.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "setup_nbnd_occ"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/sternheimer.rs"
+      ],
+      "source_blob": "77fa3f322e3e102072a9822712a295b453029c0b",
+      "source_path": "LR_Modules/setup_alpha_pv.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "setup_alpha_pv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/incdrhoscf_mod.rs"
+      ],
+      "source_blob": "a8ac1921a5f4c12a5b663388a0090a5a260c2b1d",
+      "source_path": "LR_Modules/incdrhoscf_mod.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "incdrhoscf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/sternheimer.rs"
+      ],
+      "source_blob": "c4b0c2cf8fd389390ae92c6ec5b2b461d7c7df51",
+      "source_path": "LR_Modules/cft_wave.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "cft_wave"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dfpt_kernels.rs"
+      ],
+      "source_blob": "32dab53b4c8f07f88767561b97ecdc6b66361078",
+      "source_path": "LR_Modules/dfpt_kernels.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "dfpt_kernel"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dfpt.rs"
+      ],
+      "source_blob": "4bdb756069923260e72161d069fd07e42e54b31c",
+      "source_path": "LR_Modules/mix_pot.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "mix_potential"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dv_of_drho_lr.rs"
+      ],
+      "source_blob": "89828f41e8bc6f60cbcb01b2210c17c78852ffed",
+      "source_path": "LR_Modules/dv_of_drho.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "dv_of_drho",
+        "dv_of_drho_xc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dfpt.rs"
+      ],
+      "source_blob": "2886cc4204bc74d7b6a68a08ac9fcb3715fb3e4b",
+      "source_path": "LR_Modules/setup_dmuxc.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "setup_dmuxc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dfpt.rs"
+      ],
+      "source_blob": "79b818611ee48c259e19af73e0e68665ed0775c5",
+      "source_path": "LR_Modules/psymdvscf.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "psymdvscf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dfpt.rs"
+      ],
+      "source_blob": "62a3d07b3b758a9fd62cc108a5fb5b0128e5131e",
+      "source_path": "LR_Modules/symdvscf.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "symdvscf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/xc/wrapper_d_lda.rs"
+      ],
+      "source_blob": "a5adda9f7d43acf331e7eb3886b1432692face08",
+      "source_path": "XClib/xc_wrapper_d_lda_lsda.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "dmxc",
+        "dmxc_"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/phonon.rs"
+      ],
+      "source_blob": "8f0490599d1c06b7729f9009a436acdd42b77989",
+      "source_path": "PHonon/PH/phq_readin.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "phq_readin"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/phonon.rs"
+      ],
+      "source_blob": "29f110bfc56714a59eeac930748bcfc329aa6851",
+      "source_path": "PHonon/PH/phq_setup.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "phq_setup"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/phonon.rs"
+      ],
+      "source_blob": "a5e51597f451d08c7cc0da82ad1bd31a816ac02b",
+      "source_path": "PHonon/PH/phq_init.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "phq_init"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/phonon.rs"
+      ],
+      "source_blob": "7427b554af875954395ca963fcd391667e813a98",
+      "source_path": "PHonon/PH/phqscf.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "phqscf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/phonon.rs"
+      ],
+      "source_blob": "78d3e7559242b8f52cb1c9e628a404cc9d78399a",
+      "source_path": "PHonon/PH/solve_linter.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "solve_linter"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/phonon.rs"
+      ],
+      "source_blob": "a1208f1e827a9874ad86a66c53009290346c5bad",
+      "source_path": "PHonon/PH/initialize_ph.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "initialize_ph"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/phonon.rs"
+      ],
+      "source_blob": "2cd71b8fa4def5949005b8d62b9bc3982e2f9817",
+      "source_path": "PHonon/PH/do_phonon.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "do_phonon"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/phonon.rs"
+      ],
+      "source_blob": "a2e072979f8ca79af9994821456bd3e0c691d40d",
+      "source_path": "PHonon/PH/setlocq.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "init_vlocq"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/phonon.rs"
+      ],
+      "source_blob": "521dff3d314c46df32362f41ba6488888a4b780d",
+      "source_path": "PHonon/PH/set_drhoc.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "set_drhoc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/displacement.rs"
+      ],
+      "source_blob": "55a35a1eb9457bceae94a9eb3dc7ce781fbfbaa4",
+      "source_path": "PHonon/PH/compute_dvloc.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "compute_dvloc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/displacement.rs"
+      ],
+      "source_blob": "fffa93b57ead4d569c2a92ae02a71aab469ce9e8",
+      "source_path": "PHonon/PH/addcore.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "addcore"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/displacement.rs"
+      ],
+      "source_blob": "c8e977c4c31a070cab2df494add200ba627d2380",
+      "source_path": "PHonon/PH/dvqpsi_us.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "dvqpsi_us"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/displacement.rs"
+      ],
+      "source_blob": "f2688db763d7717191ae592128fb75a6c78c54c2",
+      "source_path": "PHonon/PH/dvqpsi_us_only.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "dvqpsi_us_only"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/displacement.rs"
+      ],
+      "source_blob": "e29474a81f3f977c07c5562074a21b5c5d6dc358",
+      "source_path": "PHonon/PH/drhodv.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "drhodv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/displacement.rs"
+      ],
+      "source_blob": "e6aef124d2f54f10c9044252b66823ad0cc70d90",
+      "source_path": "PHonon/PH/drhodvnl.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "drhodvnl"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/displacement.rs"
+      ],
+      "source_blob": "230573737683e50a9eaf9912de85f00f298d44bf",
+      "source_path": "PHonon/PH/drhodvloc.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "drhodvloc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/displacement.rs"
+      ],
+      "source_blob": "42c6c5d1c21a982c921b27fd85f147dc387583b4",
+      "source_path": "PHonon/PH/drhodvus.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "drhodvus"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/displacement.rs"
+      ],
+      "source_blob": "1b8f12d106c36063bfac9e59653dcf790303f79e",
+      "source_path": "PHonon/PH/dynmat_nlcc.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "dynmat_nlcc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dynmat0.rs"
+      ],
+      "source_blob": "f653e220317602069df3012956d261df39f45d43",
+      "source_path": "PHonon/PH/dynmat0.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "dynmat0_new"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dynmat0.rs"
+      ],
+      "source_blob": "5df43bc828974dfbe7960a76c334459c6fd0f13f",
+      "source_path": "PHonon/PH/dynmat_us.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "dynmat_us"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dynmat0.rs"
+      ],
+      "source_blob": "1c7c493a26cd72b33659f9f70e025cef55cdc874",
+      "source_path": "PHonon/PH/d2ionq.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "d2ionq"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dynmat0.rs"
+      ],
+      "source_blob": "113ab87e19d77081ed3f059e09f1cc59f40ea777",
+      "source_path": "PHonon/PH/dynmatcc.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "dynmatcc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dynmatrix.rs"
+      ],
+      "source_blob": "4dccacfdd0fb06b1909bf4e72510a1b6d602d79c",
+      "source_path": "PHonon/PH/dynmatrix.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "dynmatrix_new"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dynmatrix.rs"
+      ],
+      "source_blob": "2ae8b55b6925526ff5e50a5f1d588dc962d590c4",
+      "source_path": "PHonon/PH/q2qstar_ph.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "q2qstar_ph"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dynmatrix.rs"
+      ],
+      "source_blob": "cbfea47f73b581958466f31e0b9af0273c9ac1f8",
+      "source_path": "PHonon/PH/dyndia.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "dyndia"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/cdiagh.rs"
+      ],
+      "source_blob": "b7773293840a6388de15c24d28e7fdb870263585",
+      "source_path": "PW/src/cdiagh.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "cdiagh"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/ruotaijk.rs"
+      ],
+      "source_blob": "3dc43bbf694d905cf4f31867e4e2215b82a7ac32",
+      "source_path": "PW/src/ruotaijk.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "scale_sym_ops",
+        "rotate_grid_point"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/irreps.rs"
+      ],
+      "source_blob": "fbed99e788340d7ddf7303d5e3954973c6f43b1d",
+      "source_path": "PHonon/PH/random_matrix.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "random_matrix_new"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/irreps.rs"
+      ],
+      "source_blob": "71df738fa8648117c94bbc27817ad4290a7beac5",
+      "source_path": "PHonon/PH/set_irr.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "set_irr_new"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/irreps.rs"
+      ],
+      "source_blob": "0490dd99766bc979af62d8d915444764de25be7e",
+      "source_path": "PHonon/PH/set_irr_sym.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "set_irr_sym_new"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/irreps.rs"
+      ],
+      "source_blob": "036af241b6db8703d7a6a6962af79bdeec8b2ca0",
+      "source_path": "PHonon/PH/find_irrep.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "find_irrep",
+        "find_irrep_sym"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/irreps.rs"
+      ],
+      "source_blob": "a6988ed345736bcb2affdc8fe74b63d2374edaa2",
+      "source_path": "PHonon/PH/ph_set_upert.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "ph_set_upert_phonon"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 2235,
+  "standalone_translated_routine_count": 2292,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",
