@@ -59,6 +59,19 @@ pub struct ResponseControl {
     pub convt: bool,
 }
 
+impl ResponseControl {
+    /// Take the matrices upert and upert_mq of the next lr_npert
+    /// perturbations.
+    pub(super) fn set_upert(&mut self, lr_npert: usize, matrices: (Vec<Z>, Option<Vec<Z>>)) {
+        let (upert, upert_mq) = matrices;
+        self.lr_npert = lr_npert;
+        if let Some(symmetry) = &mut self.symmetry {
+            symmetry.upert = upert;
+        }
+        self.upert_mq = upert_mq;
+    }
+}
+
 /// What symdvscf reads from symm_base, cell_base and lr_symm_base about
 /// the nsymq operations of the small group of q. Rotations and lattice
 /// vectors store Fortran columns in the outer index.

@@ -12532,7 +12532,10 @@
         "sym_rho",
         "sym_rho_serial",
         "symvector",
-        "symmatrix"
+        "symmatrix",
+        "cart_to_crys",
+        "crys_to_cart",
+        "symtensor"
       ],
       "whole_source_implemented": false
     },
@@ -20450,7 +20453,8 @@
       "source_path": "PHonon/PH/ph_set_upert.f90",
       "status": "partially_numerically_validated",
       "translated_routines": [
-        "ph_set_upert_phonon"
+        "ph_set_upert_phonon",
+        "ph_set_upert_e"
       ],
       "whole_source_implemented": false
     },
@@ -20747,11 +20751,83 @@
         "init_representations"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/commutator_Hx_psi.rs"
+      ],
+      "source_blob": "04b29526e39b97ddbc1b65512b582d4a722b086c",
+      "source_path": "PW/src/commutator_Hx_psi.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "commutator_Hx_psi"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/phescf.rs"
+      ],
+      "source_blob": "690c51d4c1103ca0330904c0c8f268489e78146c",
+      "source_path": "PHonon/PH/phescf.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "phescf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/phescf.rs"
+      ],
+      "source_blob": "70db9edc34bea4b67a5dddd500c2783b24a229d4",
+      "source_path": "PHonon/PH/solve_e.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "solve_e"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/phescf.rs"
+      ],
+      "source_blob": "567d246fc8b8a56139fe27ba6f180ecc2c4012fd",
+      "source_path": "PHonon/PH/dvpsi_e.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "dvpsi_e"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/phescf.rs"
+      ],
+      "source_blob": "154860a311bb810ab7150721ccdad5578320ddc0",
+      "source_path": "PHonon/PH/dielec.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "dielec"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/phescf.rs"
+      ],
+      "source_blob": "1d66e4bb3eb460b470657ff77e5d933afd3f2a66",
+      "source_path": "PHonon/PH/zstar_eu.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "zstar_eu"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 2350,
+  "standalone_translated_routine_count": 2360,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",

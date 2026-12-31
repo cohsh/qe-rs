@@ -23,6 +23,7 @@ mod init_representations;
 pub mod irreps;
 pub mod lambda;
 mod localdos_mod;
+pub mod phescf;
 pub mod phonon;
 pub mod prepare_sym_analysis;
 pub mod response;

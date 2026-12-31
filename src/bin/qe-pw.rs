@@ -2,6 +2,7 @@
 //! the Fourier amplitude in electrons per cubic bohr, indexed by Miller triplet.
 //! With --ph FILE the phonons of the ph.x input FILE follow the ground state.
 //! Dynamical matrices are in Ry / bohr^2 and squared frequencies in Ry^2.
+use qe_rs::ph::dfpt_kernels::Iteration;
 use qe_rs::ph::phonon::{PhononOutput, phonon};
 use qe_rs::pw::electrons::Result;
 use qe_rs::pw::read_cards_module::read_cards;
@@ -175,9 +176,11 @@ fn main() -> Result<()> {
 /// alpha, the representations, dyn_rec after dynmat0 and after each
 /// representation in the pattern basis, the iteration history, the wave
 /// vectors of the star of q with their Cartesian matrices phi(i,j,na,nb)
-/// and the modes at q. With search_sym ph_name_rap is the name of each
-/// representation and ph_mode_sym precedes every line of the original list
-/// of the modes with their symmetry.
+/// and the modes at q. With epsil ph_iter_e is the history of the electric
+/// field, ph_epsil(i,j) the dielectric tensor and ph_zeu(i,j,na) the
+/// effective charges, whose first index is the field. With search_sym
+/// ph_name_rap is the name of each representation and ph_mode_sym precedes
+/// every line of the original list of the modes with their symmetry.
 fn write_phonon(out: &PhononOutput) {
     let [x, y, z] = out.xq;
     println!("ph_xq {x:.17e} {y:.17e} {z:.17e}");
@@ -204,17 +207,32 @@ fn write_phonon(out: &PhononOutput) {
             }
         }
     }
-    for (irr, (history, record)) in out.iterations.iter().zip(&out.dyn_rec).enumerate() {
-        for step in history {
-            println!(
-                "ph_iter {} {} {:.17e} {:.17e} {:.17e} {:.17e}",
-                irr + 1,
-                step.iter,
-                step.thresh,
-                step.alpha_mix,
-                step.dr2,
-                step.averlt
-            );
+    let history = |step: &Iteration| {
+        format!(
+            "{} {:.17e} {:.17e} {:.17e} {:.17e}",
+            step.iter, step.thresh, step.alpha_mix, step.dr2, step.averlt
+        )
+    };
+    if let Some(field) = &out.electric {
+        for step in &field.iterations {
+            println!("ph_iter_e {}", history(step));
+        }
+        for (i, row) in field.epsilon.iter().enumerate() {
+            for (j, value) in row.iter().enumerate() {
+                println!("ph_epsil {} {} {value:.17e}", i + 1, j + 1);
+            }
+        }
+        for (na, charge) in field.zstareu.iter().flatten().enumerate() {
+            for (i, row) in charge.iter().enumerate() {
+                for (j, value) in row.iter().enumerate() {
+                    println!("ph_zeu {} {} {} {value:.17e}", i + 1, j + 1, na + 1);
+                }
+            }
+        }
+    }
+    for (irr, (steps, record)) in out.iterations.iter().zip(&out.dyn_rec).enumerate() {
+        for step in steps {
+            println!("ph_iter {} {}", irr + 1, history(step));
             // The shift of the Fermi energy in Ry, for metals only.
             for (ipert, def) in (1..=out.npert[irr]).zip(step.def.iter().flatten()) {
                 println!(

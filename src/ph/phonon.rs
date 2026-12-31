@@ -19,8 +19,8 @@
 //! normal modes have the names of their representations. Without symmetry
 //! every Cartesian displacement is its own representation. Grids of q
 //! points, the real wave-function algorithm of a single k point at the zone
-//! center, tetrahedra, spin polarization, ultrasoft and PAW terms, the
-//! electric-field response and restart files are not included.
+//! center, tetrahedra, spin polarization, ultrasoft and PAW terms and
+//! restart files are not included.
 
 #![allow(
     non_upper_case_globals,
@@ -37,6 +37,7 @@ use super::init_representations::{
     ModeRepresentations, Representations, SmallGroup, init_representations,
 };
 use super::irreps::{PatternSymmetry, find_irrep_sym};
+use super::phescf::ElectricField;
 use super::run_nscf::{Bands, run_nscf};
 use super::setup_dgc::setup_dgc;
 use super::sternheimer::{GroundState, ResponseBuffers};
@@ -63,9 +64,14 @@ pub const maxter: usize = 150;
 pub struct PhononInput {
     pub title: String,
     pub tr2_ph: f64,
+    /// Threshold of the linear systems of the bare electric field.
+    pub eth_rps: f64,
     pub alpha_mix: Vec<f64>,
     pub niter_ph: usize,
     pub nmix_ph: usize,
+    /// Compute the dielectric tensor, and with zeu the effective charges.
+    pub epsil: bool,
+    pub zeu: bool,
     pub search_sym: bool,
     pub fildyn: String,
     /// Atomic masses in amu, one per species.
@@ -92,6 +98,7 @@ pub fn phq_readin(text: &str, amass: &[f64]) -> Result<PhononInput> {
     let mut rest = clean.as_str();
     let mut inputph = Section::read(&mut rest, "inputph")?;
     let tr2_ph = inputph.optional_real("tr2_ph", 1.0e-12)?;
+    let eth_rps = inputph.optional_real("eth_rps", 1.0e-9)?;
     let mut amass_input = vec![0.0; amass.len()];
     inputph.indexed_reals("amass", &mut amass_input)?;
     let mut alpha_mix = vec![0.0; maxter];
@@ -111,8 +118,8 @@ pub fn phq_readin(text: &str, amass: &[f64]) -> Result<PhononInput> {
     let ldisp = inputph.logical("ldisp", false)?;
     let search_sym = inputph.logical("search_sym", true)?;
     let recover = inputph.logical("recover", false)?;
-    // zeu follows epsil, which has to stay false here.
-    inputph.logical("zeu", true)?;
+    // The effective charges need the response to the field.
+    let zeu = inputph.logical("zeu", true)? && epsil;
     inputph.logical("reduce_io", false)?;
     // The ground state arrives in memory instead of a save directory.
     for key in ["prefix", "outdir"] {
@@ -125,6 +132,9 @@ pub fn phq_readin(text: &str, amass: &[f64]) -> Result<PhononInput> {
     inputph.end()?;
     if tr2_ph <= 0.0 {
         return Err("phq_readin:  Wrong tr2_ph ".into());
+    }
+    if eth_rps <= 0.0 {
+        return Err("phq_readin:  Wrong eth_rps".into());
     }
     for iter in 0..maxter {
         if alpha_mix[iter] < 0.0 || alpha_mix[iter] > 1.0 {
@@ -143,9 +153,6 @@ pub fn phq_readin(text: &str, amass: &[f64]) -> Result<PhononInput> {
     if !trans {
         return Err("phq_readin: trans=.false. is not ported".into());
     }
-    if epsil {
-        return Err("phq_readin: the electric-field response is not ported".into());
-    }
     if ldisp {
         return Err("phq_readin: grids of q points are not ported".into());
     }
@@ -162,6 +169,9 @@ pub fn phq_readin(text: &str, amass: &[f64]) -> Result<PhononInput> {
         *component = number(fields.next().ok_or("phq_readin: reading xq")?)?;
     }
     let lgamma = xq[0] == 0.0 && xq[1] == 0.0 && xq[2] == 0.0;
+    if !lgamma && epsil {
+        return Err("phq_readin: gamma is needed for elec.field".into());
+    }
     let mut amass = amass.to_vec();
     for it in 0..amass.len() {
         if amass_input[it] < 0.0 {
@@ -177,9 +187,12 @@ pub fn phq_readin(text: &str, amass: &[f64]) -> Result<PhononInput> {
     Ok(PhononInput {
         title,
         tr2_ph,
+        eth_rps,
         alpha_mix,
         niter_ph: usize::try_from(niter_ph)?,
         nmix_ph: usize::try_from(nmix_ph)?,
+        epsil,
+        zeu,
         search_sym,
         fildyn,
         amass,
@@ -500,6 +513,32 @@ impl<'a> Phonon<'a> {
         self.dynmat0_new()
     }
 
+    /// Run dfpt_kernel from its first iteration for the bare perturbations
+    /// in buffers. control.convt reports convergence.
+    pub(super) fn iterate_response(
+        &mut self,
+        dfpt_data: &mut dfpt_data_type,
+        buffers: &mut ResponseBuffers,
+    ) -> Result<Vec<Iteration>> {
+        let iter0 = 0;
+        self.control.convt = false;
+        let mut dr2 = 0.0;
+        let mut history = Vec::new();
+        let mut mixer = MixPotential::default();
+        dfpt_kernel(
+            &self.ground,
+            &mut self.control,
+            &mut mixer,
+            dfpt_data.npert,
+            iter0,
+            buffers,
+            &mut dr2,
+            dfpt_data,
+            &mut history,
+        )?;
+        Ok(history)
+    }
+
     /// Solve the response of every irreducible representation in turn and
     /// add its contribution to the dynamical matrix. Returns what the
     /// original prints at every iteration and dyn_rec after each
@@ -514,17 +553,13 @@ impl<'a> Phonon<'a> {
         for irr in 0..self.nirr {
             let npe = usize::try_from(self.npert[irr])?;
             let mut dfpt_data = allocate_dfpt_data(ions, npe, self.control.lgamma)?;
-            self.control.lr_npert = npe;
-            let (upert, upert_mq) = self.patterns.ph_set_upert_phonon(
+            let upert = self.patterns.ph_set_upert_phonon(
                 irr,
                 npe,
                 self.control.nsymq,
                 self.control.minus_q,
             )?;
-            if let Some(symmetry) = &mut self.control.symmetry {
-                symmetry.upert = upert;
-            }
-            self.control.upert_mq = upert_mq;
+            self.control.set_upert(npe, upert);
             let mut buffers = ResponseBuffers::new(product(npe, nksq)?, size);
             let history = self.solve_linter(irr, imode0, &mut dfpt_data, &mut buffers)?;
             if self.control.convt {
@@ -556,9 +591,6 @@ impl<'a> Phonon<'a> {
         let npe = dfpt_data.npert;
         let nnr = ions.basis.nnr();
         let nksq = self.ground.nksq();
-        let iter0 = 0;
-        self.control.convt = false;
-        let mut dr2 = 0.0;
         storage(buffers.dvpsi.len(), product(npe, nksq)?)?;
         for ik in 0..nksq {
             for ipert in 0..npe {
@@ -575,19 +607,7 @@ impl<'a> Phonon<'a> {
             )?;
         }
         dfpt_data.drhoc = Some(drhoc);
-        let mut history = Vec::new();
-        let mut mixer = MixPotential::default();
-        dfpt_kernel(
-            &self.ground,
-            &mut self.control,
-            &mut mixer,
-            npe,
-            iter0,
-            buffers,
-            &mut dr2,
-            dfpt_data,
-            &mut history,
-        )?;
+        let history = self.iterate_response(dfpt_data, buffers)?;
         if self.control.convt {
             self.drhodvus();
             if self.nlcc_any {
@@ -615,6 +635,8 @@ pub struct PhononOutput {
     pub u: Vec<Z>,
     /// dyn_rec after dynmat0_new, in the pattern basis.
     pub dyn0: Vec<Z>,
+    /// The response to an electric field, None without epsil.
+    pub electric: Option<ElectricField>,
     /// The iterations of each irreducible representation.
     pub iterations: Vec<Vec<Iteration>>,
     /// dyn_rec after each irreducible representation.
@@ -686,6 +708,11 @@ pub fn do_phonon(
     }
     let mut ph = initialize_ph(ions, scf, nscf.as_ref(), &vrs, input, representations)?;
     let dyn0 = ph.dyn_rec.clone();
+    // The electric field perturbation precedes the phonon perturbations.
+    let mut electric = None;
+    if input.epsil {
+        electric = Some(ph.phescf(input.zeu, input.eth_rps)?);
+    }
     let (iterations, dyn_rec) = ph.phqscf()?;
     let (star, w2, freq, z) = ph.dynmatrix_new()?;
     Ok(PhononOutput {
@@ -697,6 +724,7 @@ pub fn do_phonon(
         npert: ph.npert.clone(),
         u: ph.u.clone(),
         dyn0,
+        electric,
         iterations,
         dyn_rec,
         star,
@@ -722,6 +750,9 @@ pub fn phonon(ions: &mut StationaryIons, scf: &ScfResult, text: &str) -> Result<
     let mut amass = ions.amass.clone();
     amass.resize(ions.species.len(), 0.0);
     let input = phq_readin(text, &amass)?;
+    if input.epsil && ions.smearing.is_some() {
+        return Err("phq_readin: no elec. field with metals".into());
+    }
     let [nk1, nk2, nk3, k1, k2, k3] = input.new_grid;
     let newgrid = ions.start_k.reset_grid(nk1, nk2, nk3, k1, k2, k3);
     if input.lgamma && ions.points.len() == 1 {
@@ -751,6 +782,9 @@ mod tests {
         assert_eq!(input.alpha_mix[..2], [0.5, 0.0]);
         assert_eq!((input.niter_ph, input.nmix_ph), (maxter, 4));
         assert!(input.search_sym && input.lgamma);
+        // zeu alone does not request the field.
+        assert!(!input.epsil && !input.zeu);
+        assert_eq!(input.eth_rps, 1.0e-9);
         assert_eq!(input.fildyn, "dyn.xml");
         assert_eq!(input.amass, [28.0, 3.0]);
         assert_eq!((input.xq, input.new_grid), ([0.0; 3], [0; 6]));
@@ -778,7 +812,7 @@ mod tests {
             "nmix_ph=0",
             "fildyn=' '",
             "trans=.false.",
-            "epsil=.true.",
+            "epsil=.true., eth_rps=0.0",
             "ldisp=.true.",
             "recover=.true.",
             "amass(1)=-1.0",
@@ -789,5 +823,16 @@ mod tests {
         // A species without a mass in either input.
         assert!(phq_readin(&with("tr2_ph=1.0e-12"), &[0.0]).is_err());
         assert!(phq_readin("title\n&inputph /\n0 0\n", &[1.0]).is_err());
+    }
+
+    #[test]
+    fn the_electric_field_is_read_at_the_zone_center_only() {
+        for (setting, zeu) in [("", true), (", zeu=.false.", false), (", zeu=.true.", true)] {
+            let text = format!("title\n&inputph epsil=.true.{setting} /\n0 0 0\n");
+            let input = phq_readin(&text, &[1.0]).unwrap();
+            assert!(input.epsil);
+            assert_eq!(input.zeu, zeu, "{setting}");
+            assert!(phq_readin(&text.replace("0 0 0", "0 0 0.5"), &[1.0]).is_err());
+        }
     }
 }

@@ -273,6 +273,30 @@ impl PatternSymmetry {
     }
 }
 
+/// upert(3,3,nsymq) and, with minus_q, upert_mq(3,3) of an electric field
+/// along the three crystal axes. The field has q=0, where the operation
+/// that joins time reversal is the identity.
+pub fn ph_set_upert_e(s: &[[[i32; 3]; 3]], minus_q: bool) -> (Vec<Z>, Option<Vec<Z>>) {
+    let lr_npert = 3;
+    let mut upert = vec![ZERO; lr_npert * lr_npert * s.len()];
+    for (isym, s) in s.iter().enumerate() {
+        for ipol in 0..3 {
+            for jpol in 0..3 {
+                upert[jpol + lr_npert * (ipol + lr_npert * isym)] =
+                    Z::from_real(f64::from(s[jpol][ipol]));
+            }
+        }
+    }
+    let upert_mq = minus_q.then(|| {
+        let mut upert_mq = vec![ZERO; lr_npert * lr_npert];
+        for ipol in 0..lr_npert {
+            upert_mq[ipol + lr_npert * ipol] = Z::from_real(1.0);
+        }
+        upert_mq
+    });
+    (upert, upert_mq)
+}
+
 /// Rotate the patterns of every representation with each operation of the
 /// small group of q and project the result on the patterns.
 pub fn set_irr_sym_new(
@@ -682,5 +706,28 @@ mod tests {
         assert_eq!(nirr, 6);
         assert_eq!((u[0].re, u[7].re, u[1].re), (1.0, 1.0, 0.0));
         assert_eq!((num, name[5].to_string()), (vec![1; 6], "A".to_owned()));
+    }
+
+    #[test]
+    fn the_field_takes_the_transposed_rotations_of_the_crystal_axes() {
+        // s(1,2) = 2 and s(2,3) = 3 of the second operation.
+        let mut s = [[[0; 3]; 3]; 2];
+        s[1][1][0] = 2;
+        s[1][2][1] = 3;
+        let (upert, upert_mq) = ph_set_upert_e(&s, true);
+        // upert(2,1,2) and upert(3,2,2) are the only elements.
+        for (index, value) in upert.iter().enumerate() {
+            let expected = match index {
+                10 => 2.0,
+                14 => 3.0,
+                _ => 0.0,
+            };
+            assert_eq!(*value, Z::from_real(expected), "{index}");
+        }
+        let identity: Vec<Z> = (0..9)
+            .map(|index| Z::from_real(f64::from(u8::from(index % 4 == 0))))
+            .collect();
+        assert_eq!(upert_mq, Some(identity));
+        assert_eq!(ph_set_upert_e(&[], false), (Vec::new(), None));
     }
 }

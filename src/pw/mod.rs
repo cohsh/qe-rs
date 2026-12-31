@@ -11,6 +11,8 @@ pub mod becmod;
 pub mod beta_mod;
 pub mod bfgs_module;
 mod cdiagh;
+#[allow(non_snake_case, reason = "Preserve the original routine name")]
+mod commutator_Hx_psi;
 pub mod davidson;
 pub mod dfunct;
 pub mod divide_class;

@@ -16,8 +16,7 @@
 )]
 
 use super::dfpt_type::dfpt_data_type;
-use super::response_operators::ResponseBands;
-use super::sternheimer::{GroundState, KOperator, ResponseBuffers, cg_psi, cgsolve_all};
+use super::sternheimer::{GroundState, KOperator, ResponseBuffers};
 use crate::fortran::Complex64 as Z;
 use crate::precision::complex_sum;
 use crate::pw::electrons::Result;
@@ -68,14 +67,7 @@ pub fn sternheimer_kernel(
         let evq = ground.evc_k(ikmkmq);
         // init_us_2 and g2_kin at k+q are held by the operator.
         let operator = KOperator::new(ground, ik)?;
-        let h_diag = ResponseBands {
-            npwx,
-            npwq,
-            npol: 1,
-            nbnd,
-            nbnd_occ: ground.nbnd_occ[ikk],
-        }
-        .h_prec(evq, operator.g2kin(), false, ions.basis.gstart())?;
+        let h_diag = operator.h_diag()?;
         for ipert in 0..npert {
             let nrec = ipert * nksq + ik;
             storage(buffers.dvpsi[nrec].len(), size)?;
@@ -99,29 +91,10 @@ pub fn sternheimer_kernel(
                 storage(buffers.dpsi[nrec].len(), size)?;
                 dpsi.copy_from_slice(&buffers.dpsi[nrec]);
             }
-            let mut conv_root = true;
-            let mut num_iter = 0;
-            let mut anorm = 0.0;
-            cgsolve_all(
-                |n, h, ah, e, ik, m| operator.ch_psi_all(n, h, ah, e, ik, m),
-                cg_psi,
-                ground.et_k(ikmk),
-                &dvpsi,
-                &mut dpsi,
-                &h_diag,
-                npwx,
-                npwq,
-                thresh,
-                ik,
-                &mut num_iter,
-                &mut conv_root,
-                &mut anorm,
-                ground.nbnd_occ[ikk],
-                1,
-            )?;
+            let (num_iter, residual) = operator.solve_bands(&dvpsi, &mut dpsi, &h_diag, thresh)?;
             tot_num_iter += num_iter;
             tot_cg_calls += 1;
-            if !conv_root {
+            if let Some(anorm) = residual {
                 *all_conv = false;
                 eprintln!(
                     "     kpoint{:4} sternheimer_kernel: root not converged, thresh < {:10.3e}",

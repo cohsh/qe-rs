@@ -20,7 +20,7 @@
     reason = "Keep the original argument lists, indices and loop order"
 )]
 
-use super::response_operators::interleaved_dot;
+use super::response_operators::{ResponseBands, interleaved_dot};
 use crate::blas::ZGEMM;
 use crate::constants::{degspin, pi};
 use crate::fortran::Complex64 as Z;
@@ -497,6 +497,61 @@ impl<'a> KOperator<'a> {
             npwx_,
         )?;
         Ok(())
+    }
+
+    /// h_diag(npwx,nbnd) of h_prec for the linear systems of the occupied
+    /// bands at k.
+    pub(super) fn h_diag(&self) -> Result<Vec<f64>> {
+        let ground = self.ground;
+        let (ikk, ikq) = (ground.ikks(self.ik), ground.ikqs(self.ik));
+        ResponseBands {
+            npwx: ground.npwx(),
+            npwq: ground.ngk(ikq),
+            npol: 1,
+            nbnd: ground.nbnd,
+            nbnd_occ: ground.nbnd_occ[ikk],
+        }
+        .h_prec(
+            ground.evc_k(ikq),
+            self.g2kin(),
+            false,
+            ground.ions.basis.gstart(),
+        )
+    }
+
+    /// Solve (H - e S + alpha_pv P_v) dpsi = d0psi for the occupied bands at
+    /// k, starting from dpsi. Returns the average number of iterations and,
+    /// unless every band has converged, the last residual norm.
+    pub(super) fn solve_bands(
+        &self,
+        d0psi: &[Z],
+        dpsi: &mut [Z],
+        h_diag: &[f64],
+        thresh: f64,
+    ) -> Result<(i32, Option<f64>)> {
+        let ground = self.ground;
+        let (ikk, ikq) = (ground.ikks(self.ik), ground.ikqs(self.ik));
+        let mut conv_root = true;
+        let mut num_iter = 0;
+        let mut anorm = 0.0;
+        cgsolve_all(
+            |n, h, ah, e, ik, m| self.ch_psi_all(n, h, ah, e, ik, m),
+            cg_psi,
+            ground.et_k(ikk),
+            d0psi,
+            dpsi,
+            h_diag,
+            ground.npwx(),
+            ground.ngk(ikq),
+            thresh,
+            self.ik,
+            &mut num_iter,
+            &mut conv_root,
+            &mut anorm,
+            ground.nbnd_occ[ikk],
+            1,
+        )?;
+        Ok((num_iter, (!conv_root).then_some(anorm)))
     }
 
     /// isw=+1 transforms evc_g at k to real space. isw=-1 transforms evc_r
