@@ -310,7 +310,22 @@ fn indices(k: usize, n: i32, nat: i32, axis: i32) -> (i32, i32, i32) {
     }
 }
 
-fn charges(
+/// The number that stands for an acoustic sum rule: 3 translations with the
+/// rotations about one or three axes, or 0 for the simple correction of the
+/// diagonal elements.
+pub(super) fn sum_rules(asr: &[u8]) -> Option<i32> {
+    match asr {
+        b"simple" => Some(0),
+        b"crystal" => Some(3),
+        b"one-dim" => Some(4),
+        b"zero-dim" => Some(6),
+        _ => None,
+    }
+}
+
+/// Project the effective charges on the subspace that obeys n sum rules per
+/// Cartesian direction and return the norm of the change.
+pub(super) fn charges(
     zeu: &mut FArray<f64, 3>,
     tau_blk: &FArray<f64, 2>,
     nat: i32,
@@ -352,6 +367,65 @@ fn charges(
     )
 }
 
+/// Subtract the mean effective charge of the atoms from every atom.
+pub(super) fn simple_charges(zeu: &mut FArray<f64, 3>, nat: i32) -> Result<()> {
+    for i in 1..=3 {
+        for j in 1..=3 {
+            let mut sum = 0.0;
+            for na in 1..=nat {
+                sum += *zeu.get(zeu.rebase([i, j, na])?)?;
+            }
+            for na in 1..=nat {
+                let entry = zeu.rebase([i, j, na])?;
+                zeu.set(entry, *zeu.get(entry)? - sum / f64::from(nat))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The direction of periodicity of a one-dimensional system, which is its
+/// rotation axis, and whether it may be wrong because the Bravais lattice
+/// does not put it on a Cartesian axis. None with more than one periodic
+/// direction. The original then reports an undefined axis.
+pub(super) fn rotation_axis(nr1: i32, nr2: i32, nr3: i32, ibrav: i32) -> Option<(i32, bool)> {
+    let axis = match (nr1, nr2, nr3) {
+        (1, 1, _) => 3,
+        (_, 1, 1) => 1,
+        (1, _, 1) => 2,
+        _ => return None,
+    };
+    let cartesian = matches!(ibrav, 1 | 6 | 8) || (ibrav == 4 && axis == 3);
+    Some((axis, !cartesian))
+}
+
+/// The projections of set_asr for force constants of a single cell, which
+/// are the real part of a dynamical matrix at the zone center. `eps` marks
+/// the constraints that depend on the preceding ones. Returns the norms of
+/// the changes of the effective charges and of the force constants.
+pub(super) fn single_cell(
+    frc: &mut ForceConstants,
+    zeu: &mut FArray<f64, 3>,
+    tau_blk: &FArray<f64, 2>,
+    nat: i32,
+    n: i32,
+    axis: i32,
+    eps: f64,
+) -> Result<(f64, f64)> {
+    let mesh = Grid {
+        nr1: 1,
+        nr2: 1,
+        nr3: 1,
+        nat,
+    };
+    grid(1, 1, 1, nat, frc.shape())?;
+    let zeu_norm = charges(zeu, tau_blk, nat, n, axis)?;
+    let mut u = basis(3 * extent(n) * extent(nat), frc.shape())?;
+    mesh.translations_and_rotations(&u, tau_blk, n, axis)?;
+    let frc_norm = mesh.project_forces(&mut u, frc, n, axis, eps, None)?;
+    Ok((zeu_norm, frc_norm))
+}
+
 #[derive(Clone, Copy)]
 struct Grid {
     nr1: i32,
@@ -370,18 +444,7 @@ impl Grid {
     }
 
     fn simple(self, frc: &mut ForceConstants, zeu: &mut FArray<f64, 3>) -> Result<()> {
-        for i in 1..=3 {
-            for j in 1..=3 {
-                let mut sum = 0.0;
-                for na in 1..=self.nat {
-                    sum += *zeu.get(zeu.rebase([i, j, na])?)?;
-                }
-                for na in 1..=self.nat {
-                    let entry = zeu.rebase([i, j, na])?;
-                    zeu.set(entry, *zeu.get(entry)? - sum / f64::from(self.nat))?;
-                }
-            }
-        }
+        simple_charges(zeu, self.nat)?;
         for i in 1..=3 {
             for j in 1..=3 {
                 for na in 1..=self.nat {
@@ -443,6 +506,7 @@ impl Grid {
         frc_new: &mut ForceConstants,
         n: i32,
         axis: i32,
+        eps: f64,
         long_range: Option<&ForceConstants>,
     ) -> Result<f64> {
         let Self { nr1, nr2, nr3, nat } = self;
@@ -452,7 +516,7 @@ impl Grid {
         project(
             u,
             frc_new,
-            eps8,
+            eps,
             capacity,
             |x, y, k| {
                 if let Some(k) = k.filter(|&k| k < capacity) {
@@ -612,12 +676,8 @@ pub fn set_asr(
 ) -> Result<AsrReport> {
     let mut report = AsrReport::default();
     let n = match asr.trimmed_bytes() {
-        b"simple" => 0,
-        b"crystal" => 3,
-        b"one-dim" => 4,
-        b"zero-dim" => 6,
         b"all" => 21,
-        _ => return Err(AsrInput::InvalidRule(*asr).into()),
+        asr_ => sum_rules(asr_).ok_or(AsrInput::InvalidRule(*asr))?,
     };
     if [nr1, nr2, nr3, nat].into_iter().any(|size| size < 1) || zeu.shape() != [3, 3, extent(nat)] {
         return Err(AsrInput::InvalidGrid.into());
@@ -629,15 +689,9 @@ pub fn set_asr(
         return Ok(report);
     }
     let axis = if n == 4 {
-        let axis = match (nr1, nr2, nr3) {
-            (1, 1, _) => 3,
-            (_, 1, 1) => 1,
-            (1, _, 1) => 2,
-            // The diagnostic argument is an unassigned INTEGER here.
-            _ => return Err(AsrInput::UndefinedAxis.into()),
-        };
+        let (axis, warning) = rotation_axis(nr1, nr2, nr3, ibrav).ok_or(AsrInput::UndefinedAxis)?;
         report.axis = Some(axis);
-        report.axis_warning = !(matches!(ibrav, 1 | 6 | 8) || (ibrav == 4 && axis == 3));
+        report.axis_warning = warning;
         axis
     } else {
         0
@@ -670,7 +724,8 @@ pub fn set_asr(
     if n == 21 {
         mesh.image_constraints(&u[..p], tau_blk, at_blk, &frc_new, huang, &mut report)?;
     }
-    report.frc_norm = Some(mesh.project_forces(&mut u[..p], &mut frc_new, n, axis, long_range)?);
+    report.frc_norm =
+        Some(mesh.project_forces(&mut u[..p], &mut frc_new, n, axis, eps8, long_range)?);
     *frc = frc_new;
     Ok(report)
 }
@@ -739,6 +794,41 @@ mod tests {
                 assert!(value.abs() < 1.0e-12);
             }
         }
+    }
+
+    #[test]
+    fn a_single_cell_follows_the_general_projection() {
+        for (mode, n) in [("crystal", 3), ("one-dim", 4), ("zero-dim", 6)] {
+            let mut state = uniform([1; 3]);
+            let frc = state.frc.as_mut().unwrap();
+            for offset in 0..frc.len() {
+                frc.set_linear(offset, (offset * offset % 7) as f64)
+                    .unwrap();
+            }
+            let tau_blk = state.tau_blk.as_mut().unwrap();
+            for (offset, value) in [0.0, 0.0, 0.0, 0.3, 0.1, 0.4].into_iter().enumerate() {
+                tau_blk.set_linear(offset, value).unwrap();
+            }
+            let (mut frc, mut zeu) = (state.frc.clone().unwrap(), state.zeu.clone().unwrap());
+            let tau_blk = state.tau_blk.clone().unwrap();
+            let report = state.enforce(&FChar::from(mode), 1, &CELL, false).unwrap();
+            let axis = report.axis.unwrap_or(0);
+            let norms = single_cell(&mut frc, &mut zeu, &tau_blk, 2, n, axis, eps8).unwrap();
+            assert_eq!(Some(norms.0), report.zeu_norm);
+            assert_eq!(Some(norms.1), report.frc_norm);
+            assert_eq!(frc.data(), state.frc.unwrap().data());
+            assert_eq!(zeu.data(), state.zeu.unwrap().data());
+        }
+    }
+
+    #[test]
+    fn the_rotation_axis_is_the_only_periodic_direction() {
+        assert_eq!(rotation_axis(1, 1, 1, 1), Some((3, false)));
+        assert_eq!(rotation_axis(4, 1, 1, 8), Some((1, false)));
+        assert_eq!(rotation_axis(1, 4, 1, 4), Some((2, true)));
+        assert_eq!(rotation_axis(1, 1, 4, 4), Some((3, false)));
+        assert_eq!(rotation_axis(1, 1, 4, 5), Some((3, true)));
+        assert_eq!(rotation_axis(1, 4, 4, 1), None);
     }
 
     #[test]

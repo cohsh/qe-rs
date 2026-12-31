@@ -8,12 +8,12 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**1,687 / 9,988 source files (16.89%)** have Rust mappings covering 2,386 routines.
+**1,690 / 9,988 source files (16.92%)** have Rust mappings covering 2,400 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | `PW` | `████▋···············` | 76 / 325 | 23.38% | 52 | 18 | 6 |
-| `PHonon` | `█████▌··············` | 71 / 260 | 27.31% | 22 | 32 | 17 |
+| `PHonon` | `█████▋··············` | 73 / 260 | 28.08% | 20 | 34 | 19 |
 | `PP` | `▌···················` | 4 / 150 | 2.67% | 4 | 0 | 0 |
 | `EPW` | `██▋·················` | 19 / 142 | 13.38% | 17 | 2 | 0 |
 | `external/wannier90` | `█▊··················` | 11 / 129 | 8.53% | 9 | 2 | 0 |
@@ -25,7 +25,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `upflib` | `██████████▉·········` | 33 / 61 | 54.10% | 16 | 14 | 3 |
 | `XClib` | `██████████████▉·····` | 23 / 31 | 74.19% | 8 | 11 | 4 |
 | `external/lapack` | `████▎···············` | 1,334 / 6,249 | 21.35% | 1314 | 18 | 2 |
-| `Other sources` | `▍···················` | 42 / 2,143 | 1.96% | 16 | 22 | 4 |
+| `Other sources` | `▍···················` | 43 / 2,143 | 2.01% | 16 | 22 | 5 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
 | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 1510 have numerical comparisons for the mapped scope, 133 have partial checks and 44 have implementation records only.
+Of the mapped files, 1508 have numerical comparisons for the mapped scope, 135 have partial checks and 47 have implementation records only.
 
 <!-- port-status:end -->
 

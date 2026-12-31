@@ -4408,15 +4408,18 @@
     },
     {
       "rust_paths": [
-        "src/ph/rigid.rs"
+        "src/ph/rigid.rs",
+        "src/ph/rgd_blk.rs"
       ],
       "source_blob": "4676f518599b282507283f2340ebc80ff3d7440e",
       "source_path": "PHonon/PH/rigid.f90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "nonanal",
         "nonanal_ifc",
-        "remove_dyn_interaction"
+        "remove_dyn_interaction",
+        "rgd_blk",
+        "dyndiag"
       ],
       "whole_source_implemented": false
     },
@@ -4441,13 +4444,18 @@
     },
     {
       "rust_paths": [
-        "src/ph/dynamics.rs"
+        "src/ph/dynamics.rs",
+        "src/ph/do_q2r.rs"
       ],
       "source_blob": "a3096068b8fbf03854120639853ead19bcedc79d",
       "source_path": "PHonon/PH/do_q2r.f90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
-        "trasl"
+        "trasl",
+        "do_q2r",
+        "gammaq2r",
+        "read_gamma",
+        "set_zasr"
       ],
       "whole_source_implemented": false
     },
@@ -20971,11 +20979,55 @@
         "write_epsilon_and_zeu"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dynamical.rs",
+        "src/ph/dynamics.rs"
+      ],
+      "source_blob": "96042b6a164825c601a05bde9569228f0e3a21bd",
+      "source_path": "LR_Modules/dynmat_sub.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "readmat2",
+        "RamanIR",
+        "set_asr",
+        "polar_mode_permittivity",
+        "sp_zeu",
+        "sp1",
+        "sp2",
+        "sp3"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/do_q2r.rs",
+        "src/bin/q2r.rs"
+      ],
+      "source_blob": "ba6437ecfc6635771c0fa8bfde1668be77f40405",
+      "source_path": "PHonon/PH/q2r.f90",
+      "status": "implemented",
+      "translated_program": "q2r",
+      "translated_routines": [],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/dynamical.rs",
+        "src/bin/dynmat.rs"
+      ],
+      "source_blob": "f537321a0c9f26dc58fe7219c9afb411fb48da74",
+      "source_path": "PHonon/PH/dynmat.f90",
+      "status": "implemented",
+      "translated_program": "dynmat",
+      "translated_routines": [],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 2386,
+  "standalone_translated_routine_count": 2400,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",
