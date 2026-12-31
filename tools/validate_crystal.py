@@ -77,13 +77,14 @@ CASES = {
     "ar-cubic": ((AR,), 16),
     "ar-free": ((AR,), 16),
     "mgo": (MGO, 16),
+    "mgo-pz": (MGO, 16),
     "mgo-sym": (MGO, 16),
     "si-sym": ((SI,), 8),
     "si-inv": ((SI,), 8),
     "si-nlcc": ((SI_CORE,), 8),
     **{name: ((AL,), 3) for name in METALS},
 }
-STRESS_CASES = {*METALS, "mgo", "mgo-sym", "si-nlcc"}
+STRESS_CASES = {*METALS, "mgo", "mgo-pz", "mgo-sym", "si-nlcc"}
 BAND_CASES = {"si", "si-pbe"}
 ENERGIES = ("etot", "eband", "ehart", "etxc", "ewald")
 
@@ -363,6 +364,13 @@ def compare(cases, expected, actual):
     return dict(cases=len(cases), failed_cases=len(failures), failures=failures, results=results)
 
 
+def changed(text, old, new):
+    """Replace the only occurrence of one setting."""
+    if text.count(old) != 1:
+        raise ValueError(f"missing or repeated {old.decode()}")
+    return text.replace(old, new)
+
+
 def input_files(source, report):
     samples = {}
     for name, (species, _) in CASES.items():
@@ -375,9 +383,9 @@ def input_files(source, report):
                 text = text.replace(b"O 0.485 0.5 0.5", b"O 0.5 0.5 0.5")
         if functional == "inv":
             # Keep the unreduced grid and let time reversal join k and -k.
-            if text.count(b"noinv=.true.") != 1:
-                raise ValueError("missing time-reversal selection")
-            text = text.replace(b"noinv=.true.", b"noinv=.false.")
+            text = changed(text, b"noinv=.true.", b"noinv=.false.")
+        if functional == "pz":
+            text = changed(text, b"'PBE'", b"'PZ'")
         if functional == "free":
             text = text.replace(b"ibrav = 1,", b"ibrav = 0,")
             text += b"\nCELL_PARAMETERS alat\n1 0 0\n0 1 0\n0 0 1\n"
@@ -386,9 +394,7 @@ def input_files(source, report):
             text = text.replace(b"Ar 0.45 0.40 0.37", b"Ar 0.5 0.5 0.5")
             text = text[: text.index(b"K_POINTS")] + b"K_POINTS automatic\n4 4 4 1 1 1\n"
         if name in METALS:
-            if text.count(b"'gaussian'") != 1:
-                raise ValueError("missing occupation scheme")
-            text = text.replace(b"'gaussian'", repr(METALS[name]).encode())
+            text = changed(text, b"'gaussian'", repr(METALS[name]).encode())
         if functional == "nlcc":
             text = text.replace(SI[0].encode(), SI_CORE[0].encode())
             text = text.replace(b"tprnfor=.true.,", b"tprnfor=.true., tstress=.true.,")
@@ -405,9 +411,7 @@ def input_files(source, report):
             inputs["bands.in"] = (oracle.PROJECT / "tests/pw/si-bands.in").read_bytes()
         if functional == "pbe":
             for filename, raw in inputs.items():
-                if raw.count(b"'PZ'") != 1:
-                    raise ValueError("missing functional selection")
-                inputs[filename] = raw.replace(b"'PZ'", b"'PBE'")
+                inputs[filename] = changed(raw, b"'PZ'", b"'PBE'")
         for upf, path, blob in species:
             data = oracle.pinned_blob(source, path, expected=blob)
             if name == "ar" and data != (oracle.PROJECT / "tests/fixtures/upf" / upf).read_bytes():

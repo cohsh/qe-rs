@@ -49,8 +49,9 @@ import validate_crystal as crystal
 
 
 # Phonon case and the direct PW input that supplies its ground state. The direct
-# comparison checks the complete SCF observables of the same input bytes.
-CASES = {"si": "si", "si_inv": "si-inv", "si_nlcc": "si-nlcc", "mgo": "mgo"}
+# comparison checks the complete SCF observables of the same input bytes. Every
+# input selects the PZ functional, the scope of the response translated so far.
+CASES = {"si": "si", "si_inv": "si-inv", "si_nlcc": "si-nlcc", "mgo_pz": "mgo-pz"}
 NAT = 2  # atoms in every input cell
 MODES = 3 * NAT
 PH_INPUT = "tests/ph/gamma.in"
