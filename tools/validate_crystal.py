@@ -78,21 +78,24 @@ CORE_CASES = ("si-nlcc", "si-nlcc-pbe")
 CASES = {
     "ar": ((AR,), 16),
     "si": ((SI,), 8),
+    "si-atomic": ((SI,), 8),
     "ar-pbe": ((AR,), 16),
     "si-pbe": ((SI,), 8),
     "ar-cubic": ((AR,), 16),
     "ar-free": ((AR,), 16),
     "mgo": (MGO, 16),
     "mgo-pz": (MGO, 16),
+    "mgo-default": (MGO, 16),
     "mgo-sym": (MGO, 16),
     "mgo-pz-sym": (MGO, 16),
     "si-sym": ((SI,), 8),
+    "si-list-sym": ((SI,), 8),
     "si-c2h": ((SI,), 8),
     "si-inv": ((SI,), 8),
     **{name: ((SI_CORE,), 8) for name in CORE_CASES},
     **{name: ((AL,), METAL_CELLS[name.partition("-")[0]][0]) for name in METALS},
 }
-STRESS_CASES = {*METALS, *CORE_CASES, "mgo", "mgo-pz", "mgo-sym", "mgo-pz-sym"}
+STRESS_CASES = {*METALS, *CORE_CASES, "mgo", "mgo-pz", "mgo-default", "mgo-sym", "mgo-pz-sym"}
 BAND_CASES = {"si", "si-pbe"}
 ENERGIES = ("etot", "eband", "ehart", "etxc", "ewald")
 
@@ -286,6 +289,23 @@ def same_stopping(name, ref, got):
         raise ValueError(f"{name}: different SCF stopping iteration")
 
 
+def band_count(name):
+    """Bands of the SCF run: the filled ones of an insulator, the requested ones of a metal."""
+    return METAL_CELLS[name.partition("-")[0]][1] if name in METALS else CASES[name][1] // 2
+
+
+def compare_bands(check, name, left, right, energies="eigenvalues"):
+    """Judge two complete lists of k points with their weights, energies and occupations."""
+    occupation = "fractional" if name in METALS else "occupation"
+    for a, b in zip(left, right, strict=True):
+        if a[0] != b[0]:
+            raise ValueError(f"{name}: different plane wave count")
+        check("weight", a[2], b[2])
+        for key, index in (("k", 1), (energies, 3), (occupation, 4)):
+            for x, y in zip(a[index], b[index], strict=True):
+                check(key, x, y)
+
+
 def compare(cases, expected, actual):
     failures = []
     results = []
@@ -303,19 +323,9 @@ def compare(cases, expected, actual):
             raise ValueError(f"{name}: incomplete energy, force or stress fields")
         for k in ref["energy"]:
             check(k, ref["energy"][k], got["energy"][k])
-        def compare_bands(left_bands, right_bands, key_e):
-            for a, b in zip(left_bands, right_bands, strict=True):
-                if a[0] != b[0]:
-                    raise ValueError(f"{name}: different plane wave count")
-                check("weight", a[2], b[2])
-                occupation = "fractional" if name in METALS else "occupation"
-                for key, index in (("k", 1), (key_e, 3), (occupation, 4)):
-                    for left, right in zip(a[index], b[index], strict=True):
-                        check(key, left, right)
-
-        compare_bands(ref["bands"], got["bands"], "eigenvalues")
+        compare_bands(check, name, ref["bands"], got["bands"])
         if name == NSCF:
-            compare_bands(ref["nscf"], got["nscf"], "nscf")
+            compare_bands(check, name, ref["nscf"], got["nscf"], "nscf")
             check("nscf_fermi", ref["nscf_fermi"], got["nscf_fermi"])
             if ref["dos"] != got["dos"] or len(ref["dos"].splitlines()) != 142:
                 raise ValueError("different DOS file or incomplete energy grid")
@@ -389,6 +399,14 @@ def input_files(source, report):
                 rb"nosym\s*=\s*\.true\.", b"nosym=.false.", text)
             if cell == "mgo":
                 text = text.replace(b"O 0.485 0.5 0.5", b"O 0.5 0.5 0.5")
+        if functional == "atomic":
+            text = changed(text, b"startingwfc='random'", b"startingwfc='atomic'")
+        if functional == "default":
+            text = changed(text, b"startingwfc='random', ", b"")
+        if functional.startswith("list"):
+            # The two special points of the fcc lattice, without reduction.
+            text = text[: text.index(b"K_POINTS")]
+            text += b"K_POINTS tpiba\n2\n0.25 0.25 0.25 1.0\n0.25 0.25 0.75 3.0\n"
         if functional == "inv":
             # Keep the unreduced grid and let time reversal join k and -k.
             text = changed(text, b"noinv=.true.", b"noinv=.false.")
