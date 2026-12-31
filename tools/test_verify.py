@@ -261,9 +261,9 @@ class ComparisonEvidence(unittest.TestCase):
         def evidence(change=None):
             npert = [1] * phonon.MODES
             results = [dict(case=name, iterations=[list(steps), list(steps)], npert=[npert, npert],
-                            patterns=dict(nsymq=phonon.GROUPS.get(name, 1)),
-                            measurements=phonon.expected_counts(name, npert, steps))
-                       for name in phonon.CASES]
+                            points=[4 * cell.nscf] * 2, patterns=dict(nsymq=cell.group),
+                            measurements=phonon.expected_counts(name, npert, steps, 4 * cell.nscf))
+                       for name, cell in phonon.CASES.items()]
             builds = {opt: {"ph": "digest"} for opt in ("O0", "O3")}
             for row in self.rows:
                 row.update(cases=len(results), results=results)
@@ -283,6 +283,8 @@ class ComparisonEvidence(unittest.TestCase):
             lambda results, builds: results[3]["iterations"][0].append(0),
             lambda results, builds: results[4]["patterns"].update(nsymq=1),
             lambda results, builds: results[4]["measurements"].update(names=0),
+            lambda results, builds: results[0].update(points=[4, 4]),
+            lambda results, builds: results[-1].update(points=[0, 0]),
         ):
             with self.assertRaisesRegex(ValueError, "incomplete phonon"):
                 verify.report_counts("phonon", evidence(change))

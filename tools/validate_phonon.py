@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare Gamma-point phonons from serial pw.x and ph.x with one qe-pw --ph run.
+"""Compare phonons at one wave vector from serial pw.x and ph.x with one qe-pw --ph run.
 
 Both sides receive the same PW input, pseudopotential and phonon input bytes in
 separate fresh directories. The reference runs unmodified pw.x and then ph.x. The
@@ -9,15 +9,31 @@ ph.x writes by itself.
 
 The acceptance below was fixed before the first run. The cells with point symmetry
 were added later, then the cells with the PBE functional and the metals, then the names
-of the representations. The rules of each addition were fixed before any run with it,
-except for the names of the displacement patterns, which QE 7.6 does not print.
+of the representations, then the wave vectors away from the zone center and the new grid
+of k points. The rules of each addition were fixed before any run with it, except for
+the names of the displacement patterns, which QE 7.6 does not print.
 
 Exact: the q point, the order of the small group of q and its time reversal, the
 number of representations and their dimensions, the number of DFPT iterations of
 each representation of dimension one, alpha_mix at its three printed decimals and
 the SCF stopping iteration. With search_sym also the point group and the range and the
 label of every normal mode. One symmetric cell keeps search_sym=.false. and must report
-no names.
+no names. Neither may the nonsymmorphic crystal at its zone boundary, where the original
+switches the classification off. The orders of the crystal group and of the small group
+of q and the size of the star of q follow from the cell and are required of both programs.
+
+Star of q: as many wave vectors as the original writes, in the same order and starting at
+q, each component within 1.0e-13 in units of 2 pi / alat, the rule of the k points in the
+direct PW comparison. The members -q that only time reversal supplies are included.
+
+Bands at k and k+q: away from the zone center, and with a new grid of k points, both
+programs diagonalize the Hamiltonian of the converged potential once more. The number,
+the order and the plane waves of the k points are exact. Coordinates, weights, energies
+and the occupations of an insulator follow the direct PW comparison, 1.0e-13, 1.0e-14,
+3.0e-6 Ry and 1.0e-14. The Fermi energy follows the energies, from which it is
+interpolated. The occupation of a metal has at most the slope 2 * 0.76 / degauss, with
+the largest weight 2 and the largest value 0.76 of the smearing functions used here. The
+errors of the level and of the Fermi energy allow 2.3e-4 with degauss = 0.04 Ry.
 
 Names of the displacement patterns: QE 7.6 does not write them to the file that carries
 the patterns, so its list of representations shows blanks. The patterns and the normal
@@ -29,11 +45,11 @@ Patterns: every representation spans the same displacements in both programs. Ea
 real and imaginary part of its projector, the sum of u u^+ over its patterns, agrees
 within 1.0e-9. The original groups the eigenvectors of a random matrix and separates
 eigenvalues with a relative gap above 1e-4, so binary64 roundoff moves a projector by
-about 1e-11. Without point symmetry both programs use the Cartesian displacements,
-and the reference must report exactly that basis.
+about 1e-11. In a crystal without point symmetry both programs use the Cartesian
+displacements, and the reference must report exactly that basis.
 
-Dynamical matrices (after dynmat0, after each representation, and the Cartesian
-matrix of the q point): each real and imaginary part within 3.0e-6 Ry/bohr^2. They
+Dynamical matrices (after dynmat0, after each representation, and the Cartesian matrices
+of the star of q): each real and imaginary part within 3.0e-6 Ry/bohr^2. They
 are first-order quantities of a ground state converged to 1e-12 Ry and follow the
 rule of the eigenvalues in the direct PW comparison. The matrices in the pattern
 basis are first taken to the Cartesian displacements with the patterns of the program
@@ -45,9 +61,10 @@ norm of its perturbation, which this bound takes from the element tolerance. The
 reference value is the signed square of the XML frequency. Frequencies are
 reported and not judged, because their error has no bound near zero.
 
-Fermi energy shift of a metal at every iteration: each real and imaginary part within
-1.0e-6 Ry/bohr + 1.0e-3 times the reference, the rule of the residual norm below. The
-shift is another first-order quantity of the iteration and has five printed digits.
+Fermi energy shift of a metal at the zone center at every iteration: each real and
+imaginary part within 1.0e-6 Ry/bohr + 1.0e-3 times the reference, the rule of the
+residual norm below. The shift is another first-order quantity of the iteration and has
+five printed digits.
 
 Iteration history: thresh within 1e-3 relative (four printed digits), the residual
 norm sqrt(|ddv_scf|^2) within 1.0e-6 + 1.0e-3 times the reference (a first-order
@@ -68,6 +85,7 @@ from functools import partial
 from itertools import product
 import math
 import re
+from typing import NamedTuple
 from xml.etree import ElementTree
 
 import oracle
@@ -75,23 +93,83 @@ import pw_reference
 import validate_crystal as crystal
 
 
-# Phonon case and the direct PW input that supplies its ground state. The direct
-# comparison checks the complete SCF observables of the same input bytes.
-CASES = {"si": "si", "si_inv": "si-inv", "si_nlcc": "si-nlcc", "mgo_pz": "mgo-pz",
-         "si_c2h": "si-c2h", "si_sym": "si-sym", "mgo_pz_sym": "mgo-pz-sym",
-         "mgo": "mgo", "si_nlcc_pbe": "si-nlcc-pbe", "mgo_sym": "mgo-sym",
-         "al2": "al2-gaussian", "al2_mv": "al2-mv", "al2_sym": "al2-sym"}
-# Order of the crystal group kept by each cell with point symmetry.
-GROUPS = {"si_c2h": 4, "si_sym": 48, "mgo_pz_sym": 48, "mgo_sym": 48, "al2_sym": 8}
-# The cell that runs without the classification of the modes by representation.
-UNNAMED = {"mgo_pz_sym"}
-METALS = {name for name, sample in CASES.items() if sample in crystal.METALS}
+GAMMA = "0.0 0.0 0.0"
+
+
+class Cell(NamedTuple):
+    """One phonon case with the orders that follow from its symmetry."""
+
+    sample: str  # the direct PW input that supplies the ground state
+    q: str = GAMMA  # wave vector in units of 2 pi / alat
+    crystal: int = 1  # operations of the crystal
+    group: int = 1  # operations of the small group of q
+    star: int = 1  # wave vectors with a matrix, including -q
+    named: bool = True  # whether the original classifies the modes
+    settings: str = ""  # further settings of the phonon input
+
+    @property
+    def vector(self):
+        return tuple(map(float, self.q.split()))
+
+    @property
+    def nscf(self):
+        """Whether the bands of the ground state are not sufficient."""
+        return self.q != GAMMA or "nk1" in self.settings
+
+    @property
+    def metal(self):
+        return self.sample in crystal.METALS
+
+    @property
+    def shifted(self):
+        """Whether the Fermi energy of the cell moves."""
+        return self.metal and self.q == GAMMA
+
+
+# The direct comparison checks the complete SCF observables of the same PW input bytes.
+CASES = {
+    "si": Cell("si"),
+    "si_inv": Cell("si-inv"),
+    "si_nlcc": Cell("si-nlcc"),
+    "mgo_pz": Cell("mgo-pz"),
+    "si_c2h": Cell("si-c2h", crystal=4, group=4),
+    "si_sym": Cell("si-sym", crystal=48, group=48),
+    "mgo_pz_sym": Cell("mgo-pz-sym", crystal=48, group=48, named=False, settings="search_sym=.false."),
+    "mgo": Cell("mgo"),
+    "si_nlcc_pbe": Cell("si-nlcc-pbe"),
+    "mgo_sym": Cell("mgo-sym", crystal=48, group=48),
+    "al2": Cell("al2-gaussian"),
+    "al2_mv": Cell("al2-mv"),
+    "al2_sym": Cell("al2-sym", crystal=8, group=8),
+    # A new grid of k points at the zone center.
+    "si_sym_grid": Cell("si-sym", crystal=48, group=48, settings="nk1=3, nk2=3, nk3=3"),
+    # General wave vectors. Without an operation from q to -q the file also has -q.
+    "si_q": Cell("si", "0.1 0.25 0.45", star=2),
+    "si_nlcc_pbe_q": Cell("si-nlcc-pbe", "0.25 0.25 0.0", star=2),
+    "al2_mv_q": Cell("al2-mv", "0.25 0.1 0.0", star=2),
+    "si_c2h_q": Cell("si-c2h", "0.3 -0.1 0.2", crystal=4, star=4),
+    # A line of the zone with an explicit list of k points.
+    "si_list_delta": Cell("si-list-sym", "0.0 0.0 0.5", crystal=48, group=8, star=6),
+    # The zone boundary, where q and -q are equivalent. Time reversal joins the small
+    # group of the first two cells.
+    "si_inv_l": Cell("si-inv", "0.5 0.5 0.5"),
+    "si_c2h_l": Cell("si-c2h", "0.5 0.5 0.5", crystal=4, group=4),
+    "si_sym_x": Cell("si-sym", "0.0 0.0 1.0", crystal=48, group=16, star=3, named=False),
+    "mgo_sym_l": Cell("mgo-sym", "0.5 0.5 0.5", crystal=48, group=12, star=4),
+    "mgo_pz_sym_x": Cell("mgo-pz-sym", "0.0 0.0 1.0", crystal=48, group=16, star=3,
+                         settings="nk1=2, nk2=2, nk3=2"),
+    "al2_sym_y": Cell("al2-sym", "0.0 0.5 0.0", crystal=8, group=4, star=2),
+}
 NAT = 2  # atoms in every input cell
 MODES = 3 * NAT
 PH_INPUT = "tests/ph/gamma.in"
-# ph.x keeps its restart files under outdir/_ph<image>/<prefix>.phsave.
+PHONON = "phonon.in"  # its name in the directory of a run
+# ph.x keeps its restart files under outdir/_ph<image>/<prefix>.phsave and the bands of
+# its own run next to them.
 SAVE = "_ph0/crystal.phsave"
+BANDS = "_ph0/crystal.save/data-file-schema.xml"
 MATRIX = 3.0e-6
+ENERGY = crystal.EXTRA_LIMITS["nscf"]
 # Absolute and relative allowance. The reference scales the relative part.
 LIMITS = dict(
     patterns=(1.0e-9, 0.0),
@@ -102,6 +180,11 @@ LIMITS = dict(
     thresh=(0.0, 1.0e-3),
     residual=(1.0e-6, 1.0e-3),
     fermi_shift=(1.0e-6, 1.0e-3),
+    star=(crystal.LIMITS["k"], 0.0),
+    nscf=(ENERGY, 0.0),
+    nscf_fermi=(ENERGY, 0.0),
+    fractional=(2.3e-4, 0.0),
+    **{field: (crystal.LIMITS[field], 0.0) for field in ("k", "weight", "occupation")},
 )
 AVERLT = Fraction(1, 20)
 # Smallest accepted size of the largest Fermi energy shift of a metal cell, in Ry/bohr.
@@ -114,7 +197,8 @@ ACCEPTANCE = dict(
     etot=crystal.LIMITS["etot"],
     w2=dict(matrix=MATRIX, rule="matrix * 3 nat / (smallest mass * AMU_RY), reported for each case"),
     averlt=float(AVERLT),
-    exact=["q point", "small group", "representations", "perturbations", "DFPT iterations",
+    exact=["q point", "small group", "star size", "k points and plane waves of the bands",
+           "representations", "perturbations", "DFPT iterations",
            "alpha_mix at three decimals", "SCF steps", "point group and labels of the modes",
            "multiplicity of each representation among the patterns and the original modes"],
     history="judged for the representations of dimension one",
@@ -133,7 +217,8 @@ RECORDS = {
     "ph_iter": (2, 0, 4),
     "ph_def": (3, 0, 2),
     "ph_rec": (3, 0, 2),
-    "ph_phi": (4, 0, 2),
+    "ph_star": (1, 0, 3),
+    "ph_phi": (5, 0, 2),
     "ph_w2": (1, 0, 1),
     "ph_freq": (1, 0, 2),
 }
@@ -151,17 +236,25 @@ LABEL = re.compile(r"freq \(\s*(\d+)-\s*(\d+)\) =\s*\S+  \[cm-1\]   --> (.+)$")
 NAME_WIDTH = 15
 
 
-def expected_counts(case, npert, steps):
-    """Observation counts of one case whose representations took the given iterations."""
+def expected_counts(case, npert, steps, points):
+    """Observation counts of one case whose representations took the given iterations.
+
+    `points` is the number of k points, with their partners k+q, of the bands that ph.x computes.
+    """
+    cell = CASES[case]
     square = 2 * MODES * MODES
     single = [count for size, count in zip(npert, steps, strict=True) if size == 1]
     judged = dict(iterations=len(single), **dict.fromkeys(STEP_FIELDS, sum(single))) if single else {}
-    if case in METALS and single:
+    if cell.shifted and single:
         judged["fermi_shift"] = 2 * sum(single)
-    if case not in UNNAMED:
+    if cell.named:
         judged["names"] = 1 + 2 * MODES
+    if cell.nscf:
+        states = points * crystal.band_count(cell.sample)
+        judged |= {"k": 3 * points, "weight": points, "nscf": states, "nscf_fermi": 1,
+                   "fractional" if cell.metal else "occupation": states}
     return dict(etot=1, ewald_alpha=1, patterns=len(npert) * square, dyn0=square, rec=len(npert) * square,
-                phi=square, w2=MODES, **judged)
+                star=3 * cell.star, phi=cell.star * square, w2=MODES, **judged)
 
 
 def coverage(report):
@@ -175,10 +268,13 @@ def coverage(report):
         if not oracle.core.case_coverage(CASES, (item["case"] for item in results))["complete"]:
             return False
         for item in results:
-            steps, npert = (item[key][0] for key in ("iterations", "npert"))
+            cell = CASES[item["case"]]
+            steps, npert, points = (item[key][0] for key in ("iterations", "npert", "points"))
+            # Away from the zone center every k point has a partner.
+            expected = points >= 1 and (cell.q == GAMMA or points % 2 == 0) if cell.nscf else points == 0
             if (len(steps) != len(npert) or any(type(n) is not int or n < 1 for n in (*steps, *npert))
-                    or sum(npert) != MODES or item["patterns"]["nsymq"] != GROUPS.get(item["case"], 1)
-                    or item["measurements"] != expected_counts(item["case"], npert, steps)):
+                    or sum(npert) != MODES or item["patterns"]["nsymq"] != cell.group or not expected
+                    or item["measurements"] != expected_counts(item["case"], npert, steps, points)):
                 return False
     return True
 
@@ -212,12 +308,14 @@ def input_files(source, report):
     record = dict(source_sha256={})
     every = crystal.input_files(source, record)
     gamma = (oracle.PROJECT / PH_INPUT).read_bytes()
-    plain = crystal.changed(gamma, b"fildyn='dyn.xml',", b"fildyn='dyn.xml', search_sym=.false.,")
     samples = {}
-    for name, sample in CASES.items():
-        files = {"crystal.in": every[sample]["crystal.in"], "gamma.in": plain if name in UNNAMED else gamma}
-        for upf, path, _ in crystal.CASES[sample][0]:
-            files[upf] = every[sample][upf]
+    for name, cell in CASES.items():
+        text = crystal.changed(gamma, GAMMA.encode(), cell.q.encode())
+        if cell.settings:
+            text = crystal.changed(text, b"fildyn='dyn.xml',", f"fildyn='dyn.xml', {cell.settings},".encode())
+        files = {"crystal.in": every[cell.sample]["crystal.in"], PHONON: text}
+        for upf, path, _ in crystal.CASES[cell.sample][0]:
+            files[upf] = every[cell.sample][upf]
             report["source_sha256"][path] = record["source_sha256"][path]
         samples[name] = files
     return samples
@@ -353,7 +451,7 @@ def representation_names(output, npert):
     return [*labels, *sorted(names)]
 
 
-def displacements(info, group):
+def displacements(info, nsym):
     """Read the dimension of every representation and its patterns u(3*nat,3*nat)."""
     npert = []
     u = {}
@@ -366,13 +464,21 @@ def displacements(info, group):
             u.update({(mu + 1, mode): tuple(flat[2 * mu:][:2]) for mu in range(MODES)})
     if min(npert, default=0) < 1 or sum(npert) != MODES:
         raise ValueError("expected a complete set of displacement patterns")
-    if group == 1 and (npert != [1] * MODES
-                       or any(z != (float(mu == mode), 0.0) for (mu, mode), z in u.items())):
+    if nsym == 1 and (npert != [1] * MODES
+                      or any(z != (float(mu == mode), 0.0) for (mu, mode), z in u.items())):
         raise ValueError("expected Cartesian displacement patterns")
     return npert, u
 
 
-def original(work, output, group, metal=False):
+def bands(work):
+    """Read the bands that ph.x computes at k and k+q with their Fermi energy in Ry."""
+    root = document(work / BANDS).find("output")
+    if root is None:
+        raise ValueError("missing bands in the PHonon output")
+    return crystal.band_blocks(root, True), 2.0 * float(root.findtext("band_structure/fermi_energy"))
+
+
+def original(work, output, cell):
     """Read the observables of unmodified ph.x: restart files, XML matrix and text."""
     if "JOB DONE." not in output:
         raise ValueError("PHonon did not finish normally")
@@ -380,25 +486,32 @@ def original(work, output, group, metal=False):
     # io_dyn_mat.f90 writes the geometry, the Cartesian matrix of each q and the frequencies.
     final = document(work / "dyn.xml")
     geometry = child(final, "GEOMETRY_INFO")
-    if integer(geometry, "NUMBER_OF_ATOMS") != NAT or integer(geometry, "NUMBER_OF_Q") != 1:
-        raise ValueError("expected one q point of a two-atom cell")
+    if integer(geometry, "NUMBER_OF_ATOMS") != NAT or integer(geometry, "NUMBER_OF_Q") != cell.star:
+        raise ValueError(f"expected {cell.star} matrices of a two-atom cell")
     masses = [numbers(geometry, f"MASS.{nt}", 1)[0] for nt in range(1, integer(geometry, "NUMBER_OF_TYPES") + 1)]
-    block = child(final, "DYNAMICAL_MAT_.1")
+    star = []
     phi = {}
-    for na, nb in product(atoms, atoms):
-        phi.update(((na, nb, *cell), z) for cell, z in matrix(block, f"PHI.{na}.{nb}", len(axes)).items())
+    for iq in range(1, cell.star + 1):
+        block = child(final, f"DYNAMICAL_MAT_.{iq}")
+        star.append(tuple(numbers(block, "Q_POINT", 3)))
+        for na, nb in product(atoms, atoms):
+            phi.update(((iq, na, nb, *index), z)
+                       for index, z in matrix(block, f"PHI.{na}.{nb}", len(axes)).items())
     tail = child(final, "FREQUENCIES_THZ_CMM1")
     # ph_restart.f90 writes the patterns before and the partial matrices during the run.
     save = work / SAVE
     info = child(document(save / "patterns.1.xml"), "IRREPS_INFO")
     nsymq = integer(info, "QPOINT_GROUP_RANK")
     (minus_q,) = words(info, "MINUS_Q_SYM")
-    if integer(info, "QPOINT_NUMBER") != 1 or nsymq != group or minus_q not in ("true", "false"):
-        raise ValueError(f"expected one q point with {group} operations")
-    npert, u = displacements(info, group)
-    alpha, rows, shifts = iterations(output, npert, metal)
+    if integer(info, "QPOINT_NUMBER") != 1 or nsymq != cell.group or minus_q not in ("true", "false"):
+        raise ValueError(f"expected one q point with {cell.group} operations")
+    npert, u = displacements(info, cell.crystal)
+    alpha, rows, shifts = iterations(output, npert, cell.shifted)
+    points, fermi = bands(work) if cell.nscf else ([], None)
     return dict(
-        xq=tuple(numbers(block, "Q_POINT", 3)),
+        bands=points,
+        fermi=fermi,
+        star=star,
         alpha=alpha,
         masses=masses,
         nsymq=nsymq,
@@ -415,13 +528,17 @@ def original(work, output, group, metal=False):
     )
 
 
-def candidate(lines, tr2_ph, metal=False):
+def candidate(lines, tr2_ph, cell):
     """Index every phonon record of qe-pw and require the complete set of a two-atom cell."""
     found = {key: {} for key in RECORDS}
     names = {}
     listing = []
+    states = []
     for line in lines:
         key, *values = line.split()
+        if key in ("ph_fermi", "ph_k", "ph_band"):
+            states.append(line.removeprefix("ph_"))
+            continue
         if key == "ph_name_rap":
             _, irr, name = line.split(" ", 2)
             if int(irr) in names:
@@ -457,16 +574,19 @@ def candidate(lines, tr2_ph, metal=False):
         "ph_dyn0": product(modes, modes),
         "ph_iter": ((irr, step) for irr in irreps for step in range(1, steps[irr] + 1)),
         "ph_rec": product(irreps, modes, modes),
-        "ph_phi": product(atoms, atoms, axes, axes),
+        "ph_star": product(range(1, cell.star + 1)),
+        "ph_phi": product(range(1, cell.star + 1), atoms, atoms, axes, axes),
         "ph_w2": product(modes),
         "ph_freq": product(modes),
     }
-    if metal:
+    if cell.shifted:
         # Read after ph_npert has passed the same check.
         required["ph_def"] = ((irr, step, ipert) for irr in irreps for step in range(1, steps[irr] + 1)
                               for ipert in range(1, found["ph_npert"][irr,][0] + 1))
     elif found["ph_def"]:
-        raise ValueError("unexpected Fermi energy shift of an insulator")
+        raise ValueError("unexpected Fermi energy shift")
+    if bool(states) != cell.nscf:
+        raise ValueError("missing or unexpected bands at k and k+q")
     for key, indices in required.items():
         if not oracle.core.case_coverage(indices, found[key])["complete"]:
             raise ValueError("incomplete phonon record " + key)
@@ -475,7 +595,7 @@ def candidate(lines, tr2_ph, metal=False):
     if min(npert, default=0) < 1 or sum(npert) != MODES or nsymq < 1 or minus_q not in (0, 1):
         raise ValueError("inconsistent representations of the small group of q")
     history = [[found["ph_iter"][irr, step] for step in range(1, steps[irr] + 1)] for irr in irreps]
-    shifts = [[[found["ph_def"][irr, step, ipert] for ipert in range(1, npert[irr - 1] + 1) if metal]
+    shifts = [[[found["ph_def"][irr, step, ipert] for ipert in range(1, npert[irr - 1] + 1) if cell.shifted]
                for step in range(1, steps[irr] + 1)] for irr in irreps]
     if names or listing:
         if sorted(names) != list(irreps):
@@ -487,8 +607,12 @@ def candidate(lines, tr2_ph, metal=False):
     # The printed residual decides convergence, so only the last step may pass the threshold.
     if any(not 0.0 <= rows[-1][2] < tr2_ph or any(row[2] < tr2_ph for row in rows[:-1]) for rows in history):
         raise ValueError("DFPT convergence failure or iteration after convergence")
+    points, fermi = crystal.candidate("\n".join(states), nscf=True) if cell.nscf else ([], None)
     return dict(
         xq=found["ph_xq"][()],
+        bands=points,
+        fermi=fermi,
+        star=[found["ph_star"][iq,] for iq in range(1, cell.star + 1)],
         alpha=found["ph_ewald_alpha"][()][0],
         nsymq=nsymq,
         minus_q=minus_q == 1,
@@ -508,16 +632,16 @@ def candidate(lines, tr2_ph, metal=False):
 def execute(name, exe, reference, work, files, env):
     """Run the ground state and the response of one input with either program."""
     command = [exe, "-in", "crystal.in"]
-    metal = name in METALS
+    cell = CASES[name]
     if reference:
-        ground = crystal.original(work, oracle.run(command, work, env=env).stdout, CASES[name])
-        response = oracle.run([exe.with_name("ph.x"), "-in", "gamma.in"], work, env=env)
-        result = original(work, response.stdout, GROUPS.get(name, 1), metal)
+        ground = crystal.original(work, oracle.run(command, work, env=env).stdout, cell.sample)
+        response = oracle.run([exe.with_name("ph.x"), "-in", PHONON], work, env=env)
+        result = original(work, response.stdout, cell)
     else:
-        lines = oracle.run([*command, "--ph", "gamma.in"], work, env=env).stdout.splitlines()
+        lines = oracle.run([*command, "--ph", PHONON], work, env=env).stdout.splitlines()
         phonon = [line for line in lines if line.startswith("ph_")]
         ground = crystal.candidate("\n".join(line for line in lines if not line.startswith("ph_")))
-        result = candidate(phonon, threshold(files["gamma.in"]), metal)
+        result = candidate(phonon, threshold(files[PHONON]), cell)
     result["scf"] = dict(steps=ground["steps"], dr2=ground["dr2"], etot=ground["energy"]["etot"])
     return result
 
@@ -561,26 +685,33 @@ def compare(cases, expected, actual, units):
     failures = []
     results = []
     for name, ref, got in zip(cases, expected, actual, strict=True):
+        cell = CASES[name]
+        sides = (ref, got)
         limit = MATRIX * MODES / (min(ref["masses"]) * units["amu_ry"])
         check = oracle.Tally(dict(RULES, w2=oracle.core.Rule("absolute_relative", atol=limit, rtol=0.0)))
         crystal.same_stopping(name, ref["scf"], got["scf"])
-        for key in ("xq", "nsymq", "minus_q", "npert"):
+        if got["xq"] != cell.vector or any(abs(x - y) > LIMITS["star"][0] for side in sides
+                                           for x, y in zip(cell.vector, side["star"][0], strict=True)):
+            raise ValueError(f"{name}: different q points")
+        for key in ("nsymq", "minus_q", "npert"):
             if got[key] != ref[key]:
                 raise ValueError(f"{name}: different {key}: {ref[key]} and {got[key]}")
         # Follow the order of the calculation so that the first difference is the earliest one.
         check("etot", ref["scf"]["etot"], got["scf"]["etot"])
+        if cell.nscf:
+            crystal.compare_bands(check, cell.sample, ref["bands"], got["bands"], "nscf")
+            check("nscf_fermi", ref["fermi"], got["fermi"])
         for irr in range(len(ref["npert"])):
             blocks(check, "patterns", projector(ref, irr), projector(got, irr))
         check("ewald_alpha", ref["alpha"], got["alpha"])
-        blocks(check, "dyn0", *(cartesian(side["u"], side["dyn0"]) for side in (ref, got)))
-        sides = (ref, got)
-        if any(bool(side["names"]) != (name not in UNNAMED) for side in sides):
+        blocks(check, "dyn0", *(cartesian(side["u"], side["dyn0"]) for side in sides))
+        if any(bool(side["names"]) != cell.named for side in sides):
             raise ValueError(f"{name}: missing or unexpected names of the representations")
         for left, right in zip(ref["names"], got["names"], strict=True):
             check.record("names", left == right, float(left != right), left, right)
         # A displacement that keeps the symmetry of the cell moves the Fermi energy of a metal.
-        if name in METALS and any(max(abs(x) for rows in side["shifts"] for row in rows for z in row for x in z)
-                                  < SHIFTED for side in sides):
+        if cell.shifted and any(max(abs(x) for rows in side["shifts"] for row in rows for z in row for x in z)
+                                < SHIFTED for side in sides):
             raise ValueError(f"{name}: missing Fermi energy shift")
         for irr, (left, right) in enumerate(zip(ref["history"], got["history"], strict=True)):
             if ref["npert"][irr] == 1:
@@ -596,7 +727,10 @@ def compare(cases, expected, actual, units):
                     printed(check, "averlt", average, row[3], allowed=AVERLT)
                 check.record("iterations", len(left) == len(right), abs(len(left) - len(right)),
                              len(left), len(right))
-            blocks(check, "rec", *(cartesian(side["u"], side["rec"][irr]) for side in (ref, got)))
+            blocks(check, "rec", *(cartesian(side["u"], side["rec"][irr]) for side in sides))
+        for left, right in zip(ref["star"], got["star"], strict=True):
+            for x, y in zip(left, right, strict=True):
+                check("star", x, y)
         blocks(check, "phi", ref["phi"], got["phi"])
         # write_dyn_mat_tail stores sign(w2) * sqrt(|w2|) in THz.
         squares = [math.copysign((thz / units["ry_to_thz"]) ** 2, thz) for thz, _ in ref["freq"]]
@@ -613,11 +747,14 @@ def compare(cases, expected, actual, units):
                 limits=dict(w2=limit),
                 masses=ref["masses"],
                 patterns=dict(nsymq=ref["nsymq"], minus_q=ref["minus_q"]),
+                star=[side["star"] for side in sides],
+                points=[len(side["bands"]) for side in sides],
+                fermi=[side["fermi"] for side in sides],
                 npert=[side["npert"] for side in sides],
                 names=[side["names"] for side in sides],
                 iterations=[[len(rows) for rows in side["history"]] for side in sides],
                 history=[[[list(map(float, row)) for row in rows] for rows in side["history"]] for side in sides],
-                fermi_shifts=[side["shifts"] if name in METALS else [] for side in sides],
+                fermi_shifts=[side["shifts"] if cell.shifted else [] for side in sides],
                 frequencies=[[list(pair) for pair in side["freq"]] for side in sides],
                 w2=[squares, got["w2"]],
                 steps=[side["scf"]["steps"] for side in sides],
@@ -650,4 +787,4 @@ def main():
 
 
 if __name__ == "__main__":
-    oracle.cli(main, "PHonon Gamma")
+    oracle.cli(main, "PHonon")
