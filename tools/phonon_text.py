@@ -1,0 +1,184 @@
+"""Observe the programs that process dynamical matrices and compare their text output.
+
+The original programs print messages at their start and at their end that the translation
+does not have. The text between them is compared. Both programs must finish with the same
+status and write the same files with the same lines. Everything outside the real numbers is
+exact. The last column, the number of decimals and the form of each real number are exact
+too. The sign of a zero is not compared.
+
+Each printed value is the nearest decimal number. Two of them differ at most by one unit of
+the last digit plus the difference of the values before printing. A comparison therefore
+states for every kind of number only how far rounding errors may move the latter.
+"""
+
+from decimal import Decimal
+import math
+from pathlib import PurePosixPath
+import re
+from typing import NamedTuple
+
+import oracle
+
+
+EXAMPLES = PurePosixPath("PHonon/examples")
+# environment.f90 encloses the messages of a serial program in these texts.
+HEADER = "MiB available memory on the printing compute node when the environment starts\n\n"
+RULER = "=" + 78 * "-" + "=\n"
+FOOTER = f"   JOB DONE.\n{RULER}"
+# An unsigned number does not continue a word such as the name of a file.
+NUMBER = re.compile(r" *(?:(?<![\w.])|(?=[-+]))([-+]?\d*\.\d+(?:[ED][-+]?\d+)?)")
+TAG = re.compile(r" *<(\w[\w.]*)")
+# Longer lines of asterisks separate the sections of a file.
+UNDEFINED = re.compile(r"NaN|Infinity|(?<!\*)\*{4,40}(?!\*)")
+
+
+class Printed(NamedTuple):
+    """A printed real number with one unit of its last digit."""
+
+    value: Decimal
+    unit: Decimal
+
+    @classmethod
+    def read(cls, text):
+        value = Decimal(text)
+        # Only a zero has no digits in the exponential form.
+        exact = "E" in text and not value
+        return cls(value, Decimal(0) if exact else Decimal(1).scaleb(value.as_tuple().exponent))
+
+
+def pinned(source, report, folder, names):
+    """Read files of the examples and record their digests."""
+    files = {}
+    for name in names:
+        path = str(EXAMPLES / folder / name)
+        data = oracle.pinned_blob(source, path)
+        report["source_sha256"][path] = oracle.sha(data)
+        files[PurePosixPath(name).name] = data
+    return files
+
+
+def messages(stdout, label):
+    """The text that an original program prints between the messages of environment.f90.
+
+    `label` is its name there. errore stops a program before the last of these messages.
+    """
+    _, found, text = stdout.partition(HEADER)
+    if not found:
+        raise ValueError(f"{label} did not start")
+    end = text.rfind(f"\n     {label:12} : ")
+    if end < 0:
+        return text
+    rest = text.index(FOOTER, end) + len(FOOTER)
+    return text[:end] + text[rest:]
+
+
+def observe(program, label, work, env, command, *, args=()):
+    """Run a program in its directory on the text `command` of its standard input.
+
+    Returns its exit status and its text files by name. The key "stdout" holds the messages.
+    An original program has a `label` and the translation has none.
+    """
+    before = {path for path in work.rglob("*") if path.is_file()}
+    process = oracle.run([program, *args], work, command, env=env, check=False)
+    text = messages(process.stdout, label) if label else process.stdout
+    files = {path.relative_to(work).as_posix(): path.read_bytes().decode("ascii")
+             for path in sorted(work.rglob("*")) if path.is_file() and path not in before}
+    return dict(exit=process.returncode, files={"stdout": text, **files})
+
+
+def split(line):
+    """Replace the real numbers of a line by their last columns and forms, and return them too."""
+    numbers = []
+
+    def mark(found):
+        text = found[1].replace("D", "E")
+        numbers.append(Printed.read(text))
+        mantissa, _, exponent = text.partition("E")
+        return f"<{found.end()}:{len(mantissa.partition('.')[2])}:{len(exponent)}>"
+
+    return NUMBER.sub(mark, line), numbers
+
+
+def nearby(noise):
+    """Accept values that differ by at most `noise` before printing."""
+    noise = Decimal(noise)
+    return lambda left, right: abs(left.value - right.value) <= noise + max(left.unit, right.unit)
+
+
+def same(left, right):
+    return left.value == right.value
+
+
+def exact(check, field, left, right):
+    """Judge two observations without a numerical error."""
+    check.record(field, left == right, 0.0 if left == right else math.inf, left, right)
+
+
+def compare_lines(check, name, left, right, kind, rules, *, skip=lambda line: False):
+    """Compare two versions of a file line by line.
+
+    `kind(name, tag, line)` returns the rule of the real numbers in a line, or one rule for each
+    of them, from the last XML tag and the line itself. The lines that `skip` selects in both
+    files are left out.
+    """
+    if UNDEFINED.search(left):
+        raise ValueError(f"undefined numbers in the reference {name}")
+    rows = [text.split("\n") for text in (left, right)]
+    exact(check, "lines", *map(len, rows))
+    tag = ""
+    for pair in zip(*rows):
+        if all(map(skip, pair)):
+            continue
+        opened = TAG.match(pair[0])
+        tag = opened[1] if opened else tag
+        (text, numbers), (other, found) = map(split, pair)
+        exact(check, "text", text, other)
+        if text == other:
+            fields = kind(name, tag, pair[0])
+            if isinstance(fields, str):
+                fields = [fields] * len(numbers)
+            for field, a, b in zip(fields, numbers, found, strict=True):
+                error = float(abs(a.value - b.value))
+                check.record(field, rules[field](a, b), error, str(a.value), str(b.value))
+
+
+def compare_runs(cases, expected, actual, judge):
+    """Judge every case with `judge(check, name, expected files, actual files)`.
+
+    The exit status and the names of the files are exact. A case without a common set of
+    files fails without a comparison of their contents.
+    """
+    results = []
+    for name, left, right in zip(cases, expected, actual, strict=True):
+        check = oracle.Tally({})
+        exact(check, "exit", left["exit"], right["exit"])
+        exact(check, "files", *(sorted(side["files"]) for side in (left, right)))
+        if not check.failed:
+            judge(check, name, left["files"], right["files"])
+        results.append(dict(case=name, failed=check.failed, exit=left["exit"], files=sorted(left["files"]),
+                            measurements=check.counts, errors=check.errors,
+                            first_difference=check.first_difference))
+    failures = [row["case"] for row in results if row["failed"]]
+    return dict(cases=len(results), failed_cases=len(failures), failures=failures, results=results)
+
+
+def coverage(report, expected, programs):
+    """Require both references of every program and the given counts of each case.
+
+    `expected` holds the exit status and the number of values of each kind by the name of the
+    case. The numbers of lines and the values of other kinds depend on the files.
+    """
+    builds = report["reference_builds"]
+    if (report["cases"] != len(expected) or set(builds) != {"O0", "O3"}
+            or any(not isinstance(record.get(key), str) for record in builds.values() for key in programs)):
+        return False
+    for row in report["comparisons"]:
+        if not oracle.core.case_coverage(expected, (item["case"] for item in row["results"]))["complete"]:
+            return False
+        for item in row["results"]:
+            status, counts = expected[item["case"]]
+            found = item["measurements"]
+            if (item["exit"] != status or found.get("lines") != len(item["files"]) or not found.get("text")
+                    or any(found.get(field, 0) != count for field, count in counts.items())):
+                return False
+    return True

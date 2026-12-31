@@ -87,6 +87,8 @@ PROBES = {
     "crystal": ("qe-pw",),
     "phonon": ("qe-pw",),
     "dispersion": ("qe-pw",),
+    "dynmat": ("dynmat",),
+    "q2r": ("q2r",),
     "pwi2xsf": ("pwi2xsf",),
     "ibrav2cell": ("ibrav2cell",),
     "cell2ibrav": ("cell2ibrav",),
