@@ -16,13 +16,9 @@ from reference_inventory import pinned_repositories
 
 
 # Metadata key and file under bin of each program whose digest identifies a build.
-# Only a phonon build links and records the last one.
-PROGRAMS = {"executable": "pw.x", "dos": "dos.x", "ph": "ph.x"}
-OPTIONAL = "ph"
-
-
-def programs(phonon):
-    return {key: name for key, name in PROGRAMS.items() if phonon or key != OPTIONAL}
+PROGRAMS = {"executable": "pw.x", "dos": "dos.x"}
+# A phonon build links and records these programs too.
+PHONON = {"ph": "ph.x", "dynmat": "dynmat.x", "q2r": "q2r.x", "matdyn": "matdyn.x"}
 
 
 def extract(repo, revision, destination):
@@ -64,37 +60,40 @@ def build(source, output, jobs, optimization, phonon=False):
     ]
     subprocess.run(["./configure", *flags], cwd=output, env=env, check=True)
     # The two required submodules are already materialized from the lock.
-    steps = [((), "pw"), (("-C", "PP/src"), "dos.x")]
+    steps = [("pw",), ("-C", "PP/src", "dos.x")]
     if phonon:
         # The top-level target prepares the PW and linear-response libraries
-        # and libph.a. Only ph.x is linked from the PHonon programs.
-        steps += [((), "phlibs"), (("-C", "PHonon/PH"), "ph.x")]
-    for directory, target in steps:
-        subprocess.run(["make", *directory, "-j", str(jobs), "update_submodule=:", target],
-                       cwd=output, env=env, check=True)
+        # and libph.a.
+        steps += [("phlibs",), ("-C", "PHonon/PH", *PHONON.values())]
+    for step in steps:
+        subprocess.run(["make", "-j", str(jobs), "update_submodule=:", *step], cwd=output, env=env, check=True)
+    linked = PROGRAMS | PHONON if phonon else PROGRAMS
     record = dict(
         commits=commits,
         configure=flags,
-        **{key: oracle.sha((output / "bin" / name).read_bytes()) for key, name in programs(phonon).items()},
+        **{key: oracle.sha((output / "bin" / name).read_bytes()) for key, name in linked.items()},
         make_inc=oracle.sha((output / "make.inc").read_bytes()),
         compiler=subprocess.check_output(["gfortran", "--version"], text=True).splitlines()[0],
     )
     (output / "pw-reference.json").write_text(json.dumps(record, indent=2) + "\n")
 
 
-def prepared(source, root, env, optimization, *, phonon=False):
-    """Return pw.x and the record of a named or freshly built tree after checking its identity."""
+def prepared(source, root, env, optimization, *, phonon=()):
+    """Return pw.x and the record of a named or freshly built tree after checking its identity.
+
+    `phonon` names the PHonon programs that the comparison runs.
+    """
     path = env.get("QE_RS_PW_" + optimization)
     tree = Path(path).resolve() if path else root / optimization
     if not path:
-        build(source, tree, oracle.job_count(env[oracle.WORKERS]), optimization, phonon)
+        build(source, tree, oracle.job_count(env[oracle.WORKERS]), optimization, bool(phonon))
     exe = tree / "bin/pw.x"
     record = json.loads((tree / "pw-reference.json").read_bytes())
-    # A recorded ph.x is checked even when the comparison does not run it.
-    wanted = programs(phonon or OPTIONAL in record)
+    # A recorded PHonon program is checked even when the comparison does not run it.
+    wanted = PROGRAMS | {key: name for key, name in PHONON.items() if key in phonon or key in record}
     for key, name in wanted.items():
         if key not in record:
-            hint = " with --phonon" if key == OPTIONAL else ""
+            hint = " with --phonon" if key in PHONON else ""
             raise ValueError(f"the prepared reference has no {name} record, rebuild it{hint}")
     if (
         record["commits"] != oracle.pinned_commits()
@@ -107,7 +106,7 @@ def prepared(source, root, env, optimization, *, phonon=False):
 
 
 def compare_programs(validator, description, *, tools, inputs, acceptance, driver, execute, compare,
-                     phonon=False):
+                     phonon=()):
     """Run every input through both reference builds and the selected Rust profiles.
 
     `inputs(source, report)` returns the files of each case by name. Each run starts in a
@@ -166,7 +165,7 @@ def main():
     parser.add_argument("--jobs", type=oracle.job_count, default=1)
     parser.add_argument("--optimization", choices=("O0", "O2", "O3"), default="O2")
     parser.add_argument("--phonon", action="store_true",
-                        help="also build PHonon ph.x and record its digest")
+                        help="also build and record " + ", ".join(PHONON.values()))
     args = parser.parse_args()
     os.umask(0o077)
     build(args.source, args.output, args.jobs, args.optimization, args.phonon)

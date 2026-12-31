@@ -311,7 +311,7 @@ def coverage(report):
     """Require every case, both phonon references and all fixed observation counts."""
     builds = report["reference_builds"]
     if (report["cases"] != len(CASES) or set(builds) != {"O0", "O3"}
-            or any(not isinstance(record.get(pw_reference.OPTIONAL), str) for record in builds.values())):
+            or any(not isinstance(record.get("ph"), str) for record in builds.values())):
         return False
     for row in report["comparisons"]:
         results = row["results"]
@@ -880,7 +880,7 @@ def main():
         driver="PHonon/PH/phonon.f90",
         execute=execute,
         compare=partial(compare, units=units),
-        phonon=True,
+        phonon=("ph",),
     )
 
 
