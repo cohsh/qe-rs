@@ -642,6 +642,10 @@ pub struct PhononOutput {
     pub xq: [f64; 3],
     /// Alpha used in the Ewald sum.
     pub alpha: f64,
+    /// Order of the small group of q.
+    pub nsymq: usize,
+    /// Whether time reversal joins the small group of q.
+    pub minus_q: bool,
     pub npert: Vec<i32>,
     /// Displacement patterns u(3*nat,3*nat), one column per mode.
     pub u: Vec<Z>,
@@ -703,6 +707,8 @@ pub fn do_phonon(
         title: input.title.clone(),
         xq: input.xq,
         alpha: ph.alpha,
+        nsymq: ph.control.nsymq,
+        minus_q: ph.control.minus_q,
         npert: ph.npert.clone(),
         u: ph.u.clone(),
         dyn0,

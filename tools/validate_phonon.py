@@ -7,18 +7,27 @@ candidate computes the ground state and the response in one process. The referen
 observables come from the restart files, the XML dynamical matrix and the text that
 ph.x writes by itself.
 
-The acceptance below was fixed before the first run.
+The acceptance below was fixed before the first run. The cells with point symmetry
+were added later, and their rules were fixed before any run of such a cell.
 
-Exact: the q point, one representation with one perturbation for each Cartesian
-displacement, the number of DFPT iterations of each representation, alpha_mix at
-its three printed decimals and the SCF stopping iteration. Without point symmetry
-both programs use the Cartesian displacements as patterns, so every matrix in the
-pattern basis is compared element by element. The reference must report that basis.
+Exact: the q point, the order of the small group of q and its time reversal, the
+number of representations and their dimensions, the number of DFPT iterations of
+each representation of dimension one, alpha_mix at its three printed decimals and
+the SCF stopping iteration.
+
+Patterns: every representation spans the same displacements in both programs. Each
+real and imaginary part of its projector, the sum of u u^+ over its patterns, agrees
+within 1.0e-9. The original groups the eigenvectors of a random matrix and separates
+eigenvalues with a relative gap above 1e-4, so binary64 roundoff moves a projector by
+about 1e-11. Without point symmetry both programs use the Cartesian displacements,
+and the reference must report exactly that basis.
 
 Dynamical matrices (after dynmat0, after each representation, and the Cartesian
 matrix of the q point): each real and imaginary part within 3.0e-6 Ry/bohr^2. They
 are first-order quantities of a ground state converged to 1e-12 Ry and follow the
-rule of the eigenvalues in the direct PW comparison.
+rule of the eigenvalues in the direct PW comparison. The matrices in the pattern
+basis are first taken to the Cartesian displacements with the patterns of the program
+that wrote them, u D u^+. The identity patterns leave their elements unchanged.
 
 Squared frequencies: within 3.0e-6 * 3 nat / (smallest mass in Ry atomic units),
 in Ry^2. An eigenvalue of the mass-scaled Hermitian matrix moves by at most the
@@ -30,7 +39,10 @@ Iteration history: thresh within 1e-3 relative (four printed digits), the residu
 norm sqrt(|ddv_scf|^2) within 1.0e-6 + 1.0e-3 times the reference (a first-order
 quantity limited by the square root of the SCF threshold and by the printed
 digits), the average solver iteration count within 0.05 (one printed decimal) and
-the Ewald alpha within 5e-5 (four printed decimals).
+the Ewald alpha within 5e-5 (four printed decimals). Roundoff selects the basis of
+the patterns of a representation of higher dimension. The solver stops each equation
+separately, so the truncation errors below its threshold depend on that basis. The
+history of such a representation is reported and not judged. Its matrices are.
 
 Eigenvectors are not compared. Degenerate modes have no unique basis.
 """
@@ -51,7 +63,10 @@ import validate_crystal as crystal
 # Phonon case and the direct PW input that supplies its ground state. The direct
 # comparison checks the complete SCF observables of the same input bytes. Every
 # input selects the PZ functional, the scope of the response translated so far.
-CASES = {"si": "si", "si_inv": "si-inv", "si_nlcc": "si-nlcc", "mgo_pz": "mgo-pz"}
+CASES = {"si": "si", "si_inv": "si-inv", "si_nlcc": "si-nlcc", "mgo_pz": "mgo-pz",
+         "si_c2h": "si-c2h", "si_sym": "si-sym", "mgo_pz_sym": "mgo-pz-sym"}
+# Order of the crystal group kept by each cell with point symmetry.
+GROUPS = {"si_c2h": 4, "si_sym": 48, "mgo_pz_sym": 48}
 NAT = 2  # atoms in every input cell
 MODES = 3 * NAT
 PH_INPUT = "tests/ph/gamma.in"
@@ -60,6 +75,7 @@ SAVE = "_ph0/crystal.phsave"
 MATRIX = 3.0e-6
 # Absolute and relative allowance. The reference scales the relative part.
 LIMITS = dict(
+    patterns=(1.0e-9, 0.0),
     dyn0=(MATRIX, 0.0),
     rec=(MATRIX, 0.0),
     phi=(MATRIX, 0.0),
@@ -76,17 +92,20 @@ ACCEPTANCE = dict(
     etot=crystal.LIMITS["etot"],
     w2=dict(matrix=MATRIX, rule="matrix * 3 nat / (smallest mass * AMU_RY), reported for each case"),
     averlt=float(AVERLT),
-    exact=["q point", "representations", "perturbations", "DFPT iterations",
+    exact=["q point", "small group", "representations", "perturbations", "DFPT iterations",
            "alpha_mix at three decimals", "SCF steps"],
-    reported=["frequencies"],
+    history="judged for the representations of dimension one",
+    reported=["frequencies", "history of the other representations"],
     not_compared=["eigenvectors"],
 )
 # Leading one-based indices, integers and binary64 values of each qe-pw phonon record.
 RECORDS = {
     "ph_xq": (0, 0, 3),
     "ph_ewald_alpha": (0, 0, 1),
+    "ph_group": (0, 2, 0),
     "ph_nirr": (0, 1, 0),
     "ph_npert": (1, 1, 0),
+    "ph_u": (2, 0, 2),
     "ph_dyn0": (2, 0, 2),
     "ph_iter": (2, 0, 4),
     "ph_rec": (3, 0, 2),
@@ -95,17 +114,19 @@ RECORDS = {
     "ph_freq": (1, 0, 2),
 }
 # phqscf.f90, dfpt_kernels.f90 and d2ionq.f90 write these lines.
-HEADING = re.compile(r"Representation #\s*(\d+) mode #\s*(\d+)$")
+HEADING = re.compile(r"Representation #\s*(\d+) (?:mode #\s*(\d+)|modes #((?:\s*\d+){2,}))$")
 ITERATION = re.compile(r"iter #\s*(\d+) total cpu time :\s*\S+ secs\s+av\.it\.:\s*(\S+)$")
 RESIDUAL = re.compile(r"thresh=\s*(\S+) alpha_mix =\s*(\S+) \|ddv_scf\|\^2 =\s*(\S+)$")
 EWALD = re.compile(r"Alpha used in Ewald sum =\s*(\S+)$")
 
 
-def expected_counts(steps):
+def expected_counts(npert, steps):
     """Observation counts of one case whose representations took the given iterations."""
     square = 2 * MODES * MODES
-    return dict(etot=1, ewald_alpha=1, dyn0=square, rec=MODES * square, phi=square, w2=MODES,
-                iterations=MODES, **dict.fromkeys(STEP_FIELDS, sum(steps)))
+    single = [count for size, count in zip(npert, steps, strict=True) if size == 1]
+    judged = dict(iterations=len(single), **dict.fromkeys(STEP_FIELDS, sum(single))) if single else {}
+    return dict(etot=1, ewald_alpha=1, patterns=len(npert) * square, dyn0=square, rec=len(npert) * square,
+                phi=square, w2=MODES, **judged)
 
 
 def coverage(report):
@@ -119,9 +140,10 @@ def coverage(report):
         if not oracle.core.case_coverage(CASES, (item["case"] for item in results))["complete"]:
             return False
         for item in results:
-            steps = item["iterations"][0]
-            if (len(steps) != MODES or any(type(n) is not int or n < 1 for n in steps)
-                    or item["measurements"] != expected_counts(steps)):
+            steps, npert = (item[key][0] for key in ("iterations", "npert"))
+            if (len(steps) != len(npert) or any(type(n) is not int or n < 1 for n in (*steps, *npert))
+                    or sum(npert) != MODES or item["patterns"]["nsymq"] != GROUPS.get(item["case"], 1)
+                    or item["measurements"] != expected_counts(npert, steps)):
                 return False
     return True
 
@@ -155,9 +177,11 @@ def input_files(source, report):
     record = dict(source_sha256={})
     every = crystal.input_files(source, record)
     gamma = (oracle.PROJECT / PH_INPUT).read_bytes()
+    # The classification of the modes by representation is not translated.
+    plain = crystal.changed(gamma, b"fildyn='dyn.xml',", b"fildyn='dyn.xml', search_sym=.false.,")
     samples = {}
     for name, sample in CASES.items():
-        files = {"crystal.in": every[sample]["crystal.in"], "gamma.in": gamma}
+        files = {"crystal.in": every[sample]["crystal.in"], "gamma.in": plain if name in GROUPS else gamma}
         for upf, path, _ in crystal.CASES[sample][0]:
             files[upf] = every[sample][upf]
             report["source_sha256"][path] = record["source_sha256"][path]
@@ -211,7 +235,7 @@ def partial_matrix(path):
     return matrix(child(root, "PARTIAL_MATRIX"), "PARTIAL_DYN", MODES)
 
 
-def iterations(output):
+def iterations(output, npert):
     """Read the Ewald parameter and the printed history of every converged representation."""
     alpha = []
     rows = []
@@ -219,7 +243,11 @@ def iterations(output):
     average = None
     for line in map(str.strip, output.splitlines()):
         if match := HEADING.match(line):
-            if average is not None or len(done) != len(rows) or {len(rows) + 1} != set(map(int, match.groups())):
+            irr = len(rows)
+            first = sum(npert[:irr]) + 1
+            shown = [int(word) for word in (match[2] or match[3]).split()]
+            if (average is not None or len(done) != irr or irr == len(npert) or int(match[1]) != irr + 1
+                    or shown != list(range(first, first + npert[irr]))):
                 raise ValueError("unexpected representation in the PHonon output")
             rows.append([])
         elif match := ITERATION.match(line):
@@ -239,12 +267,31 @@ def iterations(output):
             raise ValueError("unconverged representation in the PHonon output")
         elif match := EWALD.match(line):
             alpha.append(float(match[1]))
-    if len(alpha) != 1 or len(done) != MODES or len(rows) != MODES:
+    if len(alpha) != 1 or len(done) != len(npert) or len(rows) != len(npert):
         raise ValueError("incomplete PHonon output")
     return alpha[0], rows
 
 
-def original(work, output):
+def displacements(info, group):
+    """Read the dimension of every representation and its patterns u(3*nat,3*nat)."""
+    npert = []
+    u = {}
+    for irr in range(1, integer(info, "NUMBER_IRR_REP") + 1):
+        representation = child(info, f"REPRESENTION.{irr}")
+        npert.append(integer(representation, "NUMBER_OF_PERTURBATIONS"))
+        for ipert in range(1, npert[-1] + 1):
+            mode = sum(npert[:-1]) + ipert
+            flat = numbers(child(representation, f"PERTURBATION.{ipert}"), "DISPLACEMENT_PATTERN", 2 * MODES)
+            u.update({(mu + 1, mode): tuple(flat[2 * mu:][:2]) for mu in range(MODES)})
+    if min(npert, default=0) < 1 or sum(npert) != MODES:
+        raise ValueError("expected a complete set of displacement patterns")
+    if group == 1 and (npert != [1] * MODES
+                       or any(z != (float(mu == mode), 0.0) for (mu, mode), z in u.items())):
+        raise ValueError("expected Cartesian displacement patterns")
+    return npert, u
+
+
+def original(work, output, group):
     """Read the observables of unmodified ph.x: restart files, XML matrix and text."""
     if "JOB DONE." not in output:
         raise ValueError("PHonon did not finish normally")
@@ -265,24 +312,20 @@ def original(work, output):
     info = child(document(save / "patterns.1.xml"), "IRREPS_INFO")
     nsymq = integer(info, "QPOINT_GROUP_RANK")
     (minus_q,) = words(info, "MINUS_Q_SYM")
-    if (integer(info, "QPOINT_NUMBER") != 1 or nsymq != 1 or integer(info, "NUMBER_IRR_REP") != MODES
-            or minus_q not in ("true", "false")):
-        raise ValueError("expected one representation for each Cartesian displacement")
-    for irr in modes:
-        representation = child(info, f"REPRESENTION.{irr}")
-        pattern = numbers(child(representation, "PERTURBATION.1"), "DISPLACEMENT_PATTERN", 2 * MODES)
-        if (integer(representation, "NUMBER_OF_PERTURBATIONS") != 1
-                or pattern != [float(slot == 2 * irr - 2) for slot in range(2 * MODES)]):
-            raise ValueError("expected Cartesian displacement patterns")
-    alpha, rows = iterations(output)
+    if integer(info, "QPOINT_NUMBER") != 1 or nsymq != group or minus_q not in ("true", "false"):
+        raise ValueError(f"expected one q point with {group} operations")
+    npert, u = displacements(info, group)
+    alpha, rows = iterations(output, npert)
     return dict(
         xq=tuple(numbers(block, "Q_POINT", 3)),
         alpha=alpha,
         masses=masses,
         nsymq=nsymq,
         minus_q=minus_q == "true",
+        npert=npert,
+        u=u,
         dyn0=partial_matrix(save / "dynmat.1.0.xml"),
-        rec=[partial_matrix(save / f"dynmat.1.{irr}.xml") for irr in modes],
+        rec=[partial_matrix(save / f"dynmat.1.{irr}.xml") for irr in range(1, len(npert) + 1)],
         phi=phi,
         freq=[tuple(numbers(tail, f"OMEGA.{nu}", 2)) for nu in modes],
         history=rows,
@@ -304,17 +347,22 @@ def candidate(lines, tr2_ph):
             raise ValueError("malformed, repeated or nonfinite phonon record " + key)
         found[key][index] = row
     atoms, axes, modes = (range(1, size + 1) for size in (NAT, 3, MODES))
+    # The dimensions of the representations add up to the number of modes.
+    (nirr,) = found["ph_nirr"].get((), (0,))
+    irreps = range(1, nirr + 1)
     # Every representation needs a first iteration and an unbroken sequence after it.
-    steps = Counter({irr: 1 for irr in modes})
+    steps = Counter({irr: 1 for irr in irreps})
     steps.update(irr for irr, step in found["ph_iter"] if step > 1)
     required = {
         "ph_xq": [()],
         "ph_ewald_alpha": [()],
+        "ph_group": [()],
         "ph_nirr": [()],
-        "ph_npert": product(modes),
+        "ph_npert": product(irreps),
+        "ph_u": product(modes, modes),
         "ph_dyn0": product(modes, modes),
-        "ph_iter": ((irr, step) for irr in modes for step in range(1, steps[irr] + 1)),
-        "ph_rec": product(modes, modes, modes),
+        "ph_iter": ((irr, step) for irr in irreps for step in range(1, steps[irr] + 1)),
+        "ph_rec": product(irreps, modes, modes),
         "ph_phi": product(atoms, atoms, axes, axes),
         "ph_w2": product(modes),
         "ph_freq": product(modes),
@@ -322,17 +370,23 @@ def candidate(lines, tr2_ph):
     for key, indices in required.items():
         if not oracle.core.case_coverage(indices, found[key])["complete"]:
             raise ValueError("incomplete phonon record " + key)
-    if found["ph_nirr"][()] != (MODES,) or any(found["ph_npert"][irr,] != (1,) for irr in modes):
-        raise ValueError("expected one single-mode representation for each Cartesian displacement")
-    history = [[found["ph_iter"][irr, step] for step in range(1, steps[irr] + 1)] for irr in modes]
+    npert = [found["ph_npert"][irr,][0] for irr in irreps]
+    nsymq, minus_q = found["ph_group"][()]
+    if min(npert, default=0) < 1 or sum(npert) != MODES or nsymq < 1 or minus_q not in (0, 1):
+        raise ValueError("inconsistent representations of the small group of q")
+    history = [[found["ph_iter"][irr, step] for step in range(1, steps[irr] + 1)] for irr in irreps]
     # The printed residual decides convergence, so only the last step may pass the threshold.
     if any(not 0.0 <= rows[-1][2] < tr2_ph or any(row[2] < tr2_ph for row in rows[:-1]) for rows in history):
         raise ValueError("DFPT convergence failure or iteration after convergence")
     return dict(
         xq=found["ph_xq"][()],
         alpha=found["ph_ewald_alpha"][()][0],
+        nsymq=nsymq,
+        minus_q=minus_q == 1,
+        npert=npert,
+        u=found["ph_u"],
         dyn0=found["ph_dyn0"],
-        rec=[{(mu, nu): found["ph_rec"][irr, mu, nu] for mu, nu in product(modes, modes)} for irr in modes],
+        rec=[{(mu, nu): found["ph_rec"][irr, mu, nu] for nu, mu in product(modes, modes)} for irr in irreps],
         phi=found["ph_phi"],
         w2=[found["ph_w2"][nu,][0] for nu in modes],
         freq=[found["ph_freq"][nu,] for nu in modes],
@@ -346,7 +400,7 @@ def execute(name, exe, reference, work, files, env):
     if reference:
         ground = crystal.original(work, oracle.run(command, work, env=env).stdout, CASES[name])
         response = oracle.run([exe.with_name("ph.x"), "-in", "gamma.in"], work, env=env)
-        result = original(work, response.stdout)
+        result = original(work, response.stdout, GROUPS.get(name, 1))
     else:
         lines = oracle.run([*command, "--ph", "gamma.in"], work, env=env).stdout.splitlines()
         phonon = [line for line in lines if line.startswith("ph_")]
@@ -373,6 +427,24 @@ def blocks(check, field, left, right):
             check(field, a, b)
 
 
+def cartesian(u, cells, columns=range(1, MODES + 1)):
+    """Take a matrix between the given patterns to the Cartesian displacements, u D u^+."""
+    span = range(1, MODES + 1)
+    half = {(i, nu): sum(complex(*u[i, mu]) * complex(*cells[mu, nu]) for mu in columns)
+            for i, nu in product(span, columns)}
+    whole = {(i, j): sum(half[i, nu] * complex(*u[j, nu]).conjugate() for nu in columns)
+             for j, i in product(span, span)}
+    return {index: (z.real, z.imag) for index, z in whole.items()}
+
+
+def projector(side, irr):
+    """Sum u u^+ over the patterns of one zero-based representation."""
+    first = sum(side["npert"][:irr]) + 1
+    columns = range(first, first + side["npert"][irr])
+    unit = {(mu, nu): (float(mu == nu), 0.0) for mu, nu in product(columns, columns)}
+    return cartesian(side["u"], unit, columns)
+
+
 def compare(cases, expected, actual, units):
     failures = []
     results = []
@@ -380,21 +452,26 @@ def compare(cases, expected, actual, units):
         limit = MATRIX * MODES / (min(ref["masses"]) * units["amu_ry"])
         check = oracle.Tally(dict(RULES, w2=oracle.core.Rule("absolute_relative", atol=limit, rtol=0.0)))
         crystal.same_stopping(name, ref["scf"], got["scf"])
-        if got["xq"] != ref["xq"]:
-            raise ValueError(f"{name}: different q point")
+        for key in ("xq", "nsymq", "minus_q", "npert"):
+            if got[key] != ref[key]:
+                raise ValueError(f"{name}: different {key}: {ref[key]} and {got[key]}")
         # Follow the order of the calculation so that the first difference is the earliest one.
         check("etot", ref["scf"]["etot"], got["scf"]["etot"])
+        for irr in range(len(ref["npert"])):
+            blocks(check, "patterns", projector(ref, irr), projector(got, irr))
         check("ewald_alpha", ref["alpha"], got["alpha"])
-        blocks(check, "dyn0", ref["dyn0"], got["dyn0"])
+        blocks(check, "dyn0", *(cartesian(side["u"], side["dyn0"]) for side in (ref, got)))
         for irr, (left, right) in enumerate(zip(ref["history"], got["history"], strict=True)):
-            # Unequal lengths fail below. The common steps still locate the divergence.
-            for (thresh, mix, dr2, average), row in zip(left, right):
-                check("thresh", thresh, row[0])
-                printed(check, "alpha_mix", mix, row[1], digits=3)
-                check("residual", math.sqrt(dr2), math.sqrt(row[2]))
-                printed(check, "averlt", average, row[3], allowed=AVERLT)
-            check.record("iterations", len(left) == len(right), abs(len(left) - len(right)), len(left), len(right))
-            blocks(check, "rec", ref["rec"][irr], got["rec"][irr])
+            if ref["npert"][irr] == 1:
+                # Unequal lengths fail below. The common steps still locate the divergence.
+                for (thresh, mix, dr2, average), row in zip(left, right):
+                    check("thresh", thresh, row[0])
+                    printed(check, "alpha_mix", mix, row[1], digits=3)
+                    check("residual", math.sqrt(dr2), math.sqrt(row[2]))
+                    printed(check, "averlt", average, row[3], allowed=AVERLT)
+                check.record("iterations", len(left) == len(right), abs(len(left) - len(right)),
+                             len(left), len(right))
+            blocks(check, "rec", *(cartesian(side["u"], side["rec"][irr]) for side in (ref, got)))
         blocks(check, "phi", ref["phi"], got["phi"])
         # write_dyn_mat_tail stores sign(w2) * sqrt(|w2|) in THz.
         squares = [math.copysign((thz / units["ry_to_thz"]) ** 2, thz) for thz, _ in ref["freq"]]
@@ -411,7 +488,8 @@ def compare(cases, expected, actual, units):
                 first_difference=check.first_difference,
                 limits=dict(w2=limit),
                 masses=ref["masses"],
-                patterns=dict(basis="Cartesian", nsymq=ref["nsymq"], minus_q=ref["minus_q"]),
+                patterns=dict(nsymq=ref["nsymq"], minus_q=ref["minus_q"]),
+                npert=[side["npert"] for side in sides],
                 iterations=[[len(rows) for rows in side["history"]] for side in sides],
                 history=[[[list(map(float, row)) for row in rows] for rows in side["history"]] for side in sides],
                 frequencies=[[list(pair) for pair in side["freq"]] for side in sides],

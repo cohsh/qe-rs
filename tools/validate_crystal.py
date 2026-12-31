@@ -79,12 +79,14 @@ CASES = {
     "mgo": (MGO, 16),
     "mgo-pz": (MGO, 16),
     "mgo-sym": (MGO, 16),
+    "mgo-pz-sym": (MGO, 16),
     "si-sym": ((SI,), 8),
+    "si-c2h": ((SI,), 8),
     "si-inv": ((SI,), 8),
     "si-nlcc": ((SI_CORE,), 8),
     **{name: ((AL,), 3) for name in METALS},
 }
-STRESS_CASES = {*METALS, "mgo", "mgo-pz", "mgo-sym", "si-nlcc"}
+STRESS_CASES = {*METALS, "mgo", "mgo-pz", "mgo-sym", "mgo-pz-sym", "si-nlcc"}
 BAND_CASES = {"si", "si-pbe"}
 ENERGIES = ("etot", "eband", "ehart", "etxc", "ewald")
 
@@ -376,7 +378,7 @@ def input_files(source, report):
     for name, (species, _) in CASES.items():
         cell, _, functional = name.partition("-")
         text = (oracle.PROJECT / f"tests/pw/{cell}.in").read_bytes()
-        if functional == "sym":
+        if functional.endswith("sym"):
             text = re.sub(
                 rb"nosym\s*=\s*\.true\.", b"nosym=.false.", text)
             if cell == "mgo":
@@ -384,8 +386,15 @@ def input_files(source, report):
         if functional == "inv":
             # Keep the unreduced grid and let time reversal join k and -k.
             text = changed(text, b"noinv=.true.", b"noinv=.false.")
-        if functional == "pz":
+        if functional.startswith("pz"):
             text = changed(text, b"'PBE'", b"'PZ'")
+        if functional == "c2h":
+            # Displace the pair along [110] about its inversion center at the
+            # origin. The identity, the inversion, one mirror plane and one
+            # twofold axis remain, and all four are symmorphic.
+            text = changed(text, b"nosym=.true., noinv=.true.", b"nosym=.false., noinv=.false.")
+            text = changed(text, b"Si 0.0 0.0 0.0", b"Si -0.12 -0.12 -0.125")
+            text = changed(text, b"Si 0.25 0.25 0.25", b"Si 0.12 0.12 0.125")
         if functional == "free":
             text = text.replace(b"ibrav = 1,", b"ibrav = 0,")
             text += b"\nCELL_PARAMETERS alat\n1 0 0\n0 1 0\n0 0 1\n"

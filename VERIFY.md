@@ -168,11 +168,23 @@ An independent Si relaxation starts with one displaced site. Check every fixed-c
 
 ## Gamma-point phonon comparison
 
-The inputs, observables and acceptance criteria below were fixed before the first run.
+The inputs, observables and acceptance criteria below were fixed before the first run. The cells with point symmetry were added later, with their rules fixed before any run of such a cell.
 
 The [phonon driver](tools/validate_phonon.py) runs QE 7.6 `pw.x` and then `ph.x`, and Rust `qe-pw` with `--ph`, in separate fresh directories. Both sides receive the same PW input, UPF and [phonon input](tests/ph/gamma.in) bytes. The original response starts from the files of its own `pw.x` run. The Rust program computes the ground state and the response in one process. Neither program consumes the other program's intermediate results.
 
-The four inputs reuse the [direct PWscf comparison](#direct-pwscf-comparison): the Si cell, the same cell with time reversal between k and -k, Si with a nonlinear core correction and displaced MgO with the PZ functional. All four disable point symmetry. The crystal driver checks the complete SCF observables of the same input bytes as `si`, `si-inv`, `si-nlcc` and `mgo-pz`. The phonon input selects the q point (0, 0, 0), `tr2_ph = 1e-14` and the XML dynamical matrix file `dyn.xml`.
+The inputs reuse the [direct PWscf comparison](#direct-pwscf-comparison), whose driver checks the complete SCF observables of the same input bytes.
+
+| Phonon case | Cell | Operations | Representation dimensions |
+| --- | --- | ---: | --- |
+| `si` | Si without k-point reduction | 1 | 1 each |
+| `si_inv` | Si with time reversal between k and -k | 1 | 1 each |
+| `si_nlcc` | Displaced Si with a nonlinear core correction | 1 | 1 each |
+| `mgo_pz` | Displaced MgO with the PZ functional | 1 | 1 each |
+| `si_c2h` | Si pair displaced along [110] about its inversion center | 4 | 1 each |
+| `si_sym` | Si with fractional translations | 48 | 3 and 3 |
+| `mgo_pz_sym` | MgO with the PZ functional | 48 | 3 and 3 |
+
+The phonon input selects the q point (0, 0, 0), `tr2_ph = 1e-14` and the XML dynamical matrix file `dyn.xml`. For the last three cells the driver adds `search_sym=.false.`, because the classification of the modes by representation is not translated.
 
 The translated response covers the local-density approximation. `qe-pw` stops with an explicit error for a gradient-corrected functional before it computes any response. The displaced MgO input of the direct comparison selects PBE, so the phonon comparison uses the same bytes with `input_dft='PZ'`. The case list changed before any Rust result for that cell existed. No criterion changed.
 
@@ -194,12 +206,13 @@ Read every reference observable from what unmodified `ph.x` writes by itself.
 | `dyn.xml` | Masses, Cartesian matrix of the q point and frequencies |
 | Standard output | Ewald parameter and, for every DFPT iteration, the solver threshold, mixing factor, squared residual and average solver iterations |
 
-Without point symmetry both programs take one representation with one perturbation for each Cartesian displacement. Require six such representations and identity patterns in the reference file. The matrices in the pattern basis then compare element by element. A missing tag, an unfinished or unconverged representation and an unknown `ph_` record stop the driver.
+Without point symmetry both programs take one representation with one perturbation for each Cartesian displacement. Require six such representations and identity patterns in the reference file. With point symmetry the original diagonalizes a random matrix that has the symmetry of the crystal and groups its eigenvectors. Roundoff then selects the basis of a degenerate representation, so compare the space it spans through the projector `sum u u^+` of its patterns. Take every matrix of the pattern basis to the Cartesian displacements with the patterns of the program that wrote it, `u D u^+`, and compare the results element by element. Identity patterns leave the elements unchanged. A missing tag, an unfinished or unconverged representation and an unknown `ph_` record stop the driver.
 
-Require the same q point, the same SCF stopping iteration and the same number of DFPT iterations for every representation. The mixing factor must agree at its three printed decimals. The final total energy keeps its bound of 2e-9 Ry.
+Require the same q point, the same order of the small group with its time reversal, the same representations in the same order and the same SCF stopping iteration. The final total energy keeps its bound of 2e-9 Ry. For every representation of dimension one, require the same number of DFPT iterations and a mixing factor that agrees at its three printed decimals, and apply the limits of the iteration history below. The solver stops each equation separately, so its truncation errors below the threshold depend on the basis of a degenerate representation. The driver reports the history of such a representation without judging it. The matrices of that representation are judged like all others.
 
 | Observable | Tolerance |
 | --- | ---: |
+| Each real and imaginary element of the projector of a representation | 1e-9 |
 | Each real and imaginary matrix element after `dynmat0`, after every representation and in the Cartesian matrix | 3e-6 Ry/bohr² |
 | Squared frequency | 3e-6 × 3 nat / smallest mass, in Ry² |
 | Ewald parameter | 5e-5 |
@@ -207,7 +220,7 @@ Require the same q point, the same SCF stopping iteration and the same number of
 | Residual norm, the square root of the printed squared residual | 1e-6 + 1e-3 × reference |
 | Average solver iterations | 0.05 |
 
-The dynamical matrix is a first-order observable of a ground state converged to 1e-12 Ry and follows the eigenvalue rule of the direct comparison. An eigenvalue of the mass-scaled Hermitian matrix moves by at most the norm of its perturbation. The squared-frequency bound takes that norm from the element tolerance, with the mass in Rydberg atomic units. The reference value is the signed square of the XML frequency, converted with the constants of the pinned module. The residual norm is a first-order quantity limited by the square root of the SCF threshold. The other allowances follow the printed resolution: four decimals for the Ewald parameter, four significant digits for the threshold and the squared residual and one decimal for the average iteration count. Printed decimals are judged in exact rational arithmetic.
+The original separates two representations when the relative gap of their eigenvalues exceeds 1e-4, so binary64 roundoff moves a projector by about 1e-11. The dynamical matrix is a first-order observable of a ground state converged to 1e-12 Ry and follows the eigenvalue rule of the direct comparison. An eigenvalue of the mass-scaled Hermitian matrix moves by at most the norm of its perturbation. The squared-frequency bound takes that norm from the element tolerance, with the mass in Rydberg atomic units. The reference value is the signed square of the XML frequency, converted with the constants of the pinned module. The residual norm is a first-order quantity limited by the square root of the SCF threshold. The other allowances follow the printed resolution: four decimals for the Ewald parameter, four significant digits for the threshold and the squared residual and one decimal for the average iteration count. Printed decimals are judged in exact rational arithmetic.
 
 The report lists the frequencies of both programs without judging them, because their error has no bound near zero. Eigenvectors are not compared, because degenerate modes have no unique basis. The comparison covers the dynamical matrix at the Gamma point for norm-conserving potentials, one spin channel and fixed occupations without point symmetry. It does not cover other q points, symmetry-reduced representations, gradient corrections, metals, the dielectric tensor or effective charges.
 

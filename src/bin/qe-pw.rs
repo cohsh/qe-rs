@@ -175,6 +175,7 @@ fn write_phonon(out: &PhononOutput) {
     let [x, y, z] = out.xq;
     println!("ph_xq {x:.17e} {y:.17e} {z:.17e}");
     println!("ph_ewald_alpha {:.17e}", out.alpha);
+    println!("ph_group {} {}", out.nsymq, i32::from(out.minus_q));
     let nirr = out.iterations.len();
     println!("ph_nirr {nirr}");
     for (irr, npert) in out.npert.iter().take(nirr).enumerate() {
