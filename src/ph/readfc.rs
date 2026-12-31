@@ -445,7 +445,22 @@ pub(super) mod tests {
                 "0.06250000000000000000\n\n"
             )
         );
-        let (_, output) = enforced("all");
+        // The original has room for 18 dependent conditions per atom. A chain
+        // with the conditions of Huang has more, a simple cubic lattice not.
+        let all = FChar::from("all");
+        assert!(chain().enforce(&all, true, &mut Vec::new()).is_err());
+        assert!(!enforced("crystal").1.contains("Huang"));
+        let nr = [2; 3];
+        let mut lattice = InteratomicForces {
+            nr,
+            frc: force_constants(nr, 1, vec![1.0; 72]).unwrap(),
+            frc_lr: force_constants(nr, 1, vec![0.0; 72]).unwrap(),
+            ..chain()
+        };
+        let mut output = Vec::new();
+        lattice.enforce(&all, true, &mut output).unwrap();
+        assert!(lattice.frc.data().iter().all(|frc| frc.abs() < 1.0e-12));
+        let output = String::from_utf8(output).unwrap();
         let huang = output
             .lines()
             .filter(|line| line.starts_with(" Huang before: "));

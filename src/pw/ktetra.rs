@@ -129,6 +129,9 @@ mod tests {
 
     #[test]
     fn every_point_belongs_to_24_tetrahedra() {
+        // A tetragonal cell. The grid has the symmetry of its lattice.
+        let at = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 2.0]];
+        let bg = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.5]];
         for (tau, k) in [
             (vec![[0.0; 3]], [0; 3]),
             (vec![[0.0; 3]], [1; 3]),
@@ -136,9 +139,8 @@ mod tests {
             (vec![[0.0; 3], [0.1, 0.2, 0.35]], [0; 3]),
         ] {
             let nk = [4, 4, 2];
-            let cubic = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
             let species: Vec<usize> = (0..tau.len()).collect();
-            let group = Symmetry::crystal(cubic, cubic, &tau, &species, false).unwrap();
+            let group = Symmetry::crystal(at, bg, &tau, &species, false).unwrap();
             let (mut xk, wk) = irreducible(&group, nk, k);
             let given = xk.clone();
             let tetra = tetra_init(group.nsym, &group, k, nk, &mut xk).unwrap();
