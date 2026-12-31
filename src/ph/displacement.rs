@@ -38,7 +38,7 @@ const ONE: Z = Z { re: 1.0, im: 0.0 };
 const ZERO: Z = Z { re: 0.0, im: 0.0 };
 
 /// The Fortran ABS of a complex number.
-fn modulus(z: Z) -> f64 {
+pub(super) fn modulus(z: Z) -> f64 {
     z.re.hypot(z.im)
 }
 

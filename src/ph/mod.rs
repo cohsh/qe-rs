@@ -11,6 +11,7 @@ pub mod dynmatrix;
 pub mod fqha;
 pub mod geometry;
 pub mod ifconstants;
+pub mod irreps;
 pub mod lambda;
 pub mod phonon;
 pub mod response;

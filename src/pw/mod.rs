@@ -46,6 +46,7 @@ pub mod read_namelists_module;
 pub mod recvec_subs;
 pub mod rhoat_mod;
 pub mod rhoc_mod;
+pub mod ruotaijk;
 pub mod scf;
 pub mod self_consistency;
 pub mod stress;
