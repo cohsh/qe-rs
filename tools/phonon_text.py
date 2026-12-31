@@ -114,32 +114,33 @@ def exact(check, field, left, right):
     check.record(field, left == right, 0.0 if left == right else math.inf, left, right)
 
 
-def compare_lines(check, name, left, right, kind, rules, *, skip=lambda line: False):
+def compare_lines(check, name, left, right, kind, rules, *, skip=lambda line: False, tags=TAG):
     """Compare two versions of a file line by line.
 
-    `kind(name, tag, line)` returns the rule of the real numbers in a line, or one rule for each
-    of them, from the last XML tag and the line itself. The lines that `skip` selects in both
-    files are left out.
+    `kind(name, tag, line)` returns the rule of the real numbers in a line from the last XML tag,
+    or from the last heading that `tags` finds, and the line itself. The lines that `skip`
+    selects in both files are left out. Returns whether all lines and their text agree.
     """
     if UNDEFINED.search(left):
         raise ValueError(f"undefined numbers in the reference {name}")
     rows = [text.split("\n") for text in (left, right)]
     exact(check, "lines", *map(len, rows))
+    agreed = len(rows[0]) == len(rows[1])
     tag = ""
     for pair in zip(*rows):
         if all(map(skip, pair)):
             continue
-        opened = TAG.match(pair[0])
-        tag = opened[1] if opened else tag
+        opened = tags.match(pair[0])
+        tag = opened[opened.lastindex] if opened else tag
         (text, numbers), (other, found) = map(split, pair)
         exact(check, "text", text, other)
+        agreed = agreed and text == other
         if text == other:
-            fields = kind(name, tag, pair[0])
-            if isinstance(fields, str):
-                fields = [fields] * len(numbers)
-            for field, a, b in zip(fields, numbers, found, strict=True):
+            field = kind(name, tag, pair[0])
+            for a, b in zip(numbers, found, strict=True):
                 error = float(abs(a.value - b.value))
                 check.record(field, rules[field](a, b), error, str(a.value), str(b.value))
+    return agreed
 
 
 def compare_runs(cases, expected, actual, judge):

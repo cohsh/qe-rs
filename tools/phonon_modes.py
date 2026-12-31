@@ -2,6 +2,7 @@
 
 Degenerate modes have no unique basis. The functions group the modes whose squared frequencies
 rounding errors may exchange and compare quantities that do not depend on the basis of a group.
+The numbers are read from the text files of the programs and from their XML matrix files.
 """
 
 from dataclasses import dataclass
@@ -13,13 +14,17 @@ from typing import NamedTuple
 import phonon_text
 
 
-WIDTH = 10**7  # largest gap in a group in units of the error
+WIDTH = 10**7  # largest gap in a group in units of the error of printed input
+BINARY = 1.0e-12  # above the binary rounding of a vector and of this comparison
 THZ = Fraction("0.0299792458")  # one 1/cm in THz
 # The headings of numbers that depend on the eigenvectors, the kind of these numbers and how many
 # of them end each of the following lines.
 FREQUENCY = "     freq ("
 HEADINGS = {
     FREQUENCY: ("vectors", 6),
+    "    <OMEGA.": ("frequencies", 2),
+    "    <DISPLACEMENT.": ("vectors", 2),
+    " &plot": ("lines", None),
     " vibration": ("vectors", 3),
     "PRIMCOORD": ("vectors", 3),
     "[FREQ]": ("cmm1", 1),
@@ -50,6 +55,10 @@ class Span:
     def __mul__(self, other):
         ends = [x * y for x in (self.low, self.high) for y in (other.low, other.high)]
         return Span(min(ends), max(ends))
+
+    def square(self):
+        """The square with the sign of the value."""
+        return Span(self.low * abs(self.low), self.high * abs(self.high))
 
 
 def meet(check, field, left, right, slack, modes=1):
@@ -97,6 +106,13 @@ def read(text):
     modes = {kind: [] for kind in ("thz", "cmm1", "vectors", "activities", "charges")}
     lines = []
     kind = count = None
+
+    def frequencies(line):
+        line, numbers = take(line, 2)
+        for unit, number in zip(("thz", "cmm1"), numbers):
+            modes[unit].append(number)
+        return line
+
     for line in text.split("\n"):
         heading = next(filter(line.startswith, HEADINGS), None)
         if heading:
@@ -104,14 +120,19 @@ def read(text):
             if kind == "vectors":
                 modes[kind].append([])
             if heading == FREQUENCY:
-                line, numbers = take(line, 2)
-                for unit, number in zip(("thz", "cmm1"), numbers):
-                    modes[unit].append(number)
+                line = frequencies(line)
         elif not line.strip() or line.startswith(ENDS):
             kind = None
         elif kind in ("activities", "charges"):
             line, numbers = table_row(line)
             modes[kind].append(numbers)
+        elif kind == "frequencies":
+            line = frequencies(line)
+        elif kind == "lines":
+            # The rows of the q points begin with blanks.
+            if not line.startswith(10 * " "):
+                line, numbers = split(line)
+                modes["cmm1"].extend(numbers)
         elif kind:
             line, numbers = take(line, count)
             (modes[kind][-1] if kind == "vectors" else modes[kind]).extend(numbers)
@@ -128,19 +149,26 @@ class Group(NamedTuple):
     soft: bool
 
 
-def degenerate_groups(spectrum, error):
-    """Split the ascending squared frequencies at all gaps that exceed the error by far."""
+def compare_frequencies(check, field, left, right, error):
+    """Judge the signed squares of the frequencies. `error` is their error in 1/cm^2 before printing."""
+    for unit, scale in (("thz", THZ), ("cmm1", 1)):
+        for pair in zip(left[unit], right[unit], strict=True):
+            meet(check, field, *(Span.of(number).square() for number in pair), Fraction(error) * scale**2)
+
+
+def degenerate_groups(spectrum, error, width=WIDTH):
+    """Split the ascending squared frequencies at all gaps that exceed the error `width` times."""
     size = len(spectrum)
     gaps = {nu: spectrum[nu] - spectrum[nu - 1] for nu in range(1, size)}
-    if any(gap < -WIDTH * error for gap in gaps.values()):
+    if any(gap < -width * error for gap in gaps.values()):
         raise ValueError("the frequencies of the reference are not sorted")
-    starts = [0, *(nu for nu, gap in gaps.items() if gap > WIDTH * error), size]
+    starts = [0, *(nu for nu, gap in gaps.items() if gap > width * error), size]
     groups = []
     for first, last in zip(starts, starts[1:]):
         gap = min((gaps[nu] for nu in (first, last) if nu in gaps), default=None)
         lowest = min(map(abs, spectrum[first:last]))
         groups.append(Group(range(first, last), 4 * error / gap if gap else Fraction(0), lowest,
-                            lowest <= WIDTH * error))
+                            lowest <= width * error))
     return groups
 
 
@@ -151,7 +179,7 @@ def eigenvector(numbers, roots):
     displacement into the eigenvector.
     """
     values = [float(number.value) for number in numbers]
-    radius = float(numbers[0].unit) / 2
+    radius = float(max(number.unit for number in numbers)) / 2  # a zero may have no unit
     if len(values) == 2 * len(roots):
         values = [complex(*pair) for pair in zip(values[::2], values[1::2])]
         radius *= math.sqrt(2)
@@ -179,13 +207,12 @@ def compare_vectors(check, left, right, groups, roots, diagonal):
     for modes, rotation, *_ in groups:
         for nu in modes:
             lengths = [side[nu][:2] for side in sides]
-            check.record("lengths", all(abs(length - unit) <= error for length, error in lengths),
+            check.record("lengths", all(abs(length - unit) <= error + BINARY for length, error in lengths),
                          max(abs(length - unit) for length, _ in lengths), *(length for length, _ in lengths))
         worst = (-math.inf, 0.0, None, None)
         for cell in cells:
             (a, first), (b, second) = (projector(side, modes, *cell) for side in sides)
-            # Binary rounding in this comparison is below the last term.
-            excess = abs(a - b) - (first + second + float(rotation) + 1.0e-12)
+            excess = abs(a - b) - (first + second + float(rotation) + BINARY)
             worst = max(worst, (excess, abs(a - b), [*cell, a.real, a.imag], [*cell, b.real, b.imag]))
         for _ in modes:
             check.record("vectors", worst[0] <= 0, *worst[1:])

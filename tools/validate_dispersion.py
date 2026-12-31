@@ -15,7 +15,8 @@ List of q points: as many as the symmetry or the lines leave, in the same order,
 within 1.0e-13 in units of 2 pi / alat, the rule of the k points in the direct PW comparison.
 The original writes the list with 15 decimals to the file that q2r.x reads. The list, the order
 of each small group and the size of each star follow from the crystal and are required of
-both programs.
+both programs. This file and the file with the frequencies along the lines follow the rules of
+phonon_files.
 
 Computed q points: every rule of validate_phonon.py at each of them. One grid requests only a
 part of its list. Neither program may compute another point.
@@ -25,6 +26,7 @@ import re
 from typing import NamedTuple
 
 import oracle
+import phonon_files
 import validate_phonon as phonon
 
 
@@ -71,11 +73,14 @@ class Grid(NamedTuple):
 
 def grid(sample, divisions, crystal, *rows, computed=None):
     """Each row holds a q point, the order of its small group, the size of its star and whether it has names."""
+    computed = tuple(computed or range(1, len(rows) + 1))
     cells = tuple(phonon.Cell(sample, q, crystal, group, star, named,
                               FIELD if q == phonon.GAMMA and sample not in phonon.crystal.METALS else "",
-                              q == phonon.GAMMA and iq > 0)
-                  for iq, (q, group, star, named) in enumerate(rows))
-    return Grid(divisions, cells, tuple(computed or range(1, len(cells) + 1)))
+                              redone=q == phonon.GAMMA and iq > 1,
+                              listed=len(rows) * (iq == computed[0]),
+                              plotted=len(rows) * (iq == computed[0] and divisions == LINES))
+                  for iq, (q, group, star, named) in enumerate(rows, 1))
+    return Grid(divisions, cells, computed)
 
 
 CASES = {
@@ -127,8 +132,7 @@ def original(work, output, case):
     """Read every computed q point of a grid and the list of all of them."""
     _, *parts = HEADING.split(output)
     texts = dict(zip(case.computed, parts[1::2]))
-    files = {path.name for path in work.glob("dyn*.xml")}
-    if len(parts) != 2 * len(case.computed) or files != {f"dyn{iq}.xml" for iq in case.computed}:
+    if len(parts) != 2 * len(case.computed):
         raise ValueError("unexpected q points in the PHonon output")
     for shown, cell in zip(parts[::2], case.points.values(), strict=True):
         if tuple(map(float, shown.split())) != tuple(round(x, 7) for x in cell.vector):
@@ -154,8 +158,14 @@ def execute(name, exe, reference, work, files, env):
     else:
         scf, *parts = phonon.response(exe, work, env)
         result = candidate(*parts, phonon.threshold(files[phonon.PHONON]), case)
-    for point in result["points"].values():
-        point["scf"] = scf
+    return finished(work, result, case, scf)
+
+
+def finished(work, result, case, scf):
+    """Give every point the end of the SCF iterations and its files."""
+    written = phonon_files.distribute(work, {iq: cell.files(iq) for iq, cell in case.points.items()})
+    for iq, point in result["points"].items():
+        point.update(scf=scf, files=written[iq])
     return result
 
 

@@ -34,7 +34,8 @@ the eigenvector e. The elements of the sum of e e^+ over a group differ at most 
 of the printed numbers and by 4 E / gap, a bound for the rotation of the eigenvectors, where
 gap is the distance to the next group. The files for molden and xcrysden contain absolute values
 away from the zone center. Then only the diagonal elements are defined. The length of every
-printed vector is one, or 0.1 for xcrysden, within the rounding of its numbers.
+printed vector is one, or 0.1 for xcrysden, within the rounding of its numbers. Both rules
+allow 1.0e-12 in addition for the binary rounding of the comparison.
 
 Activities: the infrared and the Raman activity of a mode and the anisotropic part of the
 latter, which follows from the depolarization ratio, are quadratic in e. Their sums over a
@@ -59,7 +60,7 @@ import re
 from typing import NamedTuple
 
 import oracle
-from phonon_modes import THZ, Span, compare_vectors, degenerate_groups, meet, read
+from phonon_modes import Span, compare_frequencies, compare_vectors, degenerate_groups, meet, read
 import phonon_text
 import pw_reference
 from validate_crystal import changed
@@ -283,13 +284,11 @@ def compare_modes(check, case, left, right, roots):
     weights = [root for root in roots for _ in range(3)]
     for key, ref in left.items():
         got = right[key]
-        for unit, scale in (("thz", THZ), ("cmm1", 1)):
-            column = int(unit == "thz")
-            tables = [[*side[unit], *(row[column] for row in side["activities"]),
-                       *(row[0] for row in side["charges"] if unit == "cmm1")] for side in (ref, got)]
-            for pair in zip(*tables, strict=True):
-                ends = [[x * abs(x) for x in (span.low, span.high)] for span in map(Span.of, pair)]
-                meet(check, "w2", *(Span(*x) for x in ends), error * scale**2)
+        # Two tables repeat the frequencies in their first columns.
+        shown = [dict(thz=[*side["thz"], *(row[1] for row in side["activities"])],
+                      cmm1=[*side["cmm1"], *(row[0] for row in (*side["activities"], *side["charges"]))])
+                 for side in (ref, got)]
+        compare_frequencies(check, "w2", *shown, error)
         if ref["vectors"]:
             normal = key == case.files.get("fileig")
             moduli = not case.gamma and len(ref["vectors"][0]) == len(weights)

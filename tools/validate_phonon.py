@@ -11,8 +11,9 @@ The acceptance below was fixed before the first run. The cells with point symmet
 were added later, then the cells with the PBE functional and the metals, then the names
 of the representations, then the wave vectors away from the zone center and the new grid
 of k points, then the response to an electric field, then the effective charges from the
-displacements. The rules of each addition were fixed before any run with it, except for the
-names of the displacement patterns, which QE 7.6 does not print. The first run with other
+displacements, then the files that the programs write. The rules of each addition were fixed
+before any run with it, except for the names of the displacement patterns, which QE 7.6 does
+not print. The first run with other
 wave vectors showed that the original does not determine the history in the cubic crystals.
 It is no longer judged there, as the last rule explains. No limit has changed.
 
@@ -94,7 +95,9 @@ that the truncation errors stay below the unchanged rule of the matrices. Both p
 find two occupied bands of a k point within 3.0e-6 Ry, the rule of the energies, in every cubic
 crystal and in no other one.
 
-Eigenvectors are not compared. Degenerate modes have no unique basis.
+Written files: both programs write the same files, whose numbers follow the rules of
+phonon_files. Its rules for the matrices, the tensors and the squared frequencies are those above.
+The displacements of the modes occur only there.
 """
 
 from collections import Counter
@@ -107,6 +110,8 @@ from typing import NamedTuple
 from xml.etree import ElementTree
 
 import oracle
+import phonon_files
+from phonon_modes import THZ
 import pw_reference
 import validate_crystal as crystal
 
@@ -125,6 +130,8 @@ class Cell(NamedTuple):
     named: bool = True  # whether the original classifies the modes
     settings: str = ""  # further settings of the phonon input
     redone: bool = False  # whether the zone center is a later point of a list
+    listed: int = 0  # q points in the list that the first computed point receives
+    plotted: int = 0  # q points along lines, whose frequencies have a file of their own
 
     @property
     def vector(self):
@@ -160,6 +167,10 @@ class Cell(NamedTuple):
         requested = dict(epsilon=self.field, zstareu=self.field and "zeu=.false." not in self.settings,
                          zstarue="zue=.true." in self.settings)
         return tuple(name for name, wanted in requested.items() if wanted)
+
+    def files(self, iq=None):
+        """The names of the files of this point, which has the number `iq` in a list."""
+        return phonon_files.names(iq, listed=self.listed, plotted=self.plotted)
 
 
 # The direct comparison checks the complete SCF observables of the same PW input bytes.
@@ -240,6 +251,7 @@ PHONON = "phonon.in"  # its name in the directory of a run
 SAVE = "_ph0/crystal.phsave"
 BANDS = "crystal.save/data-file-schema.xml"
 MATRIX = 3.0e-6
+TENSOR = 1.0e-5
 ENERGY = crystal.EXTRA_LIMITS["nscf"]
 # Absolute and relative allowance. The reference scales the relative part.
 LIMITS = dict(
@@ -247,7 +259,7 @@ LIMITS = dict(
     dyn0=(MATRIX, 0.0),
     rec=(MATRIX, 0.0),
     phi=(MATRIX, 0.0),
-    **dict.fromkeys(TENSORS, (1.0e-5, 0.0)),
+    **dict.fromkeys(TENSORS, (TENSOR, 0.0)),
     ewald_alpha=(5.0e-5, 0.0),
     thresh=(0.0, 1.0e-3),
     residual=(1.0e-6, 1.0e-3),
@@ -264,18 +276,20 @@ SHIFTED = 1.0e-4
 STEP_FIELDS = ("thresh", "alpha_mix", "residual", "averlt")
 RULES = {field: oracle.core.Rule("absolute_relative", atol=a, rtol=r) for field, (a, r) in LIMITS.items()}
 RULES["etot"] = crystal.RULES["etot"]
+FILE_RULES = phonon_files.rules(MATRIX, TENSOR)
 ACCEPTANCE = dict(
     absolute_relative={field: list(pair) for field, pair in LIMITS.items()},
     etot=crystal.LIMITS["etot"],
     w2=dict(matrix=MATRIX, rule="matrix * 3 nat / (smallest mass * AMU_RY), reported for each case"),
     averlt=float(AVERLT),
+    files=phonon_files.ACCEPTANCE,
     exact=["q point", "small group", "star size", "k points and plane waves of the bands",
            "representations", "perturbations", "DFPT iterations",
            "alpha_mix at three decimals", "SCF steps", "point group and labels of the modes",
-           "multiplicity of each representation among the patterns and the original modes"],
+           "multiplicity of each representation among the patterns and the original modes",
+           "names, text and integers of the written files"],
     history="judged for the electric field and the representations of dimension one without degenerate bands",
     reported=["frequencies", "history of the other representations and of the cubic crystals"],
-    not_compared=["eigenvectors"],
 )
 # Leading one-based indices, integers and binary64 values of each qe-pw phonon record.
 RECORDS = {
@@ -334,6 +348,10 @@ def expected_counts(cell, npert, steps, points, field=0):
         states = points * crystal.band_count(cell.sample)
         judged |= {"k": 3 * points, "weight": points, "nscf": states, "nscf_fermi": 1,
                    "fractional" if cell.metal else "occupation": states}
+    # The file has the tensors only if both responses to the field were requested.
+    judged |= phonon_files.expected_counts(NAT, len(crystal.CASES[cell.sample][0]), cell.star,
+                                           tensors="zstareu" in cell.tensors, listed=cell.listed,
+                                           plotted=cell.plotted)
     return dict(etot=1, ewald_alpha=1, patterns=len(npert) * square, dyn0=square, rec=len(npert) * square,
                 star=3 * cell.star, phi=cell.star * square, w2=MODES, **judged)
 
@@ -360,7 +378,7 @@ def coverage(report, cells=None, count=None):
             expected = points >= 1 and (cell.q == GAMMA or points % 2 == 0) if cell.nscf else points == 0
             if (len(steps) != len(npert) or any(type(n) is not int or n < 1 for n in (*steps, *npert))
                     or sum(npert) != MODES or item["patterns"]["nsymq"] != cell.group or not expected
-                    or bool(field) != cell.field
+                    or bool(field) != cell.field or not item["text_lines"]
                     or item["measurements"] != expected_counts(cell, npert, steps, points, field)):
                 return False
     return True
@@ -614,6 +632,7 @@ def original(work, output, cell, iq=None):
     if integer(geometry, "NUMBER_OF_ATOMS") != NAT or integer(geometry, "NUMBER_OF_Q") != cell.star:
         raise ValueError(f"expected {cell.star} matrices of a two-atom cell")
     masses = [numbers(geometry, f"MASS.{nt}", 1)[0] for nt in range(1, integer(geometry, "NUMBER_OF_TYPES") + 1)]
+    species = [int(child(geometry, f"ATOM.{na}").attrib["INDEX"]) for na in ATOMS]
     star = []
     phi = {}
     for member in range(1, cell.star + 1):
@@ -643,6 +662,7 @@ def original(work, output, cell, iq=None):
         star=star,
         alpha=alpha,
         masses=masses,
+        roots=[math.sqrt(masses[nt - 1]) for nt in species],
         nsymq=nsymq,
         minus_q=minus_q == "true",
         npert=npert,
@@ -806,7 +826,8 @@ def execute(name, exe, reference, work, files, env):
         if list(found) != [1] or listed != [cell.vector]:
             raise ValueError("expected one q point")
         result = candidate(found[1], threshold(files[PHONON]), cell)
-    return dict(result, scf=scf)
+    (written,) = phonon_files.distribute(work, {1: cell.files()}).values()
+    return dict(result, scf=scf, files=written)
 
 
 def original_response(exe, work, sample, env):
@@ -937,9 +958,12 @@ def compare_point(name, cell, ref, got, units):
     squares = [math.copysign((thz / units["ry_to_thz"]) ** 2, thz) for thz, _ in ref["freq"]]
     for left, right in zip(squares, got["w2"], strict=True):
         check("w2", left, right)
+    phonon_files.compare(check, ref["files"], got["files"], FILE_RULES, ref["roots"],
+                         limit * (units["ry_to_thz"] / float(THZ)) ** 2)
     row = dict(
         case=name,
         errors=check.errors,
+        text_lines=check.counts.pop("text"),
         measurements=check.counts,
         first_difference=check.first_difference,
         limits=dict(w2=limit),
@@ -985,7 +1009,8 @@ def run_comparison(validator, description, *, inputs, execute, compare, acceptan
     return pw_reference.compare_programs(
         validator,
         description,
-        tools=("tools/validate_crystal.py", "tools/pw_relax.py", "tools/pw_lsda.py", "tools/validate_upf.py", *tools),
+        tools=("tools/validate_crystal.py", "tools/pw_relax.py", "tools/pw_lsda.py", "tools/validate_upf.py",
+               *phonon_files.TOOLS, *tools),
         inputs=measured,
         acceptance=acceptance,
         driver="PHonon/PH/phonon.f90",

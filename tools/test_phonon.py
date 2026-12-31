@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 import oracle
+import phonon_files
 import validate_phonon as phonon
 
 
@@ -20,6 +21,10 @@ SCF = dict(steps=9, dr2=1.0e-13, etot=-15.5)
 UNITS = dict(amu_ry=1.0, ry_to_thz=1.0)
 GROUP_NAME = "D_2h (mmm) "
 SI, C2H = (phonon.CASES[name] for name in ("si", "si_c2h"))
+
+
+def species(cell):
+    return len(phonon.crystal.CASES[cell.sample][0])
 
 
 def levels(cell, shift=0.0):
@@ -137,8 +142,9 @@ def node(name, *parts):
     return "\n".join((f"<{name}>", *map(str, parts), f"</{name}>"))
 
 
-def reals(name, values):
-    return node(name, *(f"{value:24.15E}" for value in values))
+def reals(name, values, width=1):
+    rows = [f"{value:24.15E}" for value in values]
+    return node(name, *("".join(rows[first:first + width]) for first in range(0, len(rows), width)))
 
 
 def stored(cells, order, *prefix):
@@ -186,10 +192,37 @@ def tensors_file(found):
     return node("Root", node("EF_TENSORS", *parts))
 
 
-def reference_run(work, found, iq=None):
+def matrix_file(found, types):
+    """Render the XML file of one q point. Each mode moves one coordinate."""
+    lattice = [float(i == j) for i, j in product(AXES, AXES)]
+    atoms = [f'<ATOM.{na} SPECIES="Si " INDEX="{min(na, types)}" TAU="{0.25 * na:.15E} 0.000E+000 -1.000E+000"/>'
+             for na in ATOMS]
+    geometry = [node("NUMBER_OF_TYPES", types), node("NUMBER_OF_ATOMS", phonon.NAT),
+                reals("CELL_DIMENSIONS", [10.5] + [0.0] * 5), reals("AT", lattice, 3), reals("BG", lattice, 3),
+                reals("UNIT_CELL_VOLUME_AU", [289.40625]), *(reals(f"MASS.{nt}", [MASS]) for nt in range(1, types + 1)),
+                *atoms, node("NUMBER_OF_Q", len(found["ph_star"]))]
+    electric = []
+    if "ph_epsil" in found and "ph_zeu" in found:
+        electric = [reals("EPSILON", stored(found["ph_epsil"], 3), 3),
+                    node("ZSTAR", *(reals(f"Z_AT_.{na}", [found["ph_zeu"][i, j, na][0] for j, i in product(AXES, AXES)],
+                                          3) for na in ATOMS))]
+    matrices = [node(f"DYNAMICAL_MAT_.{member}", reals("Q_POINT", xq, 3),
+                     *(reals(f"PHI.{na}.{nb}", stored(found["ph_phi"], 3, member, na, nb), 2)
+                       for na, nb in product(ATOMS, ATOMS))) for (member,), xq in found["ph_star"].items()]
+    modes = []
+    for nu in MODES:
+        shift = [part for mu in MODES for part in (float(mu == nu), 0.0)]
+        modes += ["    " + reals(f"OMEGA.{nu}", found["ph_freq"][nu,], 2),
+                  "    " + reals(f"DISPLACEMENT.{nu}", shift, 2)]
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + node(
+        "Root", node("GEOMETRY_INFO", *geometry), node("DIELECTRIC_PROPERTIES", *electric), *matrices,
+        node("FREQUENCIES_THZ_CMM1", *modes))
+
+
+def reference_run(work, found, iq=None, *, types=1):
     """Write the files of a ph.x run with these observables and return its standard output.
 
-    `iq` is the position of the q point in a grid.
+    `iq` is the position of the q point in a grid and `types` the number of species.
     """
     save = work / phonon.SAVE
     save.mkdir(parents=True, exist_ok=True)
@@ -219,15 +252,7 @@ def reference_run(work, found, iq=None):
         node("Root", node("IRREPS_INFO", node("QPOINT_NUMBER", at), node("QPOINT_GROUP_RANK", group),
                           node("MINUS_Q_SYM", "true" if minus_q else "false"),
                           node("NUMBER_IRR_REP", len(npert)), *patterns)))
-    (work / f"dyn{iq or ''}.xml").write_text(node(
-        "Root",
-        node("GEOMETRY_INFO", node("NUMBER_OF_TYPES", 1), node("NUMBER_OF_ATOMS", phonon.NAT),
-             reals("MASS.1", [MASS]), node("NUMBER_OF_Q", len(found["ph_star"]))),
-        *(node(f"DYNAMICAL_MAT_.{member}", reals("Q_POINT", xq),
-               *(reals(f"PHI.{na}.{nb}", stored(found["ph_phi"], 3, member, na, nb))
-                 for na, nb in product(ATOMS, ATOMS))) for (member,), xq in found["ph_star"].items()),
-        node("FREQUENCIES_THZ_CMM1", *(reals(f"OMEGA.{nu}", found["ph_freq"][nu,]) for nu in MODES)),
-    ))
+    (work / f"dyn{iq or ''}.xml").write_text(matrix_file(found, types))
     text = [f"     Alpha used in Ewald sum = {found['ph_ewald_alpha'][()][0]:8.4f}"]
     labels = [line for line, in found.get("ph_mode_sym", {})]
     text += ["", *labels[:1]]
@@ -248,11 +273,17 @@ def reference_run(work, found, iq=None):
 def reference(found, cell):
     """Read a ph.x run with these observables back from a fresh directory."""
     with tempfile.TemporaryDirectory() as folder:
-        return dict(phonon.original(Path(folder), reference_run(Path(folder), found), cell), scf=ground(cell))
+        work = Path(folder)
+        text = reference_run(work, found, types=species(cell))
+        return dict(phonon.original(work, text, cell), scf=ground(cell), files=written(found, cell))
+
+
+def written(found, cell):
+    return {"dyn.xml": matrix_file(found, species(cell))}
 
 
 def observed(found, cell):
-    return dict(phonon.candidate(lines(found), TR2, cell), scf=ground(cell))
+    return dict(phonon.candidate(lines(found), TR2, cell), scf=ground(cell), files=written(found, cell))
 
 
 def report(cases, row):
@@ -284,11 +315,11 @@ class PhononChecks(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.work = Path(folder.name)
         self.text = reference_run(self.work, self.found)
-        self.ref = dict(phonon.original(self.work, self.text, SI), scf=ground())
+        self.ref = dict(phonon.original(self.work, self.text, SI), scf=ground(), files=written(self.found, SI))
 
     def judged(self, found, **scf):
         """Compare one candidate transcript with the unchanged reference."""
-        got = dict(phonon.candidate(lines(found), TR2, SI), scf=ground() | scf)
+        got = dict(phonon.candidate(lines(found), TR2, SI), scf=ground() | scf, files=self.ref["files"])
         return phonon.compare(["si"], [self.ref], [got], UNITS)
 
     def refused(self, *pairs):
@@ -307,7 +338,7 @@ class PhononChecks(unittest.TestCase):
         ref, found = self.ref, self.found
         self.assertEqual((ref["star"], ref["alpha"], ref["masses"], ref["nsymq"], ref["minus_q"]),
                          ([(0.0, 0.0, 0.0)], 2.8, [MASS], 1, False))
-        self.assertEqual((ref["bands"], ref["fermi"]), ([], None))
+        self.assertEqual((ref["bands"], ref["fermi"], ref["roots"]), ([], None, [math.sqrt(MASS)] * phonon.NAT))
         self.assertEqual((ref["dyn0"], ref["phi"]), (found["ph_dyn0"], found["ph_phi"]))
         self.assertEqual(ref["rec"][3][2, 5], found["ph_rec"][4, 2, 5])
         self.assertEqual(ref["freq"], list(found["ph_freq"].values()))
@@ -452,7 +483,7 @@ class PhononChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)
             text = reference_run(work, found)
-            ref = dict(phonon.original(work, text, C2H), scf=ground())
+            ref = dict(phonon.original(work, text, C2H), scf=ground(), files=written(found, C2H))
             for old, new in (("--> R_2", "==> R_2"), (GROUP_NAME, "C_2h (2/m) "), ("(   2-   3)", "(   2-   2)"),
                              ("modes -", "modes +"), ("modes -", "modes -R_1"), ("      2 modes", "      1 modes")):
                 self.assertIn(old, text)
@@ -506,7 +537,7 @@ class PhononChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)
             text = reference_run(work, found)
-            ref = dict(phonon.original(work, text, cell), scf=ground(cell))
+            ref = dict(phonon.original(work, text, cell), scf=ground(cell), files=written(found, cell))
             shown = next(line for line in text.splitlines() if "Fermi energy shift" in line)
             for bad, case in ((text, insulator), (text.replace(shown, "", 1), cell),
                               (text.replace("Pert. #  1", "", 1), cell),
@@ -541,8 +572,8 @@ class PhononChecks(unittest.TestCase):
         begin, end = phonon.FIELD
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)
-            text = reference_run(work, found)
-            ref = dict(phonon.original(work, text, cell), scf=ground(cell))
+            text = reference_run(work, found, types=species(cell))
+            ref = dict(phonon.original(work, text, cell), scf=ground(cell), files=written(found, cell))
             for old, new in ((begin, ""), (end, ""), (end, "Convergence has been achieved"), (end, f"{end}\n{begin}"),
                              ("Convergence has been achieved", end), ("iter #   2", "iter #   3")):
                 self.assertIn(old, text)
@@ -606,6 +637,117 @@ class PhononChecks(unittest.TestCase):
                          phonon.expected_counts(cell, [1] * phonon.MODES, [2] * phonon.MODES, 0))
         other = judged(changed(found, "ph_zue", (2, 3, 1), (6.625 - 1.1e-5,)))
         self.assertEqual(other["first_difference"]["field"], "zstarue")
+
+    def test_written_files_follow_their_own_rules(self):
+        cell = phonon.CASES["mgo_pz_field"]
+        found = records(cell)
+        ref, got = reference(found, cell), observed(found, cell)
+        text = got["files"]["dyn.xml"]
+
+        def first_failure(tag, row, *values):
+            """Replace the numbers of one line after a tag of the file."""
+            rows = text.split("\n")
+            at = next(at for at, line in enumerate(rows) if line.strip() == f"<{tag}>") + row
+            rows[at] = "".join(f"{value:24.15E}" for value in values)
+            other = dict(got, files={"dyn.xml": "\n".join(rows)})
+            result = phonon.compare(["mgo_pz_field"], [ref], [other], UNITS)["results"][0]
+            return result["first_difference"].get("field")
+
+        angle = 1.0e-3
+        for field, tag, row, values in (
+            ("file_geometry", "AT", 1, (1.0 + 2.0e-13, 0.0, 0.0)),
+            (None, "AT", 1, (1.0 + 5.0e-14, 0.0, 0.0)),
+            ("file_geometry", "UNIT_CELL_VOLUME_AU", 1, (289.40625 + 5.0e-11,)),
+            (None, "UNIT_CELL_VOLUME_AU", 1, (289.40625 + 2.0e-11,)),
+            ("file_geometry", "Q_POINT", 1, (0.0, 0.0, 2.0e-13)),
+            ("file_matrices", "PHI.2.1", 3, (0.875, 0.75 + 4.0e-6)),
+            (None, "PHI.2.1", 3, (0.875, 0.75 + 2.0e-6)),
+            ("file_tensors", "EPSILON", 1, (3.625 + 1.1e-5, 7.625, 11.625)),
+            ("file_tensors", "Z_AT_.2", 1, (3.75 + 1.1e-5, 7.75, 11.75)),
+            ("file_w2", "OMEGA.3", 1, (0.5 + 1.0e-5, 16.0)),
+            (None, "OMEGA.3", 1, (0.5 + 8.0e-6, 16.0)),
+            ("file_w2", "OMEGA.3", 1, (0.5, 16.0 + 4.0e-4)),
+            ("lengths", "DISPLACEMENT.4", 4, (1.0 + 1.0e-11, 0.0)),
+            ("vectors", "DISPLACEMENT.4", 4, (math.cos(angle), math.sin(angle))),
+            ("text", "DISPLACEMENT.4", 4, (1.0,)),
+            ("text", "NUMBER_OF_Q", 1, ()),
+        ):
+            with self.subTest(field=field, tag=tag):
+                if field == "vectors":
+                    # The phase of a mode is arbitrary, a component along another mode is not.
+                    self.assertEqual(first_failure(tag, row, *values), None)
+                    self.assertEqual(first_failure(tag, 1, values[1], 0.0), "lengths")
+                else:
+                    self.assertEqual(first_failure(tag, row, *values), field)
+        other = dict(got, files={"dyn.xml": text + "\n"})
+        row = phonon.compare(["mgo_pz_field"], [ref], [other], UNITS)["results"][0]
+        self.assertEqual(row["first_difference"]["field"], "lines")
+
+    def test_written_modes_are_compared_as_groups(self):
+        turn = 1.0e-2
+
+        def failure(frequencies, angle=turn):
+            """Rotate the third and the fourth mode into each other."""
+            sides = []
+            for a, b in ((1.0, 0.0), (math.cos(angle), math.sin(angle))):
+                vectors = [[float(mu == nu) for mu in MODES] for nu in MODES]
+                vectors[2:4] = [0.0, 0.0, a, b, 0.0, 0.0], [0.0, 0.0, -b, a, 0.0, 0.0]
+                rows = [line for omega, vector in zip(frequencies, vectors) for line in (
+                    "    <OMEGA.1>", f"{0.0299792458 * omega:24.15E}{omega:24.15E}", "    <DISPLACEMENT.1>",
+                    *(f"{part:24.15E}{0.0:24.15E}" for part in vector))]
+                sides.append({"dyn.xml": "\n".join(rows)})
+            check = oracle.Tally({})
+            phonon_files.compare(check, *sides, phonon.FILE_RULES, [1.0] * phonon.NAT, 1.0)
+            self.assertEqual(check.counts["vectors"], phonon.MODES)
+            return check.first_difference.get("field")
+
+        self.assertIsNone(failure([0.0, 0.0, 100.0, 100.0, 300.0, 300.0]))
+        self.assertIsNone(failure([0.0, 0.0, 100.0, 100.4, 300.0, 300.0]))
+        self.assertEqual(failure([0.0, 0.0, 100.0, 110.0, 300.0, 300.0]), "vectors")
+        # The gap of 2100 allows 4 / 2100.
+        self.assertIsNone(failure([0.0, 0.0, 100.0, 110.0, 300.0, 300.0], 1.8e-3))
+        self.assertEqual(failure([0.0, 0.0, 100.0, 110.0, 300.0, 300.0], 2.0e-3), "vectors")
+
+    def test_headings_and_tags_select_the_rule_of_a_number(self):
+        text = [("     Dynamical  Matrix in cartesian axes", ""), ("", ""),
+                ("     q = (    0.000000000   0.000000000   0.500000000 ) ", "file_geometry"), ("    1    1", ""),
+                ("  0.21175593  0.00000000   0.00000000  0.00000000   0.00000000  0.00000000", "file_matrices"),
+                ("     Dielectric Tensor:", ""), ("         13.744216098      0.000000000", "file_tensors"),
+                ("     Effective Charges E-U: Z_{alpha}{s,beta}", ""), ("     atom #    1", ""),
+                ("          1.882645104     -0.000000000", "file_tensors"),
+                ("     Diagonalizing the dynamical matrix", ""),
+                ("     q = (    0.000000000   0.000000000   0.500000000 ) ", "file_geometry"),
+                ("    <PHI.1.2 type=\"complex\">", ""), (" 1.000E-001 2.000E-001", "file_matrices"),
+                ("  <DYNAMICAL_MAT_.2>", ""), ("    <Q_POINT>", ""), (" 1.000E-001 2.000E-001", "file_geometry")]
+        shown = [line for line, _ in text]
+        for at, (line, field) in enumerate(text):
+            if field:
+                other = [*shown[:at], line.replace("0", "9"), *shown[at + 1:]]
+                check = oracle.Tally({})
+                phonon_files.compare(check, *({"dyn": "\n".join(rows)} for rows in (shown, other)),
+                                     phonon.FILE_RULES, [1.0], 1.0)
+                with self.subTest(line=line):
+                    self.assertEqual(check.first_difference.get("field"), field)
+
+    def test_files_are_distributed_to_their_q_points(self):
+        cells = {2: SI._replace(listed=6), 3: SI}
+        wanted = {iq: cell.files(iq) for iq, cell in cells.items()}
+        self.assertEqual(wanted, {2: ["dyn2.xml", "dyn0"], 3: ["dyn3.xml"]})
+        self.assertEqual(SI._replace(listed=3, plotted=3).files(1), ["dyn1.xml", "dyn0", "dyn.freq"])
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            for name in ("dyn2.xml", "dyn0", "dyn3.xml", "crystal.in"):
+                (work / name).write_text(name)
+            self.assertEqual(phonon_files.distribute(work, wanted),
+                             {2: {"dyn2.xml": "dyn2.xml", "dyn0": "dyn0"}, 3: {"dyn3.xml": "dyn3.xml"}})
+            for name in ("dyn1.xml", "dyn.freq"):
+                (work / name).write_text("")
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    phonon_files.distribute(work, wanted)
+                (work / name).unlink()
+            (work / "dyn0").unlink()
+            with self.assertRaises(ValueError):
+                phonon_files.distribute(work, wanted)
 
     def test_records_are_separated_by_q_point(self):
         block = lines(self.found)
