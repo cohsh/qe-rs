@@ -68,7 +68,8 @@ pub(crate) fn cartesian(bg: &Tensor, vector: Cartesian) -> Cartesian {
     std::array::from_fn(|i| cartesian_component(bg, &vector, i))
 }
 
-fn equivalent(a: &Cartesian, b: &Cartesian) -> Result<bool> {
+/// Whether two vectors in crystal axes differ by a lattice vector.
+pub(crate) fn equivalent(a: &Cartesian, b: &Cartesian) -> Result<bool> {
     Ok(eqvect(a, b, &[0.0; 3], 1.0e-5)?)
 }
 

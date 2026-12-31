@@ -124,6 +124,18 @@ impl Symmetry {
         &self.ft[..self.nsym]
     }
 
+    /// The operations of the crystal as the phonon routines read them.
+    pub(crate) fn view(&self) -> crate::ph::symmetry::Symmetry<'_> {
+        crate::ph::symmetry::Symmetry {
+            at: &self.at,
+            bg: &self.bg,
+            nsym: self.nsym as i32,
+            s: &self.s,
+            invs: &self.invs,
+            t_rev: &self.t_rev,
+        }
+    }
+
     pub(crate) fn check_grid_sym(&self, nr: [i32; 3]) -> bool {
         nr.iter().all(|&n| n > 0)
             && self

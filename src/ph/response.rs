@@ -1,6 +1,7 @@
 //! QE 7.6 serial q-point geometry and lattice response.
 //! LR_Modules/{setqmod,sgam_lr}.f90, Copyright (C) 2001-2018 Quantum ESPRESSO group.
-//! LR_Modules/set_kplusq_nc.f90, Copyright (C) 2001 PWSCF group.
+//! PW/src/set_kplusq.f90 and LR_Modules/set_kplusq_nc.f90, Copyright (C) 2001
+//! PWSCF group.
 //! LR_Modules/mode_group.f90, Copyright (C) 2001-2008 Quantum ESPRESSO group.
 //! LR_Modules/qdipol_cryst.f90, Copyright (C) 2001-2016 Quantum ESPRESSO group.
 //! Modules/cryst_to_car_2d.f90, Copyright (C) 2016 National Institute of Advanced
@@ -105,15 +106,16 @@ pub fn setqmod(xq: Cartesian, g: &[Cartesian]) -> (Vec<f64>, Vec<Cartesian>) {
         .unzip()
 }
 
-pub fn set_kplusq_nc(
+/// Replace every k point by a group of N points and keep its weight on the
+/// first of them. The list grows in place from its last point. The lengths
+/// of xk and wk are the maximum number of points npk.
+fn spread_k_points<const N: usize>(
     xk: &mut [Cartesian],
     wk: &mut [f64],
-    xq: Cartesian,
     nks: &mut usize,
+    points: impl Fn(Cartesian) -> [Cartesian; N],
 ) -> Result<()> {
-    let lgamma = xq.iter().all(|x| x.abs() < 1.0e-12);
-    let stride = if lgamma { 2 } else { 4 };
-    let total = nks.checked_mul(stride).ok_or("point count overflow")?;
+    let total = nks.checked_mul(N).ok_or("point count overflow")?;
     if xk.len().min(wk.len()) < total {
         return Err(QeError {
             routine: "set_kplusq",
@@ -123,19 +125,54 @@ pub fn set_kplusq_nc(
         .into());
     }
     for ik in (0..*nks).rev() {
-        let first = stride * ik;
-        let k = xk[ik];
-        xk[first] = k;
-        xk[first + stride / 2] = k.map(|x| -x);
-        if !lgamma {
-            xk[first + 1] = std::array::from_fn(|a| k[a] + xq[a]);
-            xk[first + 3] = std::array::from_fn(|a| -k[a] - xq[a]);
-        }
+        let first = N * ik;
+        let group = points(xk[ik]);
+        xk[first..first + N].copy_from_slice(&group);
         wk[first] = wk[ik];
-        wk[first + 1..first + stride].fill(0.);
+        wk[first + 1..first + N].fill(0.);
     }
     *nks = total;
     Ok(())
+}
+
+/// The smallest xq that these routines distinguish from the zone center.
+fn is_gamma(xq: Cartesian) -> bool {
+    xq.iter().all(|x| x.abs() < 1.0e-12)
+}
+
+/// Let every k point be followed by k+q with zero weight. At the zone
+/// center the list stays as it is.
+pub fn set_kplusq(
+    xk: &mut [Cartesian],
+    wk: &mut [f64],
+    xq: Cartesian,
+    nks: &mut usize,
+) -> Result<()> {
+    if is_gamma(xq) {
+        return Ok(());
+    }
+    spread_k_points(xk, wk, nks, |k| [k, std::array::from_fn(|a| k[a] + xq[a])])
+}
+
+/// The points k, k+q, -k and -k-q of a noncollinear magnetic crystal, or k
+/// and -k at the zone center.
+pub fn set_kplusq_nc(
+    xk: &mut [Cartesian],
+    wk: &mut [f64],
+    xq: Cartesian,
+    nks: &mut usize,
+) -> Result<()> {
+    if is_gamma(xq) {
+        return spread_k_points(xk, wk, nks, |k| [k, k.map(|x| -x)]);
+    }
+    spread_k_points(xk, wk, nks, |k| {
+        [
+            k,
+            std::array::from_fn(|a| k[a] + xq[a]),
+            k.map(|x| -x),
+            std::array::from_fn(|a| -k[a] - xq[a]),
+        ]
+    })
 }
 
 pub fn sgam_lr(
