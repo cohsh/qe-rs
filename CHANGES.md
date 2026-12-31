@@ -103,11 +103,17 @@ with the patterns of each program.
 
 Translated the response of metals at the zone center: the occupied-band
 count, the projector weights, the local density of states and the Fermi
-energy shift. This path has unit tests only.
+energy shift. The comparison covers Al cells with Gaussian and
+Marzari–Vanderbilt smearing, with and without point symmetry.
 
 Translated the gradient correction of the response potential for one spin
 channel: the numerical second derivatives of the PBE energy density, their
 setup at the ground-state density and the linear variation of the potential.
+
+Translated the classification of the normal modes: the point group of the
+small group of q, its classes and character table, the order of the
+displacement patterns by representation and the printed list of the modes.
+The tables cover the 32 point groups without spin-orbit coupling.
 
 ## 2026-12-30 — Experimental Wannier90 localization and EPW transfer
 

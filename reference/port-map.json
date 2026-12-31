@@ -20385,7 +20385,7 @@
       ],
       "source_blob": "3dc43bbf694d905cf4f31867e4e2215b82a7ac32",
       "source_path": "PW/src/ruotaijk.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "scale_sym_ops",
         "rotate_grid_point"
@@ -20398,7 +20398,7 @@
       ],
       "source_blob": "fbed99e788340d7ddf7303d5e3954973c6f43b1d",
       "source_path": "PHonon/PH/random_matrix.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "random_matrix_new"
       ],
@@ -20410,7 +20410,7 @@
       ],
       "source_blob": "71df738fa8648117c94bbc27817ad4290a7beac5",
       "source_path": "PHonon/PH/set_irr.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "set_irr_new"
       ],
@@ -20422,7 +20422,7 @@
       ],
       "source_blob": "0490dd99766bc979af62d8d915444764de25be7e",
       "source_path": "PHonon/PH/set_irr_sym.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "set_irr_sym_new"
       ],
@@ -20434,7 +20434,7 @@
       ],
       "source_blob": "036af241b6db8703d7a6a6962af79bdeec8b2ca0",
       "source_path": "PHonon/PH/find_irrep.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "find_irrep",
         "find_irrep_sym"
@@ -20447,7 +20447,7 @@
       ],
       "source_blob": "a6988ed345736bcb2affdc8fe74b63d2374edaa2",
       "source_path": "PHonon/PH/ph_set_upert.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ph_set_upert_phonon"
       ],
@@ -20459,7 +20459,7 @@
       ],
       "source_blob": "c9353776757bea95fa97cbe0ee358571d4185158",
       "source_path": "LR_Modules/efermi_shift.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "ef_shift_new",
         "ef_shift_wfc_new"
@@ -20472,7 +20472,7 @@
       ],
       "source_blob": "386d2da25b2284d9b2fe23ccc518e1ded3668826",
       "source_path": "LR_Modules/localdos.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "localdos_new"
       ],
@@ -20484,7 +20484,7 @@
       ],
       "source_blob": "ad83bde43f3a638902ac3fd40db21c148c90d3a9",
       "source_path": "LR_Modules/dfpt_type.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "dfpt_dvscfp_to_dvscfs",
         "allocate_dfpt_data",
@@ -20498,7 +20498,7 @@
       ],
       "source_blob": "e36de1535c9486bd61dc73f862035353281d19b8",
       "source_path": "XClib/qe_drivers_d_gga.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "dgcxc_unpol",
         "d3gcxc"
@@ -20511,7 +20511,7 @@
       ],
       "source_blob": "e5a8ec0cf915a72113af0d945bd866b952906053",
       "source_path": "XClib/xc_wrapper_d_gga.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "dgcxc",
         "dgcxc_"
@@ -20524,7 +20524,7 @@
       ],
       "source_blob": "2ad38c43fbed39da379177c43cc457850f3aa2ba",
       "source_path": "LR_Modules/setup_dgc.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "setup_dgc"
       ],
@@ -20536,7 +20536,7 @@
       ],
       "source_blob": "386e5552b8fff06ab6e2b2742b6afd364ce9c905",
       "source_path": "LR_Modules/dgradcorr.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "dgradcorr"
       ],

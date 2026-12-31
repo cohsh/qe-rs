@@ -12,8 +12,8 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `████▍···············` | 72 / 325 | 22.15% | 52 | 15 | 5 |
-| `PHonon` | `████▏···············` | 54 / 260 | 20.77% | 22 | 26 | 6 |
+| `PW` | `████▍···············` | 72 / 325 | 22.15% | 52 | 16 | 4 |
+| `PHonon` | `████▏···············` | 54 / 260 | 20.77% | 22 | 31 | 1 |
 | `PP` | `▌···················` | 4 / 150 | 2.67% | 4 | 0 | 0 |
 | `EPW` | `██▋·················` | 19 / 142 | 13.38% | 17 | 2 | 0 |
 | `external/wannier90` | `█▊··················` | 11 / 129 | 8.53% | 9 | 2 | 0 |
@@ -23,9 +23,9 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `FFTXlib` | `███▍················` | 8 / 47 | 17.02% | 4 | 1 | 3 |
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 1 | 4 | 0 |
 | `upflib` | `██████████▏·········` | 31 / 61 | 50.82% | 16 | 14 | 1 |
-| `XClib` | `██████████████▉·····` | 23 / 31 | 74.19% | 8 | 9 | 6 |
+| `XClib` | `██████████████▉·····` | 23 / 31 | 74.19% | 8 | 11 | 4 |
 | `external/lapack` | `████▎···············` | 1,334 / 6,249 | 21.35% | 1314 | 18 | 2 |
-| `Other sources` | `▍···················` | 38 / 2,143 | 1.77% | 16 | 17 | 5 |
+| `Other sources` | `▍···················` | 38 / 2,143 | 1.77% | 16 | 22 | 0 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
 | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 1510 have numerical comparisons for the mapped scope, 117 have partial checks and 31 have implementation records only.
+Of the mapped files, 1510 have numerical comparisons for the mapped scope, 130 have partial checks and 18 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -133,7 +133,7 @@ project=$PWD
   "$project/target/release/qe-pw" -in "$project/tests/pw/si.in" --ph "$project/tests/ph/gamma.in")
 ```
 
-This mode covers q = (0, 0, 0) for norm-conserving potentials, the local-density approximation with or without nonlinear core corrections, one spin channel and fixed occupations. The ground state must disable point symmetry with `nosym=.true.`. Every Cartesian displacement is then its own representation. The [phonon input](tests/ph/gamma.in) supplies the threshold, the mixing factors and optional masses. Its `prefix`, `outdir` and `fildyn` entries are accepted and unused, because the ground state stays in memory and the results go to standard output. Other q points, symmetry-reduced representations, gradient corrections, metals, spin polarization, ultrasoft and PAW data sets, effective charges, the dielectric tensor and restart files remain open. The `ph.x` entry stays unavailable in the program table.
+This mode covers q = (0, 0, 0) for norm-conserving potentials with or without nonlinear core corrections, the local-density and PBE functionals, one spin channel, and fixed or smeared occupations. The displacements follow the representations of the crystal symmetry that the ground state uses. With `nosym=.true.` every Cartesian displacement is its own representation. The [phonon input](tests/ph/gamma.in) supplies the threshold, the mixing factors and optional masses. Its `prefix`, `outdir` and `fildyn` entries are accepted and unused, because the ground state stays in memory and the results go to standard output. Other q points, spin polarization, ultrasoft and PAW data sets, effective charges, the dielectric tensor and restart files remain open. The `ph.x` entry stays unavailable in the program table.
 
 The [phonon comparison](VERIFY.md#gamma-point-phonon-comparison) runs the unmodified `pw.x` and `ph.x` on the same input bytes. Both programs took the same SCF and DFPT iterations on the small regression grids below. The three highest frequencies agree with the reference at every digit shown.
 
@@ -143,8 +143,14 @@ The [phonon comparison](VERIFY.md#gamma-point-phonon-comparison) runs the unmodi
 | Si, diamond with time reversal between k and −k | 12 | 7 | 420.5068, 538.7902, 538.7902 |
 | Si, displaced with core correction | 13 | 7 | 433.6324, 484.6700, 551.5079 |
 | MgO, displaced | 14 | 7 | 494.1182, 680.4384, 683.0371 |
+| Si, pair displaced about its inversion center, four operations | 12 | 5 or 6 | 434.5399, 497.4725, 567.6774 |
+| Si, displaced with core correction, PBE | 14 | 7 | 441.3035, 491.8903, 557.4726 |
+| MgO, displaced, PBE | 13 | 7 or 8 | 524.3871, 702.7555, 705.7195 |
+| Al pair, displaced, Gaussian smearing | 8 | 6 | 253.0145, 261.1381, 261.1381 |
+| Al pair, displaced, Marzari–Vanderbilt smearing | 8 | 6 | 247.2361, 257.7555, 257.7555 |
+| Al pair, displaced, Gaussian smearing, eight operations | 8 | 6 | 253.0145, 261.1385, 261.1385 |
 
-All four rows use PZ LDA. The acoustic sum rule is not imposed, so the three lowest frequencies of these coarse grids differ from zero. Check cutoff and k-point convergence separately for material predictions.
+The rows without a named functional use PZ LDA. The undisplaced Si and MgO cells with their 48 operations have threefold representations. Their optical frequencies agree within 0.002 cm⁻¹ at the default threshold. The acoustic sum rule is not imposed, so the three lowest frequencies of these coarse grids differ from zero. Check cutoff and k-point convergence separately for material predictions.
 
 ## One-atom electronic calculation
 
