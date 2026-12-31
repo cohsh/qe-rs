@@ -170,18 +170,36 @@ fn preflight(
         })?;
     // The source's block+1 expressions fit whenever its primary2L/4L/5L
     // fits. Do not clamp away negative length before checking that product.
+    let (n, outputs) = extents(routine, length, channels, rho_in, dmuxc)?;
+    Ok(Plan {
+        n,
+        outputs,
+        expanded,
+        analytic,
+    })
+}
+
+/// Checked point count and active `dmuxc` extent for `rho_in(length,channels)`
+/// and `dmuxc(length,channels,channels)`; both slices must cover them.
+pub(super) fn extents(
+    routine: &'static str,
+    length: i32,
+    channels: usize,
+    rho_in: &[f64],
+    dmuxc: &[f64],
+) -> Result<(usize, usize), XcDerivativeError> {
     let n = length.max(0) as usize;
-    let extent = |argument, columns| {
-        n.checked_mul(columns)
+    let extent = |argument, rows: usize, columns| {
+        rows.checked_mul(columns)
             .ok_or(XcDerivativeError::ExtentOverflow {
                 routine,
                 argument,
-                rows: n,
+                rows,
                 columns,
             })
     };
-    let inputs = extent("rho_in", channels)?;
-    let outputs = extent("dmuxc", channels * channels)?;
+    let inputs = extent("rho_in", n, channels)?;
+    let outputs = extent("dmuxc", n, extent("dmuxc", channels, channels)?)?;
     for (argument, required, actual) in [
         ("rho_in", inputs, rho_in.len()),
         ("dmuxc", outputs, dmuxc.len()),
@@ -195,12 +213,7 @@ fn preflight(
             });
         }
     }
-    Ok(Plan {
-        n,
-        outputs,
-        expanded,
-        analytic,
-    })
+    Ok((n, outputs))
 }
 
 fn workspace<T: Clone>(

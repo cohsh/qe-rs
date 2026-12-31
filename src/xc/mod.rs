@@ -30,6 +30,7 @@ pub mod qe_drivers_d_lda_lsda;
 pub mod qe_drivers_gga;
 #[path = "drivers_lda.rs"]
 pub mod qe_drivers_lda_lsda;
+pub mod wrapper_d_lda;
 pub mod wrapper_gga;
 pub mod wrapper_lda;
 #[path = "utils.rs"]
