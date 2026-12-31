@@ -124,23 +124,30 @@ impl SiteBlock {
         becd: &[Complex64],
         sum: &mut f64,
     ) -> Result<(), ProjectorError> {
-        let deeq = self.coupling(p)?;
-        let nh = self.nh;
         let nkb = p.nkb;
         let count = product(nkb, wg.len())?;
         prefix(count, becp.len())?;
         prefix(count, becd.len())?;
         for (ibnd, &w) in wg.iter().enumerate() {
-            for ih in 0..nh {
-                for jh in 0..nh {
-                    let ikb = self.ofsbeta + ih + ibnd * nkb;
-                    let jkb = self.ofsbeta + jh + ibnd * nkb;
-                    let deff = deeq[ih + jh * nh];
-                    *sum += w * deff * complex_product(becp[ikb].conj(), becd[jkb]).re;
-                }
+            for (ikb, jkb, deff) in self.pairs(p)? {
+                let (ikb, jkb) = (ikb + ibnd * nkb, jkb + ibnd * nkb);
+                *sum += w * deff * complex_product(becp[ikb].conj(), becd[jkb]).re;
             }
         }
         Ok(())
+    }
+
+    /// The projector pairs (ikb, jkb) of this atom with their coupling
+    /// deeq(ih,jh). ih is the outer index, as in the original loops.
+    pub(crate) fn pairs<'a>(
+        &self,
+        p: &'a Projectors,
+    ) -> Result<impl Iterator<Item = (usize, usize, f64)> + use<'a>, ProjectorError> {
+        let deeq = self.coupling(p)?;
+        let (nh, ofsbeta) = (self.nh, self.ofsbeta);
+        Ok((0..nh).flat_map(move |ih| {
+            (0..nh).map(move |jh| (ofsbeta + ih, ofsbeta + jh, deeq[ih + jh * nh]))
+        }))
     }
 
     pub fn coupling<'a>(&self, p: &'a Projectors) -> Result<&'a [f64], ProjectorError> {

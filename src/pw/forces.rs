@@ -103,6 +103,14 @@ impl StationaryIons {
         })
     }
 
+    /// Cartesian G vectors in units of 2 pi / alat, in the order of gg.
+    pub(crate) fn g_vectors(&self) -> Result<Vec<[f64; 3]>> {
+        let g = self.basis.g();
+        (1..=dimension(self.basis.gg().len())?)
+            .map(|ig| Ok(cartesian_column(g, ig)?))
+            .collect()
+    }
+
     /// Cartesian G vectors of the plane waves at the zero-based k point
     /// ik, in units of 2 pi / alat and in the order of igk_k.
     pub(crate) fn g_at_k(&self, ik: usize) -> Result<Vec<[f64; 3]>> {

@@ -29,7 +29,6 @@ use crate::constants::{e2, fpi};
 use crate::fortran::Complex64 as Z;
 use crate::lapack::indefinite::{DSYTRF, DSYTRI};
 use crate::precision::{complex_quotient, complex_sum, real_complex_product};
-use crate::pw::cartesian_column;
 use crate::pw::electrons::{Density, Result, StationaryIons};
 use crate::pw::fft_scalar_FFTW::storage;
 use crate::pw::nonlocal::{dimension, product};
@@ -117,13 +116,11 @@ pub fn setup_dmuxc(ions: &StationaryIons, rho: &Density) -> Result<Vec<f64>> {
 /// |q+G|^2 of every G vector in units of (2 pi / alat)^2, as evaluated by
 /// dv_of_drho, init_vlocq and set_drhoc.
 pub(super) fn shifted_shells(ions: &StationaryIons, xq: [f64; 3]) -> Result<Vec<f64>> {
-    let g = ions.basis.g();
-    (1..=dimension(ions.basis.gg().len())?)
-        .map(|ig| {
-            let gv = cartesian_column(g, ig)?;
-            Ok((gv[0] + xq[0]).powi(2) + (gv[1] + xq[1]).powi(2) + (gv[2] + xq[2]).powi(2))
-        })
-        .collect()
+    Ok(ions
+        .g_vectors()?
+        .into_iter()
+        .map(|gv| (gv[0] + xq[0]).powi(2) + (gv[1] + xq[1]).powi(2) + (gv[2] + xq[2]).powi(2))
+        .collect())
 }
 
 /// Replace the density response in dvscf by its Hartree and
