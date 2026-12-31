@@ -25,8 +25,8 @@ def listing(npert, header=GROUP_NAME):
     text = [f"     Mode symmetry, {header:11.11} point group:"]
     for irr, size in enumerate(npert, 1):
         last = sum(npert[:irr])
-        name = f"R_{irr}  G_{irr}+  R+I"
-        text.append(f"     freq ({last - size + 1:4d}-{last:4d}) = {16.0 * last:12.1f}  [cm-1]   --> {name:19.19}")
+        name = f"R_{irr}  G_{irr}+"
+        text.append(f"     freq ({last - size + 1:4d}-{last:4d}) = {16.0 * last:12.1f}  [cm-1]   --> {name:15} R+I")
     return text
 
 
@@ -142,12 +142,10 @@ def reference_run(work, found):
         node("FREQUENCIES_THZ_CMM1", *(reals(f"OMEGA.{nu}", found["ph_freq"][nu,]) for nu in MODES)),
     ))
     text = [f"     Alpha used in Ewald sum = {found['ph_ewald_alpha'][()][0]:8.4f}"]
-    names = found.get("ph_name_rap", {})
     labels = [line for line, in found.get("ph_mode_sym", {})]
     text += ["", *labels[:1]]
     for irr in irreps:
-        name, = names.get((irr,), ("",))
-        text += ["", f"     Representation {irr:5d}{npert[irr - 1]:7d} modes -{name}  To be done"]
+        text += ["", f"     Representation {irr:5d}{npert[irr - 1]:7d} modes -  To be done"]
     for irr in irreps:
         label = "mode" if npert[irr - 1] == 1 else "modes"
         text += ["", "", f"     Representation #{irr:4d} {label} #" + "".join(f"{mode:4d}" for mode in modes[irr])]
@@ -338,12 +336,12 @@ class PhononChecks(unittest.TestCase):
             text = reference_run(work, found)
             ref = dict(phonon.original(work, text, 4), scf=SCF)
             for old, new in (("--> R_2", "==> R_2"), (GROUP_NAME, "C_2h (2/m) "), ("(   2-   3)", "(   2-   2)"),
-                             ("modes -R_3", "modes +R_3"), ("      2 modes", "      1 modes")):
+                             ("modes -", "modes +"), ("modes -", "modes -R_1"), ("      2 modes", "      1 modes")):
                 self.assertIn(old, text)
                 with self.subTest(old=old), self.assertRaises(ValueError):
                     phonon.original(work, text.replace(old, new, 1), 4)
-        names = [GROUP_NAME, "R_1  G_1+", "R_2  G_2+", "R_3  G_3+", "1-1 R_1  G_1+  R+I",
-                 *["2-3 R_2  G_2+  R+I"] * 2, *["4-6 R_3  G_3+  R+I"] * 3]
+        names = [GROUP_NAME, "1-1 R_1  G_1+       R+I", *["2-3 R_2  G_2+       R+I"] * 2,
+                 *["4-6 R_3  G_3+       R+I"] * 3, "R_1  G_1+", *["R_2  G_2+"] * 2, *["R_3  G_3+"] * 3]
         self.assertEqual(ref["names"], names)
         good = lines(found)
         self.assertEqual(phonon.candidate(good, TR2)["names"], names)

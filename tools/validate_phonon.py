@@ -9,14 +9,21 @@ ph.x writes by itself.
 
 The acceptance below was fixed before the first run. The cells with point symmetry
 were added later, then the cells with the PBE functional and the metals, then the names
-of the representations. The rules of each addition were fixed before any run with it.
+of the representations. The rules of each addition were fixed before any run with it,
+except for the names of the displacement patterns, which QE 7.6 does not print.
 
 Exact: the q point, the order of the small group of q and its time reversal, the
 number of representations and their dimensions, the number of DFPT iterations of
 each representation of dimension one, alpha_mix at its three printed decimals and
-the SCF stopping iteration. With search_sym also the point group, the name of each
-representation, which orders them, and the range and the label of every normal mode.
-One symmetric cell keeps search_sym=.false. and must report no names.
+the SCF stopping iteration. With search_sym also the point group and the range and the
+label of every normal mode. One symmetric cell keeps search_sym=.false. and must report
+no names.
+
+Names of the displacement patterns: QE 7.6 does not write them to the file that carries
+the patterns, so its list of representations shows blanks. The patterns and the normal
+modes span the same displacements, whose decomposition into irreducible representations
+is unique. Each name of a pattern must therefore occur, counted with the dimension, as
+often as among the labels of the original modes.
 
 Patterns: every representation spans the same displacements in both programs. Each
 real and imaginary part of its projector, the sum of u u^+ over its patterns, agrees
@@ -108,7 +115,8 @@ ACCEPTANCE = dict(
     w2=dict(matrix=MATRIX, rule="matrix * 3 nat / (smallest mass * AMU_RY), reported for each case"),
     averlt=float(AVERLT),
     exact=["q point", "small group", "representations", "perturbations", "DFPT iterations",
-           "alpha_mix at three decimals", "SCF steps", "names of the representations and of the modes"],
+           "alpha_mix at three decimals", "SCF steps", "point group and labels of the modes",
+           "multiplicity of each representation among the patterns and the original modes"],
     history="judged for the representations of dimension one",
     reported=["frequencies", "history of the other representations"],
     not_compared=["eigenvectors"],
@@ -135,10 +143,12 @@ ITERATION = re.compile(r"iter #\s*(\d+) total cpu time :\s*\S+ secs\s+av\.it\.:\
 RESIDUAL = re.compile(r"thresh=\s*(\S+) alpha_mix =\s*(\S+) \|ddv_scf\|\^2 =\s*(\S+)$")
 SHIFT = re.compile(r"Pert\. #\s*(\d+): Fermi energy shift \(Ry\) =\s*(\S+)\s+(\S+)$")
 EWALD = re.compile(r"Alpha used in Ewald sum =\s*(\S+)$")
-# phq_summary.f90 and find_mode_sym.f90 write the names of the representations.
+# find_mode_sym.f90 writes the point group and the labels of the modes, phq_summary.f90 the
+# list of the representations. A label holds a name of 15 characters and the activity.
 POINT_GROUP = re.compile(r"Mode symmetry, (.{11}) point group:$")
 NAME = re.compile(r"Representation\s+(\d+)\s+(\d+) modes -(.*)  To be done$")
 LABEL = re.compile(r"freq \(\s*(\d+)-\s*(\d+)\) =\s*\S+  \[cm-1\]   --> (.+)$")
+NAME_WIDTH = 15
 
 
 def expected_counts(case, npert, steps):
@@ -149,7 +159,7 @@ def expected_counts(case, npert, steps):
     if case in METALS and single:
         judged["fermi_shift"] = 2 * sum(single)
     if case not in UNNAMED:
-        judged["names"] = 1 + len(npert) + MODES
+        judged["names"] = 1 + 2 * MODES
     return dict(etot=1, ewald_alpha=1, patterns=len(npert) * square, dyn0=square, rec=len(npert) * square,
                 phi=square, w2=MODES, **judged)
 
@@ -310,33 +320,37 @@ def iterations(output, npert, metal=False):
 
 
 def mode_labels(lines):
-    """Read the point group and the range and label of every mode from the list of print_mode_sym."""
+    """Read the list of print_mode_sym: the point group, the range and label of every mode and its name."""
     lines = list(map(str.strip, lines))
     groups = {match[1] for match in map(POINT_GROUP.match, lines) if match}
     labels = []
+    names = []
     for match in filter(None, map(LABEL.match, lines)):
         first, last = int(match[1]), int(match[2])
         if first != len(labels) + 1 or last < first:
             raise ValueError("unexpected range of modes in the list of their symmetry")
         labels += [f"{first}-{last} {match[3]}"] * (last - first + 1)
-    if len(groups) != 1 or len(labels) != MODES:
+        names += [match[3][:NAME_WIDTH].strip()] * (last - first + 1)
+    if len(groups) != 1 or len(labels) != MODES or not all(names):
         raise ValueError("incomplete list of the symmetry of the modes")
-    return [*groups, *labels]
+    return [*groups, *labels], names
 
 
 def representation_names(output, npert):
-    """Read the point group, the names of the representations and the labels of the modes.
+    """Read the point group, the labels of the modes and the sorted names that they contain.
 
-    Without search_sym the names are blank and the list of the modes is missing.
+    The names in the list of the representations are blank in QE 7.6. Without search_sym the
+    list of the modes is missing.
     """
     found = [match for match in map(NAME.match, map(str.strip, output.splitlines())) if match]
     if [(int(match[1]), int(match[2])) for match in found] != list(enumerate(npert, 1)):
         raise ValueError("unexpected list of representations in the PHonon output")
-    names = [match[3] for match in found]
-    if not any(names) and "Mode symmetry" not in output:
+    if any(match[3] for match in found):
+        raise ValueError("the PHonon output names the patterns, which needs a direct comparison")
+    if "Mode symmetry" not in output:
         return []
-    group, *labels = mode_labels(output.splitlines())
-    return [group, *names, *labels]
+    labels, names = mode_labels(output.splitlines())
+    return [*labels, *sorted(names)]
 
 
 def displacements(info, group):
@@ -466,8 +480,8 @@ def candidate(lines, tr2_ph, metal=False):
     if names or listing:
         if sorted(names) != list(irreps):
             raise ValueError("incomplete names of the representations")
-        group, *labels = mode_labels(listing)
-        labels = [group, *(names[irr] for irr in irreps), *labels]
+        labels, _ = mode_labels(listing)
+        labels += sorted(names[irr] for irr in irreps for _ in range(npert[irr - 1]))
     else:
         labels = []
     # The printed residual decides convergence, so only the last step may pass the threshold.
