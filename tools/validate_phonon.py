@@ -10,8 +10,9 @@ ph.x writes by itself.
 The acceptance below was fixed before the first run. The cells with point symmetry
 were added later, then the cells with the PBE functional and the metals, then the names
 of the representations, then the wave vectors away from the zone center and the new grid
-of k points. The rules of each addition were fixed before any run with it, except for
-the names of the displacement patterns, which QE 7.6 does not print.
+of k points, then the response to an electric field. The rules of each addition were
+fixed before any run with it, except for the names of the displacement patterns, which
+QE 7.6 does not print.
 
 Exact: the q point, the order of the small group of q and its time reversal, the
 number of representations and their dimensions, the number of DFPT iterations of
@@ -55,6 +56,10 @@ rule of the eigenvalues in the direct PW comparison. The matrices in the pattern
 basis are first taken to the Cartesian displacements with the patterns of the program
 that wrote them, u D u^+. The identity patterns leave their elements unchanged.
 
+Electric field: every element of the dielectric tensor and of the effective charges within
+1.0e-5, the five decimals to which ph.x prints the charges. A tensor that the input does
+not request must be absent.
+
 Squared frequencies: within 3.0e-6 * 3 nat / (smallest mass in Ry atomic units),
 in Ry^2. An eigenvalue of the mass-scaled Hermitian matrix moves by at most the
 norm of its perturbation, which this bound takes from the element tolerance. The
@@ -70,11 +75,12 @@ Iteration history: thresh within 1e-3 relative (four printed digits), the residu
 norm sqrt(|ddv_scf|^2) within 1.0e-6 + 1.0e-3 times the reference (a first-order
 quantity limited by the square root of the SCF threshold and by the printed
 digits), the average solver iteration count within 0.05 (one printed decimal) and
-the Ewald alpha within 5e-5 (four printed decimals). Roundoff selects the basis of
-the patterns of a representation of higher dimension. The solver stops each equation
-separately, so the truncation errors below its threshold depend on that basis. The
-history of such a representation, with its Fermi energy shifts, is reported and not
-judged. Its matrices are.
+the Ewald alpha within 5e-5 (four printed decimals). Both programs apply the electric
+field along the crystal axes, so its history follows the same rules, with an exact number
+of iterations. Roundoff selects the basis of the patterns of a representation of higher
+dimension. The solver stops each equation separately, so the truncation errors below its
+threshold depend on that basis. The history of such a representation, with its Fermi
+energy shifts, is reported and not judged. Its matrices are.
 
 Eigenvectors are not compared. Degenerate modes have no unique basis.
 """
@@ -82,7 +88,7 @@ Eigenvectors are not compared. Degenerate modes have no unique basis.
 from collections import Counter
 from fractions import Fraction
 from functools import partial
-from itertools import product
+from itertools import product, repeat
 import math
 import re
 from typing import NamedTuple
@@ -125,6 +131,13 @@ class Cell(NamedTuple):
         """Whether the Fermi energy of the cell moves."""
         return self.metal and self.q == GAMMA
 
+    @property
+    def tensors(self):
+        """The results of the response to an electric field."""
+        if "epsil=.true." not in self.settings:
+            return ()
+        return tuple(TENSORS)[:1 if "zeu=.false." in self.settings else None]
+
 
 # The direct comparison checks the complete SCF observables of the same PW input bytes.
 CASES = {
@@ -159,9 +172,36 @@ CASES = {
     "mgo_pz_sym_x": Cell("mgo-pz-sym", "0.0 0.0 1.0", crystal=48, group=16, star=3,
                          settings="nk1=2, nk2=2, nk3=2"),
     "al2_sym_y": Cell("al2-sym", "0.0 0.5 0.0", crystal=8, group=4, star=2),
+    # The response to an electric field precedes the displacements.
+    "mgo_pz_field": Cell("mgo-pz", settings="epsil=.true."),
+    "si_c2h_field": Cell("si-c2h", crystal=4, group=4, settings="epsil=.true."),
+    "si_nlcc_pbe_field": Cell("si-nlcc-pbe", settings="epsil=.true."),
+    "mgo_sym_field": Cell("mgo-sym", crystal=48, group=48, settings="epsil=.true."),
+    "si_sym_grid_field": Cell("si-sym", crystal=48, group=48,
+                              settings="nk1=3, nk2=3, nk3=3, epsil=.true., zeu=.false."),
 }
 NAT = 2  # atoms in every input cell
 MODES = 3 * NAT
+
+
+class Tensor(NamedTuple):
+    """One result of the response to an electric field, whose first index is the field."""
+
+    record: str  # of qe-pw
+    shape: tuple
+    done: str  # the flag and the tag of the original restart file
+    tag: str
+
+    @property
+    def cells(self):
+        """The one-based indices in Fortran storage order."""
+        return [cell[::-1] for cell in product(*(range(1, size + 1) for size in reversed(self.shape)))]
+
+
+TENSORS = dict(
+    epsilon=Tensor("ph_epsil", (3, 3), "DONE_ELECTRIC_FIELD", "DIELECTRIC_CONSTANT"),
+    zstareu=Tensor("ph_zeu", (3, 3, NAT), "DONE_EFFECTIVE_CHARGE_EU", "EFFECTIVE_CHARGES_EU"),
+)
 PH_INPUT = "tests/ph/gamma.in"
 PHONON = "phonon.in"  # its name in the directory of a run
 # ph.x keeps its restart files under outdir/_ph<image>/<prefix>.phsave and the bands of
@@ -176,6 +216,7 @@ LIMITS = dict(
     dyn0=(MATRIX, 0.0),
     rec=(MATRIX, 0.0),
     phi=(MATRIX, 0.0),
+    **dict.fromkeys(TENSORS, (1.0e-5, 0.0)),
     ewald_alpha=(5.0e-5, 0.0),
     thresh=(0.0, 1.0e-3),
     residual=(1.0e-6, 1.0e-3),
@@ -201,7 +242,7 @@ ACCEPTANCE = dict(
            "representations", "perturbations", "DFPT iterations",
            "alpha_mix at three decimals", "SCF steps", "point group and labels of the modes",
            "multiplicity of each representation among the patterns and the original modes"],
-    history="judged for the representations of dimension one",
+    history="judged for the electric field and the representations of dimension one",
     reported=["frequencies", "history of the other representations"],
     not_compared=["eigenvectors"],
 )
@@ -216,12 +257,17 @@ RECORDS = {
     "ph_dyn0": (2, 0, 2),
     "ph_iter": (2, 0, 4),
     "ph_def": (3, 0, 2),
+    "ph_iter_e": (1, 0, 4),
+    "ph_epsil": (2, 0, 1),
+    "ph_zeu": (3, 0, 1),
     "ph_rec": (3, 0, 2),
     "ph_star": (1, 0, 3),
     "ph_phi": (5, 0, 2),
     "ph_w2": (1, 0, 1),
     "ph_freq": (1, 0, 2),
 }
+# phescf.f90 encloses the iterations of the electric field in this pair of lines.
+FIELD = ("Electric Fields Calculation", "End of electric fields calculation")
 # phqscf.f90, dfpt_kernels.f90, efermi_shift.f90 and d2ionq.f90 write these lines.
 HEADING = re.compile(r"Representation #\s*(\d+) (?:mode #\s*(\d+)|modes #((?:\s*\d+){2,}))$")
 ITERATION = re.compile(r"iter #\s*(\d+) total cpu time :\s*\S+ secs\s+av\.it\.:\s*(\S+)$")
@@ -236,17 +282,21 @@ LABEL = re.compile(r"freq \(\s*(\d+)-\s*(\d+)\) =\s*\S+  \[cm-1\]   --> (.+)$")
 NAME_WIDTH = 15
 
 
-def expected_counts(case, npert, steps, points):
+def expected_counts(case, npert, steps, points, field=0):
     """Observation counts of one case whose representations took the given iterations.
 
-    `points` is the number of k points, with their partners k+q, of the bands that ph.x computes.
+    `points` is the number of k points, with their partners k+q, of the bands that ph.x computes
+    and `field` the number of iterations of the electric field.
     """
     cell = CASES[case]
     square = 2 * MODES * MODES
     single = [count for size, count in zip(npert, steps, strict=True) if size == 1]
+    if cell.tensors:
+        single.append(field)
     judged = dict(iterations=len(single), **dict.fromkeys(STEP_FIELDS, sum(single))) if single else {}
     if cell.shifted and single:
         judged["fermi_shift"] = 2 * sum(single)
+    judged |= {name: math.prod(TENSORS[name].shape) for name in cell.tensors}
     if cell.named:
         judged["names"] = 1 + 2 * MODES
     if cell.nscf:
@@ -270,11 +320,13 @@ def coverage(report):
         for item in results:
             cell = CASES[item["case"]]
             steps, npert, points = (item[key][0] for key in ("iterations", "npert", "points"))
+            field = len(item["field"][0])
             # Away from the zone center every k point has a partner.
             expected = points >= 1 and (cell.q == GAMMA or points % 2 == 0) if cell.nscf else points == 0
             if (len(steps) != len(npert) or any(type(n) is not int or n < 1 for n in (*steps, *npert))
                     or sum(npert) != MODES or item["patterns"]["nsymq"] != cell.group or not expected
-                    or item["measurements"] != expected_counts(item["case"], npert, steps, points)):
+                    or bool(field) != bool(cell.tensors)
+                    or item["measurements"] != expected_counts(item["case"], npert, steps, points, field)):
                 return False
     return True
 
@@ -367,10 +419,24 @@ def partial_matrix(path):
     return matrix(child(root, "PARTIAL_MATRIX"), "PARTIAL_DYN", MODES)
 
 
-def iterations(output, npert, metal=False):
+def field_tensors(path, wanted):
+    """Read the requested tensors of the electric field by their one-based indices."""
+    root = child(document(path), "EF_TENSORS")
+    found = {}
+    for name, tensor in TENSORS.items():
+        if words(root, tensor.done) != [str(name in wanted).lower()]:
+            raise ValueError(f"unexpected state of {tensor.tag} in the PHonon output")
+        if name in wanted:
+            values = numbers(root, tensor.tag, len(tensor.cells))
+            found[name] = dict(zip(tensor.cells, values, strict=True))
+    return found
+
+
+def iterations(output, npert, metal=False, field=False):
     """Read the Ewald parameter and the printed history of every converged representation.
 
-    A metal prints the Fermi energy shift of each perturbation before the iteration.
+    A metal prints the Fermi energy shift of each perturbation before the iteration. With
+    `field` the history of the electric field is the first one.
     """
     alpha = []
     rows = []
@@ -379,12 +445,16 @@ def iterations(output, npert, metal=False):
     done = []
     average = None
     for line in map(str.strip, output.splitlines()):
-        if match := HEADING.match(line):
-            irr = len(rows)
-            first = sum(npert[:irr]) + 1
-            shown = [int(word) for word in (match[2] or match[3]).split()]
-            if (average is not None or pending or len(done) != irr or irr == len(npert) or int(match[1]) != irr + 1
-                    or shown != list(range(first, first + npert[irr]))):
+        match = HEADING.match(line)
+        if match or line == FIELD[0]:
+            irr = len(rows) - field
+            if match and 0 <= irr < len(npert):
+                first = sum(npert[:irr]) + 1
+                shown = [int(word) for word in (match[2] or match[3]).split()]
+                known = int(match[1]) == irr + 1 and shown == list(range(first, first + npert[irr]))
+            else:
+                known = not match and irr == -1
+            if average is not None or pending or len(done) != len(rows) or not known:
                 raise ValueError("unexpected representation in the PHonon output")
             rows.append([])
             shifts.append([])
@@ -394,7 +464,7 @@ def iterations(output, npert, metal=False):
             pending.append((float(match[2]), float(match[3])))
         elif match := ITERATION.match(line):
             if (average is not None or len(done) == len(rows) or int(match[1]) != len(rows[-1]) + 1
-                    or len(pending) != (npert[len(rows) - 1] if metal else 0)):
+                    or len(pending) != (npert[len(rows) - field - 1] if metal else 0)):
                 raise ValueError("unexpected DFPT iteration in the PHonon output")
             average = match[2]
             shifts[-1].append(pending)
@@ -404,15 +474,17 @@ def iterations(output, npert, metal=False):
                 raise ValueError("missing DFPT iteration heading in the PHonon output")
             rows[-1].append((float(match[1]), match[2], float(match[3]), average))
             average = None
-        elif line == "Convergence has been achieved":
-            if average is not None or pending or len(done) == len(rows) or not rows[-1]:
+        elif line in ("Convergence has been achieved", FIELD[1]):
+            # The end of the first history with a field differs from the other reports.
+            if (average is not None or pending or len(done) == len(rows) or not rows[-1]
+                    or (line == FIELD[1]) != (field and len(rows) == 1)):
                 raise ValueError("unexpected convergence report in the PHonon output")
             done.append(len(rows))
         elif line == "No convergence has been achieved":
             raise ValueError("unconverged representation in the PHonon output")
         elif match := EWALD.match(line):
             alpha.append(float(match[1]))
-    if len(alpha) != 1 or len(done) != len(npert) or len(rows) != len(npert):
+    if len(alpha) != 1 or len(done) != len(npert) + field or len(rows) != len(done):
         raise ValueError("incomplete PHonon output")
     return alpha[0], rows, shifts
 
@@ -506,11 +578,14 @@ def original(work, output, cell):
     if integer(info, "QPOINT_NUMBER") != 1 or nsymq != cell.group or minus_q not in ("true", "false"):
         raise ValueError(f"expected one q point with {cell.group} operations")
     npert, u = displacements(info, cell.crystal)
-    alpha, rows, shifts = iterations(output, npert, cell.shifted)
+    field = bool(cell.tensors)
+    alpha, rows, shifts = iterations(output, npert, cell.shifted, field)
     points, fermi = bands(work) if cell.nscf else ([], None)
     return dict(
         bands=points,
         fermi=fermi,
+        field=rows[0] if field else [],
+        tensors=field_tensors(save / "tensors.xml", cell.tensors) if field else {},
         star=star,
         alpha=alpha,
         masses=masses,
@@ -522,8 +597,8 @@ def original(work, output, cell):
         rec=[partial_matrix(save / f"dynmat.1.{irr}.xml") for irr in range(1, len(npert) + 1)],
         phi=phi,
         freq=[tuple(numbers(tail, f"OMEGA.{nu}", 2)) for nu in modes],
-        history=rows,
-        shifts=shifts,
+        history=rows[field:],
+        shifts=shifts[field:],
         names=representation_names(output, npert),
     )
 
@@ -585,6 +660,12 @@ def candidate(lines, tr2_ph, cell):
                               for ipert in range(1, found["ph_npert"][irr,][0] + 1))
     elif found["ph_def"]:
         raise ValueError("unexpected Fermi energy shift")
+    if cell.tensors:
+        required["ph_iter_e"] = product(range(1, max(1, len(found["ph_iter_e"])) + 1))
+        required |= {TENSORS[name].record: TENSORS[name].cells for name in cell.tensors}
+    electric = ("ph_iter_e", *(tensor.record for tensor in TENSORS.values()))
+    if any(found[key] for key in electric if key not in required):
+        raise ValueError("unexpected response to an electric field")
     if bool(states) != cell.nscf:
         raise ValueError("missing or unexpected bands at k and k+q")
     for key, indices in required.items():
@@ -595,6 +676,7 @@ def candidate(lines, tr2_ph, cell):
     if min(npert, default=0) < 1 or sum(npert) != MODES or nsymq < 1 or minus_q not in (0, 1):
         raise ValueError("inconsistent representations of the small group of q")
     history = [[found["ph_iter"][irr, step] for step in range(1, steps[irr] + 1)] for irr in irreps]
+    field = [found["ph_iter_e"][step,] for step in range(1, len(found["ph_iter_e"]) + 1)]
     shifts = [[[found["ph_def"][irr, step, ipert] for ipert in range(1, npert[irr - 1] + 1) if cell.shifted]
                for step in range(1, steps[irr] + 1)] for irr in irreps]
     if names or listing:
@@ -605,13 +687,17 @@ def candidate(lines, tr2_ph, cell):
     else:
         labels = []
     # The printed residual decides convergence, so only the last step may pass the threshold.
-    if any(not 0.0 <= rows[-1][2] < tr2_ph or any(row[2] < tr2_ph for row in rows[:-1]) for rows in history):
+    if any(not 0.0 <= rows[-1][2] < tr2_ph or any(row[2] < tr2_ph for row in rows[:-1])
+           for rows in ([*history, field] if field else history)):
         raise ValueError("DFPT convergence failure or iteration after convergence")
     points, fermi = crystal.candidate("\n".join(states), nscf=True) if cell.nscf else ([], None)
     return dict(
         xq=found["ph_xq"][()],
         bands=points,
         fermi=fermi,
+        field=field,
+        tensors={name: {index: value for index, (value,) in found[TENSORS[name].record].items()}
+                 for name in cell.tensors},
         star=[found["ph_star"][iq,] for iq in range(1, cell.star + 1)],
         alpha=found["ph_ewald_alpha"][()][0],
         nsymq=nsymq,
@@ -681,6 +767,20 @@ def projector(side, irr):
     return cartesian(side["u"], unit, columns)
 
 
+def compare_history(check, left, right, shifts):
+    """Judge the printed iterations of one history with their pairs of Fermi energy shifts."""
+    # Unequal lengths fail below. The common steps still locate the divergence.
+    for (thresh, mix, dr2, average), row, moved in zip(left, right, shifts):
+        for a, b in zip(*moved, strict=True):
+            for x, y in zip(a, b, strict=True):
+                check("fermi_shift", x, y)
+        check("thresh", thresh, row[0])
+        printed(check, "alpha_mix", mix, row[1], digits=3)
+        check("residual", math.sqrt(dr2), math.sqrt(row[2]))
+        printed(check, "averlt", average, row[3], allowed=AVERLT)
+    check.record("iterations", len(left) == len(right), abs(len(left) - len(right)), len(left), len(right))
+
+
 def compare(cases, expected, actual, units):
     failures = []
     results = []
@@ -709,24 +809,19 @@ def compare(cases, expected, actual, units):
             raise ValueError(f"{name}: missing or unexpected names of the representations")
         for left, right in zip(ref["names"], got["names"], strict=True):
             check.record("names", left == right, float(left != right), left, right)
+        if cell.tensors:
+            # No Fermi energy moves in an insulator.
+            compare_history(check, ref["field"], got["field"], repeat(((), ())))
+            for tensor in cell.tensors:
+                for index, value in ref["tensors"][tensor].items():
+                    check(tensor, value, got["tensors"][tensor][index])
         # A displacement that keeps the symmetry of the cell moves the Fermi energy of a metal.
         if cell.shifted and any(max(abs(x) for rows in side["shifts"] for row in rows for z in row for x in z)
                                 < SHIFTED for side in sides):
             raise ValueError(f"{name}: missing Fermi energy shift")
         for irr, (left, right) in enumerate(zip(ref["history"], got["history"], strict=True)):
             if ref["npert"][irr] == 1:
-                # Unequal lengths fail below. The common steps still locate the divergence.
-                shifts = zip(*(side["shifts"][irr] for side in sides))
-                for (thresh, mix, dr2, average), row, moved in zip(left, right, shifts):
-                    for a, b in zip(*moved, strict=True):
-                        for x, y in zip(a, b, strict=True):
-                            check("fermi_shift", x, y)
-                    check("thresh", thresh, row[0])
-                    printed(check, "alpha_mix", mix, row[1], digits=3)
-                    check("residual", math.sqrt(dr2), math.sqrt(row[2]))
-                    printed(check, "averlt", average, row[3], allowed=AVERLT)
-                check.record("iterations", len(left) == len(right), abs(len(left) - len(right)),
-                             len(left), len(right))
+                compare_history(check, left, right, zip(*(side["shifts"][irr] for side in sides)))
             blocks(check, "rec", *(cartesian(side["u"], side["rec"][irr]) for side in sides))
         for left, right in zip(ref["star"], got["star"], strict=True):
             for x, y in zip(left, right, strict=True):
@@ -754,6 +849,9 @@ def compare(cases, expected, actual, units):
                 names=[side["names"] for side in sides],
                 iterations=[[len(rows) for rows in side["history"]] for side in sides],
                 history=[[[list(map(float, row)) for row in rows] for rows in side["history"]] for side in sides],
+                field=[[list(map(float, row)) for row in side["field"]] for side in sides],
+                tensors=[{tensor: [cells[index] for index in sorted(cells)]
+                          for tensor, cells in side["tensors"].items()} for side in sides],
                 fermi_shifts=[side["shifts"] if cell.shifted else [] for side in sides],
                 frequencies=[[list(pair) for pair in side["freq"]] for side in sides],
                 w2=[squares, got["w2"]],
