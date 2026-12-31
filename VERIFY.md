@@ -243,7 +243,7 @@ The cells with PBE and the metals passed in all four build pairs as well, with t
 
 A separate diagnostic run repeated the four cells with degenerate representations at `tr2_ph = 1e-18`. The Cartesian matrices then differ by at most 1.2e-9 Ry/bohr² for `si_sym`, 3.1e-9 Ry/bohr² for `mgo_pz_sym` and 2.3e-8 Ry/bohr² for `mgo_sym`. At `tr2_ph = 1e-14` the two original builds already differ from each other by up to 9.1e-7 Ry/bohr² for `mgo_pz_sym`. The larger differences of the cells with threefold representations are therefore truncation errors of the response iteration. The twofold representations of `al2_sym` agree within 3e-15 Ry/bohr² at both thresholds.
 
-The names of the representations have not been compared yet.
+With `search_sym` the name of the point group and the label of every mode agree in the twelve cells that use it, in all four build pairs. The names of the displacement patterns occur as often as those of the modes. These cells belong to the groups C_1, C_2h, C_4v and O_h. The character tables of the other groups have unit tests but no comparison with the original.
 
 ## Serial electronic states
 

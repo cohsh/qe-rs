@@ -20548,7 +20548,7 @@
       ],
       "source_blob": "430cc4d834c80d7a80124033f5ea63f000b3834a",
       "source_path": "PW/src/find_group.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "find_group",
         "group_name",
@@ -20563,7 +20563,7 @@
       ],
       "source_blob": "46ba34c47b2aa0e2e0068d705dd72ad1223fb6b0",
       "source_path": "PW/src/divide_class.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "divide_class",
         "coniug_mat",
@@ -20590,7 +20590,7 @@
       ],
       "source_blob": "5f153d38943c85ae576856d98ff90f0b35fd23c2",
       "source_path": "PHonon/PH/prepare_sym_analysis.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "prepare_sym_analysis"
       ],
