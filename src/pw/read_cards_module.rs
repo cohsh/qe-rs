@@ -266,3 +266,15 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
     ions.starting_wfc = params.starting_wfc;
     Ok(ions)
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::pw::read_namelists_module::split_input;
+
+    /// The crystal of a pw.x input that uses the bundled potentials.
+    pub(crate) fn crystal(text: &str) -> Result<StationaryIons> {
+        let (params, cards) = split_input(text)?;
+        read_cards(&cards, &params, Path::new("tests/fixtures/upf"))
+    }
+}

@@ -104,14 +104,10 @@ mod tests {
     use crate::constants::tpi;
     use crate::precision::complex_product;
     use crate::pw::electrons::Density;
-    use crate::pw::read_cards_module::read_cards;
-    use crate::pw::read_namelists_module::split_input;
-    use std::path::Path;
+    use crate::pw::read_cards_module::tests::crystal;
 
-    fn crystal(input_dft: &str) -> Result<StationaryIons> {
-        let text = include_str!("../../tests/pw/ar.in").replace("'PZ'", input_dft);
-        let (params, cards) = split_input(&text)?;
-        read_cards(&cards, &params, Path::new("tests/fixtures/upf"))
+    fn argon(input_dft: &str) -> Result<StationaryIons> {
+        crystal(&include_str!("../../tests/pw/ar.in").replace("'PZ'", input_dft))
     }
 
     /// Superposed atomic charges on a uniform background that keeps the
@@ -161,7 +157,7 @@ mod tests {
 
     #[test]
     fn response_is_the_derivative_of_the_exchange_correlation_potential() -> Result<()> {
-        let ions = crystal("'PBE'")?;
+        let ions = argon("'PBE'")?;
         let rho = density(&ions)?;
         let gc = derivatives(&ions, &rho)?;
         let dmuxc = setup_dmuxc(&ions, &rho)?;
@@ -206,7 +202,7 @@ mod tests {
 
     #[test]
     fn kernel_is_hermitian_at_a_general_wave_vector() -> Result<()> {
-        let ions = crystal("'PBE'")?;
+        let ions = argon("'PBE'")?;
         let rho = density(&ions)?;
         let gc = derivatives(&ions, &rho)?;
         let field = |a: f64, b: f64| -> Vec<Z> {
@@ -248,7 +244,7 @@ mod tests {
 
     #[test]
     fn bloch_gradient_and_divergence_of_a_plane_wave_are_exact() -> Result<()> {
-        let ions = crystal("'PZ'")?;
+        let ions = argon("'PZ'")?;
         let ig = 5;
         let g = ions.g_vectors()?[ig];
         let mut a = vec![Z::default(); ions.basis.nnr()];
@@ -291,7 +287,7 @@ mod tests {
 
     #[test]
     fn unported_branches_and_wrong_lengths_are_rejected() -> Result<()> {
-        let ions = crystal("'PZ'")?;
+        let ions = argon("'PZ'")?;
         let rho = ions.potinit()?;
         let mut params = ions.dft.clone();
         assert!(setup_dgc(&ions, &mut params, &rho)?.is_none());
