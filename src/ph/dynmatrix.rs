@@ -7,8 +7,8 @@
 //! runs, so no block of the matrix is reset. The matrices of the star of q
 //! and the frequencies are returned to the caller, which takes the place
 //! of the dynamical-matrix file. The algorithm of a single k point at the
-//! zone center, the single-mode branch, the dielectric and Raman tensors,
-//! the effective charges and the mode-symmetry labels are not included.
+//! zone center, the single-mode branch, the dielectric and Raman tensors
+//! and the effective charges are not included.
 
 #![allow(
     clippy::needless_range_loop,
@@ -16,6 +16,7 @@
 )]
 
 use super::dynamics::transform_blocks;
+use super::find_mode_sym::{ModeLabels, find_mode_sym_new, print_mode_sym};
 use super::geometry::{
     Cartesian, Image, Translations, compact_dyn, hermitian_average, rotate_and_add_dyn,
     scompact_dyn,
@@ -43,7 +44,8 @@ pub type Modes = (Vec<f64>, Vec<[f64; 2]>, Vec<Z>);
 
 impl Phonon<'_> {
     /// Symmetrize the dynamical matrix, generate the matrices of the star
-    /// of q and diagonalize the matrix at q.
+    /// of q and diagonalize the matrix at q. With search_sym also find the
+    /// representations of the normal modes.
     pub fn dynmatrix_new(&mut self) -> Result<(Vec<StarMatrix>, Vec<f64>, Vec<[f64; 2]>, Vec<Z>)> {
         let ions = self.ground.ions;
         let nat = dimension(self.nat)?;
@@ -76,6 +78,34 @@ impl Phonon<'_> {
             &self.amass,
             &mut self.r#dyn,
         )?;
+        if let Some(found) = &mut self.representations {
+            let labels = ModeLabels {
+                rap: &found.rap,
+                sr: &found.sr,
+                tau: &ions.cell.tau,
+                amass: &self.amass,
+                ityp: &ions.cell.ityp,
+            };
+            find_mode_sym_new(
+                &self.r#dyn,
+                &w2,
+                &context,
+                &labels,
+                1,
+                self.control.lgamma_gamma,
+                false,
+                &mut found.num_rap_mode,
+            )?;
+            found.mode_symmetry.clear();
+            print_mode_sym(
+                &w2,
+                &found.num_rap_mode,
+                self.control.lgamma,
+                1,
+                &found.rap,
+                &mut found.mode_symmetry,
+            )?;
+        }
         Ok((matrices, w2, freq, z))
     }
 }

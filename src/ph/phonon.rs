@@ -14,12 +14,13 @@
 //! The ground state is passed in memory, so q=0 needs no non-self-consistent
 //! run. The crystal operations of the ground state are the small group of
 //! q: the displacements are grouped by irreducible representation and the
-//! response is averaged over the group. Without symmetry every Cartesian
-//! displacement is its own representation. Wave vectors away from the zone
-//! center, the real wave-function algorithm of a single k point at the zone
-//! center, tetrahedra, spin polarization, ultrasoft and PAW terms, the
-//! electric-field response, restart files and the mode-symmetry labels are
-//! not included.
+//! response is averaged over the group. With search_sym the displacements
+//! and the normal modes have the names of their representations. Without
+//! symmetry every Cartesian displacement is its own representation. Wave
+//! vectors away from the zone center, the real wave-function algorithm of a
+//! single k point at the zone center, tetrahedra, spin polarization,
+//! ultrasoft and PAW terms, the electric-field response and restart files
+//! are not included.
 
 #![allow(
     non_upper_case_globals,
@@ -31,8 +32,10 @@
 use super::dfpt::{MixPotential, ResponseControl, ResponseSymmetry, setup_dmuxc, shifted_shells};
 use super::dfpt_kernels::{Iteration, dfpt_kernel};
 use super::dfpt_type::{allocate_dfpt_data, dfpt_data_type};
+use super::find_mode_sym::ModeLabels;
 use super::geometry::{Cartesian, Image, Tensor, Translations};
 use super::irreps::{PatternSymmetry, find_irrep, find_irrep_sym};
+use super::prepare_sym_analysis::prepare_sym_analysis;
 use super::response::sgam_lr;
 use super::setup_dgc::setup_dgc;
 use super::sternheimer::{GroundState, ResponseBuffers};
@@ -42,12 +45,14 @@ use crate::diagnostics::QeError;
 use crate::fortran::{Complex64 as Z, FChar};
 use crate::precision::{complex_product, complex_real_product};
 use crate::pw::cartesian_column;
+use crate::pw::divide_class::RapPointGroup;
 use crate::pw::electrons::{Density, Result, Species, StationaryIons};
 use crate::pw::fft_scalar_FFTW::storage;
 use crate::pw::nonlocal::{dimension, phase, product};
 use crate::pw::read_namelists_module::{Section, number, records};
 use crate::pw::rhoc_mod::interp_rhc;
 use crate::pw::self_consistency::ScfResult;
+use crate::pw::symm_base::s_axis_to_cart;
 
 const ZERO: Z = Z { re: 0.0, im: 0.0 };
 
@@ -232,6 +237,21 @@ impl SmallGroup {
     }
 }
 
+/// The irreducible representations of the modes, found with search_sym.
+pub struct ModeRepresentations {
+    /// The point group of the small group of q and its character table.
+    pub rap: RapPointGroup,
+    /// Its rotations in Cartesian axes.
+    pub sr: Vec<Tensor>,
+    /// The number of the representation of each displacement pattern, and
+    /// of each normal mode after dynmatrix_new.
+    pub num_rap_mode: Vec<i32>,
+    /// The name of the representation of each displacement pattern.
+    pub name_rap_mode: Vec<FChar<15>>,
+    /// What print_mode_sym writes about the normal modes.
+    pub mode_symmetry: Vec<u8>,
+}
+
 /// Rust owner of the PHonon module variables of one q point: the
 /// displacement patterns, the form factors at q+G, the projections of the
 /// ground-state orbitals and the dynamical matrix in the pattern basis.
@@ -267,6 +287,7 @@ pub struct Phonon<'a> {
     pub(super) group: SmallGroup,
     /// The matrices of the small group of q in the pattern basis.
     pub(super) patterns: PatternSymmetry,
+    pub(super) representations: Option<ModeRepresentations>,
 }
 
 /// xk + G of the plane waves at the zero-based k point ik, in units of
@@ -377,6 +398,13 @@ impl<'a> Phonon<'a> {
         group.irotmq = images.irotmq;
         let (ft, gi) = (&group.ft[..nsymq], &images.gi[..nsymq]);
         let search_sym = input.search_sym && symmorphic_or_nzb(at, ft, gi)?;
+        let sr = s_axis_to_cart(&group.s[..nsymq], at, bg);
+        let rap = if search_sym {
+            let t_rev = &group.t_rev;
+            Some(prepare_sym_analysis(dimension(nsymq)?, &sr, t_rev, false)?)
+        } else {
+            None
+        };
         let symmetry = (nsymq > 1).then(|| ResponseSymmetry {
             s: group.s[..nsymq].to_vec(),
             ft: ft.to_vec(),
@@ -401,12 +429,19 @@ impl<'a> Phonon<'a> {
             irotmq: group.irotmq,
             minus_q,
         };
+        let labels = rap.as_ref().map(|rap| ModeLabels {
+            rap,
+            sr: &sr,
+            tau: &ions.cell.tau,
+            amass: &input.amass,
+            ityp: &ions.cell.ityp,
+        });
         let nirr = find_irrep(
             &context,
             group.nsym,
             input.lgamma,
             false,
-            search_sym,
+            labels.as_ref(),
             &mut u,
             &mut npert,
             &mut num_rap_mode,
@@ -414,6 +449,13 @@ impl<'a> Phonon<'a> {
         )?;
         let nirr = usize::try_from(nirr)?;
         let patterns = find_irrep_sym(&context, &u, &npert, nirr)?;
+        let representations = rap.map(|rap| ModeRepresentations {
+            rap,
+            sr,
+            num_rap_mode,
+            name_rap_mode,
+            mode_symmetry: Vec::new(),
+        });
         let mut alpha_mix = input.alpha_mix.clone();
         if alpha_mix.len() < input.niter_ph {
             return Err("phq_setup: truncated alpha_mix".into());
@@ -462,6 +504,7 @@ impl<'a> Phonon<'a> {
             alpha: 0.0,
             group,
             patterns,
+            representations,
         })
     }
 
@@ -673,6 +716,9 @@ pub struct PhononOutput {
     pub freq: Vec<[f64; 2]>,
     /// Normalized displacements z(3*nat,3*nat), one column per mode.
     pub z: Vec<Z>,
+    /// The symmetry of the displacement patterns and of the normal modes,
+    /// None without search_sym.
+    pub representations: Option<ModeRepresentations>,
 }
 
 /// Set up and initialize the phonon variables of one q point.
@@ -728,6 +774,7 @@ pub fn do_phonon(
         w2,
         freq,
         z,
+        representations: ph.representations.take(),
     })
 }
 

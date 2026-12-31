@@ -360,6 +360,16 @@ pub(super) fn rotate_index(s: &Rotation, n: [i32; 3]) -> [i32; 3] {
     std::array::from_fn(|i| s[0][i] * n[0] + s[1][i] * n[1] + s[2][i] * n[2])
 }
 
+/// The rotations s in crystal axes as rotations sr in Cartesian axes.
+pub(crate) fn s_axis_to_cart(s: &[Rotation], at: &Lattice, bg: &Lattice) -> Vec<Lattice> {
+    s.iter()
+        .map(|s| {
+            let sb = matmul(*bg, s.map(|col| col.map(f64::from)));
+            matmul(*at, transpose(sb))
+        })
+        .collect()
+}
+
 /// table[isym][jsym] is the one-based index of s(jsym) * s(isym).
 fn multable(s: &[Rotation]) -> Result<[[i32; NROT]; NROT]> {
     let mut table = [[0; NROT]; NROT];
@@ -611,6 +621,7 @@ impl Symmetry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pw::divide_class::compare_mat;
 
     #[test]
     fn point_groups_and_fractional_images_follow_the_atomic_basis() -> Result<()> {
@@ -640,11 +651,18 @@ mod tests {
     }
 
     #[test]
-    fn hexagonal_mesh_keeps_crystal_weights() -> Result<()> {
+    fn hexagonal_rotations_are_orthogonal_and_the_mesh_keeps_crystal_weights() -> Result<()> {
         let at = [[1., 0., 0.], [-0.5, 3.0f64.sqrt() / 2., 0.], [0., 0., 1.7]];
         let bg = crate::lattice::recips(at[0], at[1], at[2]);
         let group = Symmetry::crystal(at, bg, &[[0.; 3]], &[0], false)?;
         assert_eq!(group.nsym, 24);
+        // The rotation of a(m) is the sum of s(m,k) a(k).
+        let sr = s_axis_to_cart(group.rotations(), &at, &bg);
+        for (s, sr) in group.rotations().iter().zip(sr) {
+            let image = matmul(at, transpose(s.map(|col| col.map(f64::from))));
+            assert!(compare_mat(&matmul(sr, at), &image));
+            assert!(compare_mat(&matmul(transpose(sr), sr), &CUBIC));
+        }
         let mesh = group.grid([3, 3, 2], [0, 0, 1], false, &bg)?;
         assert!(mesh.nks < 18 && mesh.nks > 1);
         assert!((mesh.wk.unwrap().as_defined_slice()?.iter().sum::<f64>() - 1.).abs() < 1.0e-14);

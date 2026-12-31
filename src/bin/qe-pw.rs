@@ -169,7 +169,9 @@ fn main() -> Result<()> {
 /// One line per value with one-based indices: the q point, the Ewald
 /// alpha, the representations, dyn_rec after dynmat0 and after each
 /// representation in the pattern basis, the iteration history, the
-/// Cartesian matrix phi(i,j,na,nb) at q and the modes.
+/// Cartesian matrix phi(i,j,na,nb) at q and the modes. With search_sym
+/// ph_name_rap is the name of each representation and ph_mode_sym precedes
+/// every line of the original list of the modes with their symmetry.
 fn write_phonon(out: &PhononOutput) {
     let [x, y, z] = out.xq;
     println!("ph_xq {x:.17e} {y:.17e} {z:.17e}");
@@ -255,6 +257,17 @@ fn write_phonon(out: &PhononOutput) {
     for (nu, (w2, [thz, cmm1])) in out.w2.iter().zip(&out.freq).enumerate() {
         println!("ph_w2 {} {w2:.17e}", nu + 1);
         println!("ph_freq {} {thz:.17e} {cmm1:.17e}", nu + 1);
+    }
+    if let Some(found) = &out.representations {
+        let mut imode0 = 0;
+        for (irr, &npert) in out.npert.iter().take(nirr).enumerate() {
+            println!("ph_name_rap {} {}", irr + 1, found.name_rap_mode[imode0]);
+            imode0 += npert as usize;
+        }
+        let listing = String::from_utf8_lossy(&found.mode_symmetry);
+        for line in listing.lines().filter(|line| !line.is_empty()) {
+            println!("ph_mode_sym {line}");
+        }
     }
 }
 
