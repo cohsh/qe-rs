@@ -650,7 +650,7 @@ mod tests {
             Symmetry::crystal(at, bg, &tau, &[0, 0], true)?.rotations()
         );
         let mut tensor = [[1., 0.1, 0.2], [0.1, 4., 0.3], [0.2, 0.3, 7.]];
-        diamond.symmatrix(&mut tensor, &at, &bg)?;
+        diamond.symmatrix(&mut tensor)?;
         for (i, row) in tensor.iter().enumerate() {
             for (j, &v) in row.iter().enumerate() {
                 let target = if i == j { 4. } else { 0. };

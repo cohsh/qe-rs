@@ -605,7 +605,8 @@ pub fn init_us_2_acc(
 enum ProjectorKind {
     Value,
     Radial,
-    Angular(usize),
+    /// The direction of the derivative in Cartesian axes.
+    Angular([f64; 3]),
 }
 
 pub(super) fn gen_us_dj_base(
@@ -616,14 +617,14 @@ pub(super) fn gen_us_dj_base(
     assemble_beta(context, igk, xk, ProjectorKind::Radial)
 }
 
-/// stres_us_k uses unit Cartesian directions, selecting a single component.
+/// The derivative of the spherical harmonics is projected on the vector u.
 pub(super) fn gen_us_dy_base(
     context: ProjectorContext<'_>,
     igk: &[i32],
     xk: [f64; 3],
-    ipol: usize,
+    u: [f64; 3],
 ) -> Result<Vec<Complex64>, ProjectorError> {
-    assemble_beta(context, igk, xk, ProjectorKind::Angular(ipol))
+    assemble_beta(context, igk, xk, ProjectorKind::Angular(u))
 }
 
 /// Center the finite difference on each G+k, with a relative step.
@@ -686,8 +687,18 @@ fn assemble_beta(
     let (gk, mut qg) = k_plus_g(q_, igk_, g)?;
     let lmax2 = (lmaxkb + 1).pow(2);
     let mut ylm = workspace(product(npw_, extent(lmax2))?, ArrayError::AllocationFailure)?;
-    if let ProjectorKind::Angular(ipol) = kind {
-        dylmr2(lmax2, &gk, &qg, &mut ylm, ipol)?;
+    if let ProjectorKind::Angular(u) = kind {
+        // The Cartesian derivatives projected on u. An axis without a
+        // component of u adds nothing.
+        let mut dylm = workspace(ylm.len(), ArrayError::AllocationFailure)?;
+        for (ipol, &component) in u.iter().enumerate() {
+            if component != 0. {
+                dylmr2(lmax2, &gk, &qg, &mut dylm, ipol)?;
+                for (sum, &derivative) in ylm.iter_mut().zip(&dylm) {
+                    *sum += component * derivative;
+                }
+            }
+        }
     } else {
         ylmr2(lmax2, dimension(npw_)?, &gk, &qg, &mut ylm)?;
     }

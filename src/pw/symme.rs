@@ -14,6 +14,9 @@ use crate::ph::symmetry::cartesian;
 use crate::precision::{complex_product, complex_sum};
 use std::collections::BTreeMap;
 
+/// A real tensor whose element (i,j) is \[i\]\[j\].
+type Tensor = [[f64; 3]; 3];
+
 #[derive(Debug)]
 #[allow(non_camel_case_types, reason = "Keep the upstream type name")]
 struct shell_type {
@@ -110,37 +113,69 @@ impl Symmetry {
         Ok(())
     }
 
-    /// Project a real Cartesian tensor onto the point group. PHonon
-    /// uses the same basis transformation for complex 3-by-3 tensors.
-    pub(super) fn symmatrix(
-        &self,
-        matr: &mut [[f64; 3]; 3],
-        at: &[[f64; 3]; 3],
-        bg: &[[f64; 3]; 3],
-    ) -> Result<()> {
-        if self.nsym == 1 {
-            return Ok(());
-        }
+    /// Take a real tensor from Cartesian to crystal axes.
+    pub(crate) fn cart_to_crys(&self, matr: &mut Tensor) -> Result<()> {
+        self.change_axes(matr, -1)
+    }
+
+    /// Take a real tensor from crystal to Cartesian axes.
+    pub(crate) fn crys_to_cart(&self, matr: &mut Tensor) -> Result<()> {
+        self.change_axes(matr, 1)
+    }
+
+    /// PHonon has the same change of axes for complex 3-by-3 tensors.
+    fn change_axes(&self, matr: &mut Tensor, iflg: i32) -> Result<()> {
         let mut tensor = std::array::from_fn(|i| Complex64::from_real(matr[i % 3][i / 3]));
-        crate::ph::geometry::trntnsc(&mut tensor, at, bg, -1)?;
-        let mut work = [Complex64::default(); 9];
-        for s in self.rotations() {
-            for i in 0..3 {
-                for j in 0..3 {
+        crate::ph::geometry::trntnsc(&mut tensor, &self.at, &self.bg, iflg)?;
+        *matr = std::array::from_fn(|i| std::array::from_fn(|j| tensor[i + 3 * j].re));
+        Ok(())
+    }
+
+    /// Average over the operations a tensor in crystal axes. Each operation
+    /// isym rotates the tensor source(isym).
+    fn average<'t>(&self, source: impl Fn(usize) -> &'t Tensor) -> Tensor {
+        let mut work = [[0.; 3]; 3];
+        for (isym, s) in self.rotations().iter().enumerate() {
+            let matr = source(isym);
+            for (i, row) in work.iter_mut().enumerate() {
+                for (j, sum) in row.iter_mut().enumerate() {
                     for k in 0..3 {
                         for l in 0..3 {
-                            work[i + 3 * j].re +=
-                                f64::from(s[k][i] * s[l][j]) * tensor[k + 3 * l].re;
+                            *sum += f64::from(s[k][i] * s[l][j]) * matr[k][l];
                         }
                     }
                 }
             }
         }
-        for z in &mut work {
-            z.re /= self.nsym as f64;
+        work.map(|row| row.map(|x| x / self.nsym as f64))
+    }
+
+    /// Project a real Cartesian tensor matr(i,j) onto the point group.
+    pub(crate) fn symmatrix(&self, matr: &mut Tensor) -> Result<()> {
+        if self.nsym == 1 {
+            return Ok(());
         }
-        crate::ph::geometry::trntnsc(&mut work, at, bg, 1)?;
-        *matr = std::array::from_fn(|i| std::array::from_fn(|j| work[i + 3 * j].re));
+        self.cart_to_crys(matr)?;
+        let work = *matr;
+        *matr = self.average(|_| &work);
+        self.crys_to_cart(matr)
+    }
+
+    /// Symmetrize one real Cartesian tensor tens(i,j,na) per atom, such as
+    /// the effective charges.
+    pub(crate) fn symtensor(&self, tens: &mut [Tensor]) -> Result<()> {
+        storage(tens.len(), self.irt.len())?;
+        if self.nsym == 1 {
+            return Ok(());
+        }
+        for matr in tens.iter_mut() {
+            self.cart_to_crys(matr)?;
+        }
+        let work = tens.to_vec();
+        for (matr, images) in tens.iter_mut().zip(&self.irt) {
+            *matr = self.average(|isym| &work[images[isym] as usize - 1]);
+            self.crys_to_cart(matr)?;
+        }
         Ok(())
     }
 
@@ -197,6 +232,7 @@ fn sym_rho_serial(shells: &Shells, rhog: &mut [Complex64]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lattice::recips;
 
     #[test]
     fn scalar_projection_includes_every_operation_in_the_little_group() {
@@ -220,5 +256,46 @@ mod tests {
         sym_rho_serial(&shells, &mut rho);
         assert_eq!(rho[0], Complex64::from_real(2.));
         assert_eq!(rho[1..], [Complex64::from_real(4.); 6]);
+    }
+
+    #[test]
+    fn atomic_tensors_follow_the_site_symmetry_and_the_exchange_of_atoms() -> Result<()> {
+        // Two atoms along z in a cube: a fourfold axis through both and an
+        // inversion that exchanges them.
+        let cube = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+        let tau = [[0., 0., 0.1], [0., 0., -0.1]];
+        let sym = Symmetry::crystal(cube, cube, &tau, &[0, 0], true)?;
+        assert_eq!(sym.nsym, 16);
+        let mut tens = [
+            [[1., 0.5, 0.25], [-0.5, 3., 2.], [7., -4., 5.]],
+            [[0.; 3], [0., 4., 0.], [0., 0., 1.]],
+        ];
+        sym.symtensor(&mut tens)?;
+        // The transverse elements average over both atoms and both axes.
+        let expected = [[2., 0., 0.], [0., 2., 0.], [0., 0., 3.]];
+        assert_eq!(tens, [expected; 2]);
+        let mut matr = [[1., 0.5, 0.25], [-0.5, 3., 2.], [7., -4., 5.]];
+        sym.symmatrix(&mut matr)?;
+        assert_eq!(matr, [[2., 0., 0.], [0., 2., 0.], [0., 0., 5.]]);
+        assert!(sym.symtensor(&mut tens[..1]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn axes_of_a_tensor_change_there_and_back_in_an_oblique_cell() -> Result<()> {
+        let at = [[1., 0., 0.], [0.5, 1., 0.], [0., 0.25, 2.]];
+        let sym = Symmetry::crystal(at, recips(at[0], at[1], at[2]), &[[0.; 3]], &[0], false)?;
+        let start = [[1., 2., 3.], [4., 5., 6.], [7., 8., 9.]];
+        let mut matr = start;
+        sym.cart_to_crys(&mut matr)?;
+        // The element (1,2) is a(1) T a(2).
+        assert!((matr[0][1] - 2.5).abs() < 1.0e-14);
+        sym.crys_to_cart(&mut matr)?;
+        for (row, original) in matr.iter().zip(start) {
+            for (x, y) in row.iter().zip(original) {
+                assert!((x - y).abs() < 1.0e-13);
+            }
+        }
+        Ok(())
     }
 }

@@ -8,7 +8,7 @@
 use super::becmod::calbec_k;
 use super::electrons::{Density, ElectronicState, Result, StationaryIons};
 use super::fft_scalar_FFTW::storage;
-use super::nonlocal::{Projectors, SiteBlock, dimension, k_plus_g, product};
+use super::nonlocal::{Projectors, SiteBlock, dimension, product};
 use super::self_consistency::ScfResult;
 use super::uspp_init::ProjectorSet;
 use crate::cell::dot;
@@ -81,7 +81,7 @@ impl StationaryIons {
             })
         });
         if let Some(sym) = self.symmetry() {
-            sym.symmatrix(&mut sigma, &self.cell.at, &self.bg)?;
+            sym.symmatrix(&mut sigma)?;
         }
         if sigma.iter().flatten().any(|v| !v.is_finite()) {
             return Err("nonfinite stress".into());
@@ -240,18 +240,13 @@ impl StationaryIons {
         storage(state.wg.len(), product(nbnd, nks)?)?;
         let count = product(lda, nbnd)?;
         storage(state.evc.len(), product(count, nks)?)?;
-        let list = self.basis.klist();
-        let tpiba = tpi / self.cell.alat;
         // Projector storage is species-major. The scalar sum in stres_us_k
         // traverses atoms in input order, so index the same blocks by na.
         let mut sites = self.blocks.clone();
         sites.sort_by_key(|site| site.na);
         for (ik, point) in self.points.iter().enumerate() {
-            let (xk, igk) = list.plane_waves(dimension(ik + 1)?)?;
-            let (mut gk, _) = k_plus_g(xk, igk, self.basis.g())?;
-            for x in gk.iter_mut().flatten() {
-                *x *= tpiba;
-            }
+            let set = self.projector_set(dimension(ik + 1)?)?;
+            let gk = set.gk()?;
             let evc = &state.evc[ik * count..(ik + 1) * count];
             let wg = &state.wg[ik * nbnd..(ik + 1) * nbnd];
             lower(&mut sigmakin, |l, m| {
@@ -263,15 +258,6 @@ impl StationaryIons {
                 }
                 sigma
             });
-            let set = ProjectorSet {
-                basis: &self.basis,
-                cell: &self.cell,
-                species: &self.species,
-                phases: &self.phases,
-                blocks: &self.blocks,
-                igk,
-                xk,
-            };
             let stress = BandStress {
                 p: &point.projectors,
                 set,
@@ -287,8 +273,8 @@ impl StationaryIons {
         sigmakin = sigmakin.map(|row| row.map(|x| e2 / self.omega * x));
         sigmanlc = sigmanlc.map(|row| row.map(|x| -x / self.omega));
         if let Some(sym) = self.symmetry() {
-            sym.symmatrix(&mut sigmakin, &self.cell.at, &self.bg)?;
-            sym.symmatrix(&mut sigmanlc, &self.cell.at, &self.bg)?;
+            sym.symmatrix(&mut sigmakin)?;
+            sym.symmatrix(&mut sigmanlc)?;
         }
         Ok((sigmanlc, sigmakin))
     }
@@ -365,8 +351,11 @@ impl BandStress<'_> {
             add(&dvkb, i, true)?;
         }
         if self.set.species.iter().any(|sp| sp.atom.lmaxkb > 0) {
+            // The unit vectors xyz of the Cartesian axes.
             for i in 0..3 {
-                add(&self.set.gen_us_dy(i)?, i, false)?;
+                let mut u = [0.; 3];
+                u[i] = 1.;
+                add(&self.set.gen_us_dy(u)?, i, false)?;
             }
         }
         for i in 0..3 {

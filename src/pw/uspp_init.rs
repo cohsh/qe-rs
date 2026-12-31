@@ -1,7 +1,11 @@
 //! QE 7.6 PW/src/init_us_2.f90, Copyright (C) 2001-2021 Quantum ESPRESSO
 //! group. GPL-2.0-or-later. Rust translation, 2026-12-30.
 
-use super::nonlocal::{AtomicProjectors, ProjectorError, StructureFactors, init_us_2_acc};
+use super::PwKernelError;
+use super::electrons::StationaryIons;
+use super::nonlocal::{
+    AtomicProjectors, ProjectorError, StructureFactors, init_us_2_acc, k_plus_g,
+};
 use crate::fortran::{Complex64, FArray};
 
 /// One PW call's module variables for the scalar CPU dispatch.
@@ -31,7 +35,7 @@ pub fn init_us_2(
 }
 
 /// Species-major beta columns at one k point. The instantaneous phase
-/// and angular-channel expansion are shared with both stress derivatives.
+/// and angular-channel expansion are shared with both derivatives.
 pub(super) struct ProjectorSet<'a> {
     pub basis: &'a super::hamiltonian::PlaneWaveBasis,
     pub cell: &'a super::electrons::Crystal,
@@ -42,7 +46,34 @@ pub(super) struct ProjectorSet<'a> {
     pub xk: [f64; 3],
 }
 
+impl StationaryIons {
+    /// The projectors of the one-based k point ik.
+    pub(super) fn projector_set(&self, ik: i32) -> Result<ProjectorSet<'_>, PwKernelError> {
+        let (xk, igk) = self.basis.klist().plane_waves(ik)?;
+        Ok(ProjectorSet {
+            basis: &self.basis,
+            cell: &self.cell,
+            species: &self.species,
+            phases: &self.phases,
+            blocks: &self.blocks,
+            igk,
+            xk,
+        })
+    }
+}
+
 impl ProjectorSet<'_> {
+    fn tpiba(&self) -> f64 {
+        crate::constants::tpi / self.cell.alat
+    }
+    /// The plane waves k+G in inverse bohr.
+    pub fn gk(&self) -> Result<Vec<[f64; 3]>, ProjectorError> {
+        let (mut gk, _) = k_plus_g(self.xk, self.igk, self.basis.g())?;
+        for x in gk.iter_mut().flatten() {
+            *x *= self.tpiba();
+        }
+        Ok(gk)
+    }
     fn assemble(
         &self,
         generate: impl Fn(ProjectorContext<'_>) -> Result<Vec<Complex64>, ProjectorError>,
@@ -56,7 +87,7 @@ impl ProjectorSet<'_> {
                 g: self.basis.g(),
                 phases: &self.phases[na],
                 tau: self.cell.tau[na],
-                tpiba: crate::constants::tpi / self.cell.alat,
+                tpiba: self.tpiba(),
             })?);
         }
         Ok(columns)
@@ -67,7 +98,7 @@ impl ProjectorSet<'_> {
     pub fn gen_us_dj(&self) -> Result<Vec<Complex64>, ProjectorError> {
         self.assemble(|ctx| super::nonlocal::gen_us_dj_base(ctx, self.igk, self.xk))
     }
-    pub fn gen_us_dy(&self, ipol: usize) -> Result<Vec<Complex64>, ProjectorError> {
-        self.assemble(|ctx| super::nonlocal::gen_us_dy_base(ctx, self.igk, self.xk, ipol))
+    pub fn gen_us_dy(&self, u: [f64; 3]) -> Result<Vec<Complex64>, ProjectorError> {
+        self.assemble(|ctx| super::nonlocal::gen_us_dy_base(ctx, self.igk, self.xk, u))
     }
 }
