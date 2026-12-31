@@ -303,6 +303,7 @@ impl Crystal {
             points: Vec::new(),
             vltot: Vec::new(),
             v_of_0: 0.,
+            amass: Vec::new(),
         };
         ions.hinit1()?;
         Ok(ions)
@@ -315,7 +316,7 @@ pub struct KPoint {
     pub s_diag: Vec<f64>,
 }
 
-pub(super) struct Species {
+pub(crate) struct Species {
     pub atom: AtomicProjectors,
     pub zv: f64,
     pub strf: Vec<Z>,
@@ -329,7 +330,7 @@ pub struct StationaryIons {
     pub cell: Crystal,
     pub pseudo: Vec<PathBuf>,
     pub(super) symmetry: Option<super::symm_base::Symmetry>,
-    pub(super) dft: crate::xc::dft_setting_params::DftSettingParams,
+    pub(crate) dft: crate::xc::dft_setting_params::DftSettingParams,
     pub bg: [[f64; 3]; 3],
     pub basis: PlaneWaveBasis,
     pub omega: f64,
@@ -338,10 +339,10 @@ pub struct StationaryIons {
     pub nbnd: usize,
     pub smearing: Option<Smearing>,
     pub(super) diago_full_acc: bool,
-    pub(super) species: Vec<Species>,
-    pub(super) blocks: Vec<SiteBlock>,
-    pub(super) phases: Vec<super::nonlocal::StructureFactors>,
-    pub(super) core: Option<Density>,
+    pub(crate) species: Vec<Species>,
+    pub(crate) blocks: Vec<SiteBlock>,
+    pub(crate) phases: Vec<super::nonlocal::StructureFactors>,
+    pub(crate) core: Option<Density>,
     pub nspin: usize,
     isk: FArray<i32, 1>,
     pub(super) starting_magnetization: Option<Vec<f64>>,
@@ -349,6 +350,9 @@ pub struct StationaryIons {
     pub points: Vec<std::rc::Rc<KPoint>>,
     pub vltot: Vec<f64>,
     pub v_of_0: f64,
+    /// Atomic masses in amu from ATOMIC_SPECIES, one per species. Empty
+    /// when the cell was not built from input cards.
+    pub amass: Vec<f64>,
 }
 
 /// In QE the convention is set once for the entire species array.
@@ -554,7 +558,12 @@ impl StationaryIons {
         self.core.is_some()
     }
 
-    pub(super) fn site(&self, na: usize) -> &Species {
+    /// Number of crystal symmetries retained by the ground state.
+    pub(crate) fn nsym(&self) -> usize {
+        self.symmetry.as_ref().map_or(1, |group| group.nsym)
+    }
+
+    pub(crate) fn site(&self, na: usize) -> &Species {
         &self.species[self.cell.ityp[na]]
     }
 
@@ -609,7 +618,7 @@ impl StationaryIons {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn action(
+    pub(crate) fn action(
         &self,
         point: &KPoint,
         h: &LocalHamiltonian<'_>,

@@ -55,6 +55,7 @@ pub mod uspp_init;
 pub mod vloc_mod;
 pub mod wavefunctions;
 
+pub(crate) use self::gk_sort::cartesian_column;
 pub use self::{
     allocate_wfc::{AllocateWfcKContext, allocate_wfc_k},
     efermig::{FermiOutput, FermiWarning, efermig},

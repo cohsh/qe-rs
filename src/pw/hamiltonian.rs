@@ -141,10 +141,10 @@ impl PlaneWaveBasis {
     pub fn gstart(&self) -> i32 {
         self.gstart
     }
-    pub(super) fn fft(&self) -> &WaveFft {
+    pub(crate) fn fft(&self) -> &WaveFft {
         &self.fft
     }
-    pub(super) fn nl(&self) -> &[i32] {
+    pub(crate) fn nl(&self) -> &[i32] {
         self.dffts
             .nl
             .as_ref()

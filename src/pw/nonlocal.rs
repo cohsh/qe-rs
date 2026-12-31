@@ -88,7 +88,7 @@ impl std::fmt::Display for ProjectorSetupError {
     }
 }
 
-pub(super) fn dimension(value: usize) -> Result<i32, ProjectorError> {
+pub(crate) fn dimension(value: usize) -> Result<i32, ProjectorError> {
     i32::try_from(value).map_err(|_| ArrayError::SizeOverflow.into())
 }
 
@@ -106,7 +106,7 @@ fn prefix(expected: usize, actual: usize) -> Result<(), ProjectorError> {
 /// Each atom has a contiguous group of beta columns in species-major
 /// order. The species share a real coupling block for equivalent sites.
 #[derive(Clone, Copy)]
-pub(super) struct SiteBlock {
+pub(crate) struct SiteBlock {
     pub na: usize,
     pub ofsbeta: usize,
     pub nh: usize,
@@ -487,7 +487,7 @@ pub(crate) fn phase(arg: f64) -> Complex64 {
 /// zero in the intermediate eigts product survives into init_us_2_acc.
 pub struct StructureFactors {
     pub strf: Vec<Complex64>,
-    products: Vec<Complex64>,
+    pub(crate) products: Vec<Complex64>,
 }
 
 pub fn struc_fact(

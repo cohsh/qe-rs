@@ -152,13 +152,13 @@ impl Section {
     pub(crate) fn real(&mut self, key: &str) -> Result<f64> {
         number(&self.required(key)?)
     }
-    fn optional_real(&mut self, key: &str, default: f64) -> Result<f64> {
+    pub(crate) fn optional_real(&mut self, key: &str, default: f64) -> Result<f64> {
         self.0
             .remove(key)
             .map(|s| number(&s))
             .unwrap_or(Ok(default))
     }
-    fn optional_integer(&mut self, key: &str, default: i32) -> Result<i32> {
+    pub(crate) fn optional_integer(&mut self, key: &str, default: i32) -> Result<i32> {
         if self.0.contains_key(key) {
             self.integer(key)
         } else {
@@ -170,7 +170,7 @@ impl Section {
         self.indexed_reals(name, &mut values)?;
         Ok(values)
     }
-    fn indexed_reals(&mut self, name: &str, values: &mut [f64]) -> Result<bool> {
+    pub(crate) fn indexed_reals(&mut self, name: &str, values: &mut [f64]) -> Result<bool> {
         let mut found = false;
         for (i, x) in values.iter_mut().enumerate() {
             if let Some(value) = self.0.remove(&format!("{name}({})", i + 1)) {

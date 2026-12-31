@@ -34,12 +34,13 @@ fn vector(fields: &[&str]) -> Result<[f64; 3]> {
     Ok([number(fields[0])?, number(fields[1])?, number(fields[2])?])
 }
 
-fn card_atomic_species(input: &mut Records<'_>) -> Result<(String, String)> {
+fn card_atomic_species(input: &mut Records<'_>) -> Result<(String, f64, String)> {
     let fields = row(input, 3)?;
-    if number(fields[1])? <= 0. {
+    let mass = number(fields[1])?;
+    if mass <= 0. {
         return Err("invalid mass".into());
     }
-    Ok((fields[0].to_string(), fields[2].to_string()))
+    Ok((fields[0].to_string(), mass, fields[2].to_string()))
 }
 
 fn card_atomic_positions(input: &mut Records<'_>, nat: usize) -> Result<Vec<(String, [f64; 3])>> {
@@ -125,6 +126,7 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
         .collect::<Vec<_>>()
         .into_iter();
     let (mut species, mut positions, mut points, mut vectors) = (None, None, None, None);
+    let mut amass = Vec::new();
     while let Some(line) = input.next() {
         let lower = line.to_ascii_lowercase();
         let mut fields = lower.split_whitespace();
@@ -140,10 +142,11 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
             "atomic_species" if species.is_none() && mode.is_empty() => {
                 let mut table = Vec::new();
                 for _ in 0..params.ntyp {
-                    let (label, file) = card_atomic_species(&mut input)?;
+                    let (label, mass, file) = card_atomic_species(&mut input)?;
                     if table.iter().any(|(name, _)| name == &label) {
                         return Err("duplicate atomic species".into());
                     }
+                    amass.push(mass);
                     table.push((label, run.join(&params.pseudo_dir).join(file)));
                 }
                 species = Some(table)
@@ -254,7 +257,7 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
         gcutw: ecutwfc / tpiba2,
         gcutm: cutoff.dual * ecutwfc / tpiba2,
     };
-    cell.setup(
+    let mut ions = cell.setup(
         upf,
         params.smearing,
         params.starting_magnetization.clone(),
@@ -263,5 +266,7 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
         klist,
         symmetry,
         None,
-    )
+    )?;
+    ions.amass = amass;
+    Ok(ions)
 }

@@ -44,7 +44,7 @@ pub struct ForceContributions {
 impl StationaryIons {
     /// QE starts from different trial values and requests different bounds
     /// in ewald and force_ew. Both use the same reciprocal tail estimate.
-    pub(super) fn ewald_alpha(&self, mut alpha: f64, tolerance: f64) -> Result<f64> {
+    pub(crate) fn ewald_alpha(&self, mut alpha: f64, tolerance: f64) -> Result<f64> {
         loop {
             alpha -= 0.1;
             if alpha <= 0. {
@@ -93,23 +93,45 @@ impl StationaryIons {
         mut visit: impl FnMut(usize, usize, f64, [f64; 3]),
     ) -> Result<()> {
         let alat = self.cell.alat;
-        let mut r = [[0.; 3]; 50];
-        let mut r2 = [0.; 50];
         let rmax = if include_self {
             4. / alpha.sqrt() / alat
         } else {
             5. / (alpha.sqrt() * alat)
         };
+        self.pair_shells(rmax, 50, include_self, |na, nb, _, r2, r| {
+            visit(na, nb, r2.sqrt() * alat, r)
+        })
+    }
+
+    /// Lattice shells of every ordered ion pair inside rmax, in rgen
+    /// order. The visitor receives the pair, dtau, the squared length and
+    /// the shifted lattice vector, all in units of alat.
+    pub(crate) fn pair_shells(
+        &self,
+        rmax: f64,
+        mxr: usize,
+        include_self: bool,
+        mut visit: impl FnMut(usize, usize, [f64; 3], f64, [f64; 3]),
+    ) -> Result<()> {
+        let mut r = vec![[0.; 3]; mxr];
+        let mut r2 = vec![0.; mxr];
         for (na, a) in self.cell.tau.iter().enumerate() {
             for (nb, b) in self.cell.tau.iter().enumerate() {
                 if !include_self && na == nb {
                     continue;
                 }
                 let dtau = std::array::from_fn(|i| a[i] - b[i]);
-                let nrm = rgen(dtau, rmax, 50, self.cell.at, self.bg, &mut r, &mut r2)?;
+                let nrm = rgen(
+                    dtau,
+                    rmax,
+                    dimension(mxr)?,
+                    self.cell.at,
+                    self.bg,
+                    &mut r,
+                    &mut r2,
+                )?;
                 for n in 0..nrm {
-                    let rr = r2[n].sqrt() * alat;
-                    visit(na, nb, rr, r[n]);
+                    visit(na, nb, dtau, r2[n], r[n]);
                 }
             }
         }

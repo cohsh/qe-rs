@@ -26,7 +26,7 @@ pub struct WaveFft {
     axes: [LinePlan; 3],
 }
 
-pub(super) fn storage(actual: usize, expected: usize) -> Result<(), PwKernelError> {
+pub(crate) fn storage(actual: usize, expected: usize) -> Result<(), PwKernelError> {
     if actual != expected {
         return Err(ArrayError::LengthMismatch { expected, actual }.into());
     }
@@ -83,7 +83,7 @@ impl WaveFft {
         self.transform(f, isign, true)
     }
 
-    pub(super) fn cfft3d(&self, f: &mut [Complex64], isign: i32) -> Result<(), PwKernelError> {
+    pub(crate) fn cfft3d(&self, f: &mut [Complex64], isign: i32) -> Result<(), PwKernelError> {
         self.transform(f, isign, false)
     }
 

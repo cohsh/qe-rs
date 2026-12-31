@@ -9,7 +9,7 @@ use crate::fortran::{ArrayError, FArray};
 use crate::sort::hpsort_eps;
 
 /// A Cartesian column using the one-based dummy subscripts of QE.
-pub(super) fn cartesian_column(
+pub(crate) fn cartesian_column(
     vectors: &FArray<f64, 2>,
     column: i32,
 ) -> Result<[f64; 3], ArrayError> {

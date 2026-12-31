@@ -20,7 +20,7 @@ pub(super) fn init_tab_rhc(atom: &AtomicProjectors, qmax_: f64, omega: f64) -> R
     radial_transform(atom, qmax_, omega, &radial, fpi)
 }
 
-pub(super) fn interp_rhc(tab_rhc: &[f64], gl: &[f64], tpiba2: f64) -> Result<Vec<f64>> {
+pub(crate) fn interp_rhc(tab_rhc: &[f64], gl: &[f64], tpiba2: f64) -> Result<Vec<f64>> {
     Ok(interpolate_shells(tab_rhc, gl, tpiba2, false)?)
 }
 

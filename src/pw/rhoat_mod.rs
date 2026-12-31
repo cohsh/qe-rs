@@ -60,9 +60,11 @@ fn interp_rhoat(tab_rhoat: &[f64], gl: &[f64], tpiba2: f64) -> Result<Vec<f64>> 
     Ok(interpolate_shells(tab_rhoat, gl, tpiba2, false)?)
 }
 
-pub(super) struct CoreShells {
+pub(crate) struct CoreShells {
     pub rhocg: Vec<f64>,
     pub drhocg: Vec<f64>,
+    /// Radial table shared with interpolations at shifted wave vectors.
+    pub tab_rhc: Vec<f64>,
 }
 
 pub(super) fn density_shells(
@@ -74,10 +76,11 @@ pub(super) fn density_shells(
 ) -> Result<(Vec<f64>, Option<CoreShells>)> {
     let rhoatg = interp_rhoat(&init_tab_rhoat(atom, qmax, omega)?, gl, tpiba2)?;
     let rhocg = if atom.upf.nlcc.ok_or("missing core correction flag")? {
-        let tab = init_tab_rhc(atom, qmax, omega)?;
+        let tab_rhc = init_tab_rhc(atom, qmax, omega)?;
         Some(CoreShells {
-            rhocg: interp_rhc(&tab, gl, tpiba2)?,
-            drhocg: interp_drhc(&tab, gl, tpiba2)?,
+            rhocg: interp_rhc(&tab_rhc, gl, tpiba2)?,
+            drhocg: interp_drhc(&tab_rhc, gl, tpiba2)?,
+            tab_rhc,
         })
     } else {
         None
