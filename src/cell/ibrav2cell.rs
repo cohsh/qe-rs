@@ -7,7 +7,7 @@ use super::{
 };
 use crate::constants::pi;
 use crate::fortran::stream::{Result, prompt};
-use crate::pw::read_namelists_module::{Section, records};
+use crate::pw::read_namelists_module::Section;
 use std::io::{BufRead, Write};
 
 type Basis = [[f64; 3]; 3];
@@ -40,14 +40,7 @@ pub(super) fn rot(alpha: f64, beta: f64, gamma: f64) -> Basis {
 
 /// Both lattice tools consume precisely one SYSTEM section.
 pub(super) fn read_system(input: &mut impl BufRead) -> Result<Section> {
-    let mut text = String::new();
-    for line in input.lines() {
-        text.push_str(&records(&line?)?);
-        if text.contains('/') {
-            break;
-        }
-    }
-    Section::read(&mut text.as_str(), "system")
+    Section::from_input(input, "system")?.ok_or_else(|| "expected a namelist".into())
 }
 
 /// Use the same indexed numeric SYSTEM entries as the PW reader. The

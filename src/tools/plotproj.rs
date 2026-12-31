@@ -20,7 +20,7 @@ use std::{
 
 fn skip(file: &mut RecordFile, n: usize) -> Result<()> {
     for _ in 0..n {
-        file.read_record().ok_or("incomplete header")?;
+        stream::skip_record(file)?;
     }
     Ok(())
 }

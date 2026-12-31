@@ -39,28 +39,40 @@ impl WaveFft {
             return Err(PwKernelError::UnsupportedMpi);
         }
         let dims = [dfft.nr1, dfft.nr2, dfft.nr3];
-        if dfft.lgamma || dims != [dfft.nr1x, dfft.nr2x, dfft.nr3x] || dims.iter().any(|&n| n <= 0)
-        {
+        if dfft.lgamma || dims != [dfft.nr1x, dfft.nr2x, dfft.nr3x] {
             return Err(PwKernelError::UnsupportedWaveGrid);
         }
-        let nnr = dfft
-            .nr1
-            .checked_mul(dfft.nr2)
-            .and_then(|n| n.checked_mul(dfft.nr3))
+        let mut fft = Self::dense(dfft.nr1, dfft.nr2, dfft.nr3)?;
+        fft.do_fft_z.fill(false);
+        fft.do_fft_y.fill(false);
+        // All G inside the supplied sphere can support a selected k+G.
+        let nl = dfft.nl.as_ref().ok_or(PwKernelError::Unallocated("nl"))?;
+        for &i in nl.as_defined_slice()? {
+            if i < 1 || i as usize > fft.nnr {
+                return Err(PwKernelError::UnsupportedWaveGrid);
+            }
+            let stick = (i as usize - 1) % (fft.nx * fft.ny);
+            fft.do_fft_z[stick] = true;
+            fft.do_fft_y[stick % fft.nx] = true;
+        }
+        Ok(fft)
+    }
+
+    /// The transforms of an unpadded grid with every stick active.
+    pub(crate) fn dense(nr1: i32, nr2: i32, nr3: i32) -> Result<Self, PwKernelError> {
+        let dims = [nr1, nr2, nr3];
+        if dims.iter().any(|&n| n <= 0) {
+            return Err(PwKernelError::UnsupportedWaveGrid);
+        }
+        let nnr = nr1
+            .checked_mul(nr2)
+            .and_then(|n| n.checked_mul(nr3))
             .ok_or(PwKernelError::IntegerOverflow)? as usize;
         let [nx, ny, nz] = dims.map(|n| n as usize);
         let mut do_fft_z = workspace(nx * ny, ArrayError::AllocationFailure)?;
         let mut do_fft_y = workspace(nx, ArrayError::AllocationFailure)?;
-        // All G inside the supplied sphere can support a selected k+G.
-        let nl = dfft.nl.as_ref().ok_or(PwKernelError::Unallocated("nl"))?;
-        for &i in nl.as_defined_slice()? {
-            if i < 1 || i as usize > nnr {
-                return Err(PwKernelError::UnsupportedWaveGrid);
-            }
-            let stick = (i as usize - 1) % (nx * ny);
-            do_fft_z[stick] = true;
-            do_fft_y[stick % nx] = true;
-        }
+        do_fft_z.fill(true);
+        do_fft_y.fill(true);
         let axes = [LinePlan::new(nx)?, LinePlan::new(ny)?, LinePlan::new(nz)?];
         Ok(Self {
             nx,
@@ -246,6 +258,29 @@ impl LinePlan {
 #[cfg(test)]
 mod line_tests {
     use super::*;
+
+    #[test]
+    fn a_dense_grid_transforms_every_stick() {
+        let fft = WaveFft::dense(2, 3, 4).unwrap();
+        let mut full: Vec<_> = (0..24)
+            .map(|i| Complex64 {
+                re: f64::from(i * i % 7),
+                im: f64::from(i % 5),
+            })
+            .collect();
+        let mut sparse = full.clone();
+        fft.cfft3d(&mut full, 1).unwrap();
+        fft.cfft3ds(&mut sparse, 1).unwrap();
+        assert_eq!(full, sparse);
+        for (dimensions, error) in [
+            ([0, 1, 1], PwKernelError::UnsupportedWaveGrid),
+            ([7, 1, 1], PwKernelError::UnsupportedWaveGrid),
+            ([i32::MAX, 2, 1], PwKernelError::IntegerOverflow),
+        ] {
+            let [nr1, nr2, nr3] = dimensions;
+            assert_eq!(WaveFft::dense(nr1, nr2, nr3).unwrap_err(), error);
+        }
+    }
 
     #[test]
     fn mixed_radices_match_single_modes_and_preserve_stride_guards() {

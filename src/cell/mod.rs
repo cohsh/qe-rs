@@ -19,6 +19,7 @@ pub use bravais::at2ibrav;
 pub use conversions::{abc2celldm, at2celldm, celldm2abc};
 pub use generation::{LatgenOutput, latgen_lib};
 pub use volume::{VolumeOutput, volume};
+pub(crate) use wrappers::write_info;
 pub use wrappers::{CellOutputEvent, RemakeOutput, latgen, remake_cell};
 
 /// Three Cartesian components in QE source order, without contraction.

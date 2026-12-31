@@ -192,7 +192,8 @@ pub(super) fn write_vectors(
     Ok(())
 }
 
-pub(super) fn write_info(
+/// Print the message of a cell routine in the format of infomsg.
+pub(crate) fn write_info(
     output: &mut impl std::io::Write,
     message: InfoMessage,
 ) -> std::io::Result<()> {

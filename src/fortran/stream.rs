@@ -38,21 +38,32 @@ pub(crate) fn read_reals<const N: usize>(
 ) -> io::Result<(i32, [Option<f64>; N])> {
     let mut values = previous.map(ListValue::Real);
     let status = read_list(input, &mut values)?;
-    Ok((
-        status,
-        values.map(|value| match value {
-            ListValue::Real(real) => real,
-            _ => unreachable!("real input destinations"),
-        }),
-    ))
+    Ok((status, real_values(values)))
 }
 
-pub(crate) fn reals<const N: usize>(input: &mut impl BufRead) -> Result<[f64; N]> {
-    let (status, values) = read_reals(input, [None; N])?;
+fn real_values<const N: usize>(values: [ListValue; N]) -> [Option<f64>; N] {
+    values.map(|value| match value {
+        ListValue::Real(real) => real,
+        _ => unreachable!("real input destinations"),
+    })
+}
+
+fn defined_reals<const N: usize>(status: i32, values: [Option<f64>; N]) -> Result<[f64; N]> {
     if status != 0 || values.contains(&None) {
         return Err("missing or invalid real input".into());
     }
     Ok(values.map(Option::unwrap))
+}
+
+pub(crate) fn reals<const N: usize>(input: &mut impl BufRead) -> Result<[f64; N]> {
+    let (status, values) = read_reals(input, [None; N])?;
+    defined_reals(status, values)
+}
+
+/// One list-directed READ of real numbers from an opened file.
+pub(crate) fn record_reals<const N: usize>(file: &mut RecordFile) -> Result<[f64; N]> {
+    let values = fields(file, None, [None; N].map(ListValue::Real))?;
+    defined_reals(0, real_values(values))
 }
 
 pub(crate) fn prompt(output: &mut impl Write, message: &[u8]) -> io::Result<()> {
@@ -81,11 +92,20 @@ pub(crate) fn record(out: &mut impl Write, fmt: &Format, values: &[f64]) -> Resu
 }
 
 pub(crate) fn integers<const N: usize>(input: &mut impl BufRead) -> Result<[i32; N]> {
-    let mut fields = std::array::from_fn::<_, N, _>(|_| ListValue::Integer(None));
-    let mut values = [0; N];
+    let mut fields = [None; N].map(ListValue::Integer);
     if read_list(input, &mut fields)? != 0 {
         return Err("invalid integer input".into());
     }
+    defined_integers(fields)
+}
+
+/// One list-directed READ of integers from an opened file.
+pub(crate) fn record_integers<const N: usize>(file: &mut RecordFile) -> Result<[i32; N]> {
+    defined_integers(fields(file, None, [None; N].map(ListValue::Integer))?)
+}
+
+fn defined_integers<const N: usize>(fields: [ListValue; N]) -> Result<[i32; N]> {
+    let mut values = [0; N];
     for (value, field) in values.iter_mut().zip(fields) {
         let ListValue::Integer(Some(n)) = field else {
             return Err("missing integer".into());
@@ -131,6 +151,12 @@ pub(crate) fn fields<const N: usize>(
         return Err("invalid data record".into());
     }
     Ok(values)
+}
+
+/// A READ without a list, which passes over one record.
+pub(crate) fn skip_record(file: &mut RecordFile) -> Result<()> {
+    file.read_record().ok_or("missing data record")?;
+    Ok(())
 }
 
 pub(crate) fn read_file(name: &[u8]) -> Result<RecordFile> {

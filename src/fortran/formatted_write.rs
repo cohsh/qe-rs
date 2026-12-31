@@ -6,6 +6,7 @@
 
 use super::format::{Edit, Format, FormatError, FormatErrorKind, RealKind};
 use super::list_read::ListValue;
+use crate::upf::xmltools::list_field;
 
 fn failure(kind: FormatErrorKind) -> FormatError {
     FormatError::new(kind)
@@ -469,6 +470,31 @@ fn execute(
 /// Write external advancing records, including the terminating LF of each one.
 pub fn write_formatted(format: &Format, values: &[ListValue]) -> Result<Vec<u8>, FormatError> {
     execute(format, values, None)
+}
+
+/// One formatted WRITE of integers and then real numbers, with the end of
+/// its last record. The formats are constants of this port.
+pub(crate) fn formatted(format: &str, integers: &[i32], reals: &[f64]) -> String {
+    let integers = integers.iter().map(|&n| ListValue::Integer(Some(n)));
+    let reals = reals.iter().map(|&x| ListValue::Real(Some(x)));
+    let values: Vec<_> = integers.chain(reals).collect();
+    let format = Format::parse(format.as_bytes()).expect("a valid format");
+    let record = write_formatted(&format, &values).expect("values of the types in the format");
+    ascii(record)
+}
+
+/// One list-directed INTEGER with its leading separator.
+pub(crate) fn list_integer(value: usize) -> String {
+    ascii(integer_field(value as i32, 12, None).expect("the width of a default integer"))
+}
+
+/// One list-directed REAL(8) with its leading separator.
+pub(crate) fn list_number(value: f64) -> String {
+    ascii(list_field(value))
+}
+
+fn ascii(field: Vec<u8>) -> String {
+    String::from_utf8(field).expect("numbers are ASCII")
 }
 
 /// Write a scalar CHARACTER internal file, including its trailing blank padding.

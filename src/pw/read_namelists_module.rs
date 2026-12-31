@@ -8,6 +8,7 @@ use super::electrons::Result;
 use super::self_consistency::ScfControl;
 use crate::fortran::list_read::{parse_f64, parse_i32, parse_logical};
 use std::collections::BTreeMap;
+use std::io::BufRead;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -91,6 +92,28 @@ pub(crate) fn records(text: &str) -> Result<String> {
 
 pub(crate) struct Section(pub(crate) BTreeMap<String, String>);
 impl Section {
+    /// Read the namelist `name` from the records of `input` and leave those
+    /// after its slash. Text before the namelist is skipped, and the result
+    /// is None if the input ends without one.
+    pub(crate) fn from_input(input: &mut impl BufRead, name: &str) -> Result<Option<Self>> {
+        let group = format!("&{}", name.to_ascii_lowercase());
+        let mut text = String::new();
+        let mut result = Ok(None);
+        for line in input.lines() {
+            text.push_str(&records(&line?)?);
+            let Some(start) = text.to_ascii_lowercase().find(&group) else {
+                text.clear();
+                continue;
+            };
+            // Until the slash arrives the namelist is incomplete.
+            match Self::read(&mut &text[start..], name) {
+                Ok(section) => return Ok(Some(section)),
+                Err(error) => result = Err(error),
+            }
+        }
+        result
+    }
+
     pub(crate) fn read(text: &mut &str, name: &str) -> Result<Self> {
         let mut fields = BTreeMap::new();
         let mut s = text
@@ -110,10 +133,14 @@ impl Section {
                 *text = tail;
                 break;
             }
-            let n = s
-                .find(|c: char| !c.is_ascii_alphanumeric() && !"_()".contains(c))
+            let mut n = s
+                .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
                 .ok_or("unterminated namelist")?;
-            let key = s[..n].to_ascii_lowercase();
+            // The subscripts of an array element are part of the key.
+            if s[n..].starts_with('(') {
+                n += s[n..].find(')').ok_or("unterminated subscript")? + 1;
+            }
+            let key = s[..n].to_ascii_lowercase().replace(char::is_whitespace, "");
             s = s[n..]
                 .trim_start()
                 .strip_prefix('=')
@@ -129,11 +156,14 @@ impl Section {
                     .find(|c: char| c == ',' || c == '/' || c.is_whitespace())
                     .ok_or("missing namelist end")?;
                 let v = &s[..end];
+                if v.is_empty() {
+                    return Err(format!("missing value of {key}").into());
+                }
                 s = &s[end..];
                 v
             };
-            if value.is_empty() || fields.insert(key.clone(), value.to_owned()).is_some() {
-                return Err(format!("missing or duplicate {key}").into());
+            if fields.insert(key.clone(), value.to_owned()).is_some() {
+                return Err(format!("duplicate {key}").into());
             }
         }
         Ok(Self(fields))
@@ -410,6 +440,23 @@ pub fn read_namelists(text: &mut &str) -> Result<Namelists> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_namelist_of_a_program_leaves_the_cards_after_it() {
+        let text = "title\n&other x=1 /\n &INPUT at( 1, 2 ) = 0.5, file='a/b' ! c\n\
+                    blank = '',, /\n4 4 4\n";
+        let mut input = text.as_bytes();
+        let mut settings = Section::from_input(&mut input, "input").unwrap().unwrap();
+        assert_eq!(settings.real("at(1,2)").unwrap(), 0.5);
+        assert_eq!(settings.required("file").unwrap(), "a/b");
+        assert_eq!(settings.required("blank").unwrap(), "");
+        settings.end().unwrap();
+        assert_eq!(input, b"4 4 4\n");
+        for (text, absent) in [("no namelist\n", true), ("&input x=1\n", false)] {
+            let found = Section::from_input(&mut text.as_bytes(), "input");
+            assert_eq!(found.is_ok_and(|found| found.is_none()), absent);
+        }
+    }
     #[test]
     fn comments_and_quoted_paths_do_not_terminate_a_group() {
         let s = records(" &Control prefix='a!b/c',! comment\npseudo_dir='./' /\nATOMIC_SPECIES")
