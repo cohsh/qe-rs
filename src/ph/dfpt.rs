@@ -1,34 +1,28 @@
-//! DFPT self-consistency for scalar norm-conserving insulators, QE 7.6.
-//! LR_Modules/dfpt_kernels.f90, Copyright (C) 2025-2026 Quantum ESPRESSO
-//! Foundation. LR_Modules/{dfpt_type,mix_pot}.f90, Copyright (C) 2001-2018
-//! Quantum ESPRESSO group. LR_Modules/{dv_of_drho,setup_dmuxc}.f90,
-//! Copyright (C) 2001-2016 Quantum ESPRESSO group. LR_Modules/psymdvscf.f90,
-//! Copyright (C) 2001-2008 Quantum ESPRESSO group. LR_Modules/symdvscf.f90,
-//! Copyright (C) 2001 PWSCF group.
+//! Mixing, symmetrization and exchange-correlation kernel of the linear
+//! response for scalar norm-conserving insulators, QE 7.6.
+//! LR_Modules/mix_pot.f90, Copyright (C) 2001-2018 Quantum ESPRESSO group.
+//! LR_Modules/setup_dmuxc.f90, Copyright (C) 2001-2016 Quantum ESPRESSO
+//! group. LR_Modules/psymdvscf.f90, Copyright (C) 2001-2008 Quantum ESPRESSO
+//! group. LR_Modules/symdvscf.f90, Copyright (C) 2001 PWSCF group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
-//! One spin channel on a single FFT grid. Gradient corrections, the
-//! Martyna-Tuckerman and two-dimensional cutoffs, PAW mixing, metals,
-//! restart records, spatial symmetrization beyond the identity and MPI
-//! reductions are not included. The mixing history that the original
-//! keeps in a scratch file stays in memory with the same arithmetic.
+//! One spin channel on a single FFT grid. Gradient corrections, PAW
+//! mixing, the image of a q point away from the zone center under time
+//! reversal and MPI reductions are not included. The mixing history that
+//! the original keeps in a scratch file stays in memory with the same
+//! arithmetic.
 
 #![allow(
-    non_camel_case_types,
     clippy::too_many_arguments,
     clippy::needless_range_loop,
-    reason = "Keep the original type name, argument lists and loop order"
+    reason = "Keep the original argument lists and loop order"
 )]
 
-use super::response_operators::interleaved;
-use super::sternheimer::{
-    GroundState, ResponseBuffers, sternheimer_kernel, sternheimer_postprocess,
-};
 use crate::blas::{DCOPY, DDOT, DNRM2, DSCAL};
-use crate::constants::{e2, fpi, tpi};
+use crate::constants::tpi;
 use crate::fortran::Complex64 as Z;
 use crate::lapack::indefinite::{DSYTRF, DSYTRI};
-use crate::precision::{complex_product, complex_quotient, complex_sum, real_complex_product};
+use crate::precision::{complex_product, complex_quotient, complex_sum};
 use crate::pw::electrons::{Density, Result, StationaryIons};
 use crate::pw::fft_scalar_FFTW::storage;
 use crate::pw::nonlocal::{dimension, product};
@@ -77,37 +71,6 @@ pub struct ResponseSymmetry {
     pub upert: Vec<Z>,
 }
 
-/// Linear-response densities and potentials of npert perturbations,
-/// each stored as (nnr, nspin_mag = 1, npert).
-pub struct dfpt_data_type {
-    pub npert: usize,
-    pub drhos: Vec<Z>,
-    pub drhop: Vec<Z>,
-    pub dvscfs: Vec<Z>,
-    pub dvscfp: Vec<Z>,
-    /// Response of the core charge on (nnr, npert) when allocated.
-    pub drhoc: Option<Vec<Z>>,
-}
-
-pub fn allocate_dfpt_data(ions: &StationaryIons, npert: usize) -> Result<dfpt_data_type> {
-    let size = product(ions.basis.nnr(), npert)?;
-    Ok(dfpt_data_type {
-        npert,
-        drhos: vec![ZERO; size],
-        drhop: vec![ZERO; size],
-        dvscfs: vec![ZERO; size],
-        dvscfp: vec![ZERO; size],
-        drhoc: None,
-    })
-}
-
-/// Copy the potential response to the wave grid, which is the same grid.
-pub fn dfpt_dvscfp_to_dvscfs(dfpt_data: &mut dfpt_data_type) -> Result<()> {
-    storage(dfpt_data.dvscfs.len(), dfpt_data.dvscfp.len())?;
-    dfpt_data.dvscfs.copy_from_slice(&dfpt_data.dvscfp);
-    Ok(())
-}
-
 /// Derivative of the exchange-correlation potential at the valence plus
 /// core charge of the ground state.
 pub fn setup_dmuxc(ions: &StationaryIons, rho: &Density) -> Result<Vec<f64>> {
@@ -143,75 +106,6 @@ pub(super) fn shifted_shells(ions: &StationaryIons, xq: [f64; 3]) -> Result<Vec<
         .into_iter()
         .map(|gv| (gv[0] + xq[0]).powi(2) + (gv[1] + xq[1]).powi(2) + (gv[2] + xq[2]).powi(2))
         .collect())
-}
-
-/// Replace the density response in dvscf by its Hartree and
-/// exchange-correlation potential, in Ry.
-pub fn dv_of_drho(
-    ions: &StationaryIons,
-    control: &ResponseControl,
-    dvscf: &mut [Z],
-    drhoc: Option<&[Z]>,
-) -> Result<()> {
-    let nnr = ions.basis.nnr();
-    storage(dvscf.len(), nnr)?;
-    let mut dvaux = vec![ZERO; nnr];
-    dv_of_drho_xc(ions, control, &mut dvaux, Some(dvscf), drhoc)?;
-    let fft = ions.basis.fft();
-    fft.cfft3d(dvscf, -1)?;
-    fft.cfft3d(&mut dvaux, -1)?;
-    let qg2 = shifted_shells(ions, control.xq)?;
-    for (ig, &nl) in ions.basis.nl().iter().enumerate() {
-        if qg2[ig] > 1.0e-8 {
-            let j = nl as usize - 1;
-            dvaux[j] = complex_sum(
-                dvaux[j],
-                complex_quotient(
-                    real_complex_product(e2 * fpi, dvscf[j]),
-                    Z::from_real(ions.tpiba2 * qg2[ig]),
-                ),
-            );
-        }
-    }
-    fft.cfft3d(&mut dvaux, 1)?;
-    dvscf.copy_from_slice(&dvaux);
-    Ok(())
-}
-
-/// Add the local-density exchange-correlation response potential of
-/// drho, plus the core response drhoc, to dv.
-pub fn dv_of_drho_xc(
-    ions: &StationaryIons,
-    control: &ResponseControl,
-    dv: &mut [Z],
-    drho: Option<&[Z]>,
-    drhoc: Option<&[Z]>,
-) -> Result<()> {
-    let tpnnr = ions.basis.nnr();
-    storage(dv.len(), tpnnr)?;
-    storage(control.dmuxc.len(), tpnnr)?;
-    let mut drhotot = match drho {
-        Some(drho) => {
-            storage(drho.len(), tpnnr)?;
-            drho.to_vec()
-        }
-        None => vec![ZERO; tpnnr],
-    };
-    if let Some(drhoc) = drhoc {
-        storage(drhoc.len(), tpnnr)?;
-        // nspin_lsda is one.
-        let fac = 1.0 / 1.0;
-        for ir in 0..tpnnr {
-            drhotot[ir] = complex_sum(drhotot[ir], real_complex_product(fac, drhoc[ir]));
-        }
-    }
-    for ir in 0..tpnnr {
-        dv[ir] = complex_sum(dv[ir], real_complex_product(control.dmuxc[ir], drhotot[ir]));
-    }
-    if ions.dft.isgradient {
-        return Err("dv_of_drho_xc: gradient corrections are not ported".into());
-    }
-    Ok(())
 }
 
 /// The SAVEd df and dv history of mix_potential on (ndim, n_iter).
@@ -470,120 +364,6 @@ pub fn symdvscf(control: &ResponseControl, dvtosym: &mut [Z]) -> Result<()> {
     let count = Z::from_real(nsymq as f64);
     for (value, sum) in dvtosym.iter_mut().zip(&dvsym) {
         *value = complex_quotient(*sum, count);
-    }
-    Ok(())
-}
-
-/// One printed line pair of the self-consistency loop.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Iteration {
-    pub iter: i32,
-    pub thresh: f64,
-    pub alpha_mix: f64,
-    pub dr2: f64,
-    pub averlt: f64,
-}
-
-fn store(parts: &[f64], target: &mut [Z]) {
-    for (value, pair) in target.iter_mut().zip(parts.chunks_exact(2)) {
-        *value = Z {
-            re: pair[0],
-            im: pair[1],
-        };
-    }
-}
-
-/// Iterate the Sternheimer solutions and the response potential of npert
-/// perturbations to self-consistency. control.convt reports convergence
-/// and history receives what the original prints at every iteration.
-pub fn dfpt_kernel(
-    ground: &GroundState<'_>,
-    control: &mut ResponseControl,
-    mixer: &mut MixPotential,
-    npert: usize,
-    iter0: i32,
-    buffers: &mut ResponseBuffers,
-    dr2: &mut f64,
-    dfpt_data: &mut dfpt_data_type,
-    history: &mut Vec<Iteration>,
-) -> Result<()> {
-    let ions = ground.ions;
-    let nnr = ions.basis.nnr();
-    let nsolv = 1;
-    let npol = 1;
-    if npert == 0 || dfpt_data.npert != npert {
-        return Err("dfpt_kernel: inconsistent number of perturbations".into());
-    }
-    if control.alpha_mix.len() < control.niter_ph {
-        return Err("dfpt_kernel: truncated alpha_mix".into());
-    }
-    let ndim_pot = product(npert, nnr)?;
-    let mut dvscftmp = vec![ZERO; ndim_pot];
-    let mut thresh = 0.0;
-    let mut averlt = 0.0;
-    let mut all_conv = true;
-    for kter in 1..=control.niter_ph {
-        let iter = dimension(kter)? + iter0;
-        let first_iter = iter == 1;
-        dfpt_data.drhos.fill(ZERO);
-        if first_iter || kter == 1 {
-            thresh = 1.0e-2;
-        } else {
-            thresh = (1.0e-1 * dr2.sqrt()).min(thresh);
-        }
-        sternheimer_kernel(
-            ground,
-            first_iter,
-            false,
-            npert,
-            buffers,
-            thresh,
-            &dfpt_data.dvscfs,
-            &mut all_conv,
-            &mut averlt,
-            &mut dfpt_data.drhos,
-        )?;
-        sternheimer_postprocess(nsolv, dfpt_data)?;
-        if !control.lgamma_gamma {
-            psymdvscf(control, &mut dfpt_data.drhos)?;
-            psymdvscf(control, &mut dfpt_data.drhop)?;
-        }
-        for ipert in 0..npert {
-            let range = ipert * nnr..(ipert + 1) * nnr;
-            dvscftmp[range.clone()].copy_from_slice(&dfpt_data.drhop[range.clone()]);
-            let drhoc = dfpt_data.drhoc.as_ref().map(|drhoc| &drhoc[range.clone()]);
-            dv_of_drho(ions, control, &mut dvscftmp[range], drhoc)?;
-        }
-        let mut vout = interleaved(&dvscftmp);
-        let mut vin = interleaved(&dfpt_data.dvscfp);
-        let mut convt = control.convt;
-        mixer.mix_potential(
-            2 * ndim_pot,
-            &mut vout,
-            &mut vin,
-            control.alpha_mix[kter - 1],
-            dr2,
-            npert as f64 * control.tr2_ph / f64::from(npol),
-            iter,
-            control.nmix_ph,
-            &mut convt,
-        )?;
-        control.convt = convt;
-        store(&vout, &mut dvscftmp);
-        store(&vin, &mut dfpt_data.dvscfp);
-        dfpt_dvscfp_to_dvscfs(dfpt_data)?;
-        // check_all_convt has a single process to compare.
-        *dr2 /= npert as f64;
-        history.push(Iteration {
-            iter,
-            thresh,
-            alpha_mix: control.alpha_mix[kter - 1],
-            dr2: *dr2,
-            averlt,
-        });
-        if control.convt {
-            break;
-        }
     }
     Ok(())
 }

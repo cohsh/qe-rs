@@ -26,10 +26,9 @@
     reason = "Keep the original names, indices and argument lists"
 )]
 
-use super::dfpt::{
-    Iteration, MixPotential, ResponseControl, allocate_dfpt_data, dfpt_data_type, dfpt_kernel,
-    setup_dmuxc, shifted_shells,
-};
+use super::dfpt::{MixPotential, ResponseControl, setup_dmuxc, shifted_shells};
+use super::dfpt_kernels::{Iteration, dfpt_kernel};
+use super::dfpt_type::{allocate_dfpt_data, dfpt_data_type};
 use super::geometry::{Cartesian, Image, Tensor, Translations};
 use super::response::sgam_lr;
 use super::sternheimer::{GroundState, ResponseBuffers};

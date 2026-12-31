@@ -21,7 +21,7 @@
     reason = "Keep the original names, indices and argument lists"
 )]
 
-use super::dfpt::dv_of_drho_xc;
+use super::dv_of_drho_lr::dv_of_drho_xc;
 use super::phonon::{Phonon, kplusg};
 use super::sternheimer::ResponseBuffers;
 use crate::blas::{ZAXPY, ZDOTC, ZGEMM};

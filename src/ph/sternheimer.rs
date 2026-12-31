@@ -1,11 +1,10 @@
 //! Serial Sternheimer solver for scalar norm-conserving insulators, QE 7.6.
-//! LR_Modules/{cgsolve_all,cg_psi,response_kernels}.f90, Copyright (C)
-//! 2001-2018 Quantum ESPRESSO group. LR_Modules/{ch_psi_all,apply_dpot_mod}.f90,
-//! Copyright (C) 2001-2020 Quantum ESPRESSO group. LR_Modules/orthogonalize.f90
-//! and LR_Modules/{setup_nbnd_occ,setup_alpha_pv}.f90, Copyright (C) 2001-2016
-//! Quantum ESPRESSO group. LR_Modules/incdrhoscf_mod.f90, Copyright (C)
-//! 2001-2026 Quantum ESPRESSO group. LR_Modules/cft_wave.f90, Copyright (C)
-//! 2001-2024 Quantum ESPRESSO group.
+//! LR_Modules/{cgsolve_all,cg_psi}.f90, Copyright (C) 2001-2018 Quantum
+//! ESPRESSO group. LR_Modules/ch_psi_all.f90, Copyright (C) 2001-2020 Quantum
+//! ESPRESSO group. LR_Modules/orthogonalize.f90 and
+//! LR_Modules/{setup_nbnd_occ,setup_alpha_pv}.f90, Copyright (C) 2001-2016
+//! Quantum ESPRESSO group. LR_Modules/cft_wave.f90, Copyright (C) 2001-2024
+//! Quantum ESPRESSO group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
 //! Only the branch with fixed occupations, one spin channel, one spinor
@@ -21,8 +20,7 @@
     reason = "Keep the original argument lists, indices and loop order"
 )]
 
-use super::dfpt::dfpt_data_type;
-use super::response_operators::{ResponseBands, apply_dpot, interleaved_dot};
+use super::response_operators::interleaved_dot;
 use crate::blas::ZGEMM;
 use crate::constants::degspin;
 use crate::fortran::Complex64 as Z;
@@ -151,7 +149,7 @@ pub fn setup_alpha_pv(et: &[f64], nbnd: usize, nbnd_occ: &[usize]) -> f64 {
 pub struct KOperator<'a> {
     pub ground: &'a GroundState<'a>,
     pub ik: usize,
-    h: LocalHamiltonian<'a>,
+    pub(super) h: LocalHamiltonian<'a>,
 }
 
 impl<'a> KOperator<'a> {
@@ -171,7 +169,7 @@ impl<'a> KOperator<'a> {
         self.h.g2kin()
     }
 
-    fn bound(&self, ik: usize) -> Result<()> {
+    pub(super) fn bound(&self, ik: usize) -> Result<()> {
         if ik != self.ik {
             return Err("the operator was prepared for another k point".into());
         }
@@ -340,70 +338,6 @@ impl<'a> KOperator<'a> {
             self.h.wave().fwfft_wave(&mut evc_g[..npwq], evc_r)?;
         } else {
             return Err("cft_wave: Wrong value for isw".into());
-        }
-        Ok(())
-    }
-
-    /// Add the density response of one k point to drhoscf.
-    pub fn incdrhoscf(&self, drhoscf: &mut [Z], weight: f64, ik: usize, dpsi: &[Z]) -> Result<()> {
-        self.bound(ik)?;
-        let ground = self.ground;
-        let npwx = ground.npwx();
-        let nnr = ground.ions.basis.nnr();
-        storage(drhoscf.len(), nnr)?;
-        let wgt = 2.0 * weight / ground.ions.omega;
-        let (ikk, ikq) = (ik, ik);
-        let npw = ground.ngk(ikk);
-        let npwq = ground.ngk(ikq);
-        let evc = ground.evc_k(ikk);
-        if dpsi.len() < product(npwx, ground.nbnd_occ[ikk])? {
-            return Err("incdrhoscf: truncated dpsi".into());
-        }
-        let mut dpsic = vec![ZERO; nnr];
-        let mut psi = vec![ZERO; nnr];
-        for ibnd in 0..ground.nbnd_occ[ikk] {
-            let column = ibnd * npwx;
-            self.h
-                .wave()
-                .wave_g2r(&evc[column..column + npw], &mut psi)?;
-            self.h
-                .wave()
-                .wave_g2r(&dpsi[column..column + npwq], &mut dpsic)?;
-            for ir in 0..nnr {
-                drhoscf[ir] = complex_sum(
-                    drhoscf[ir],
-                    complex_product(real_complex_product(wgt, psi[ir].conj()), dpsic[ir]),
-                );
-            }
-        }
-        Ok(())
-    }
-
-    /// dvpsi = dv psi for the first nbnd columns, through real space.
-    pub fn apply_dpot_bands(
-        &self,
-        ik: usize,
-        nbnd: usize,
-        dv: &[Z],
-        psi: &[Z],
-        dvpsi: &mut [Z],
-    ) -> Result<()> {
-        let ground = self.ground;
-        let npwx = ground.npwx();
-        let nnr = ground.ions.basis.nnr();
-        let size = product(npwx, nbnd)?;
-        if psi.len() < size || dvpsi.len() < size {
-            return Err("apply_dpot_bands: inconsistent array extents".into());
-        }
-        let mut psi_r = vec![ZERO; nnr];
-        let mut column = vec![ZERO; npwx];
-        dvpsi[..size].fill(ZERO);
-        for ibnd in 0..nbnd {
-            let range = ibnd * npwx..(ibnd + 1) * npwx;
-            column.copy_from_slice(&psi[range.clone()]);
-            self.cft_wave(ik, &mut column, &mut psi_r, 1)?;
-            apply_dpot(nnr, &mut psi_r, dv, 1, 1, false)?;
-            self.cft_wave(ik, &mut dvpsi[range], &mut psi_r, -1)?;
         }
         Ok(())
     }
@@ -586,133 +520,6 @@ impl ResponseBuffers {
             dpsi: vec![vec![ZERO; size]; records],
         }
     }
-}
-
-/// Solve the Sternheimer equations of npert perturbations at every k
-/// point and accumulate the density response on the wave grid.
-pub fn sternheimer_kernel(
-    ground: &GroundState<'_>,
-    first_iter: bool,
-    time_reversed: bool,
-    npert: usize,
-    buffers: &mut ResponseBuffers,
-    thresh: f64,
-    dvscfins: &[Z],
-    all_conv: &mut bool,
-    avg_iter: &mut f64,
-    drhoout: &mut [Z],
-) -> Result<()> {
-    if time_reversed {
-        return Err("sternheimer_kernel: time-reversed equations are not ported".into());
-    }
-    let ions = ground.ions;
-    let npwx = ground.npwx();
-    let nbnd = ground.nbnd;
-    let nnr = ions.basis.nnr();
-    let nksq = ground.nksq();
-    let size = product(npwx, nbnd)?;
-    storage(dvscfins.len(), product(nnr, npert)?)?;
-    storage(drhoout.len(), product(nnr, npert)?)?;
-    let records = product(nksq, npert)?;
-    storage(buffers.dvpsi.len(), records)?;
-    storage(buffers.dpsi.len(), records)?;
-    let mut aux2 = vec![ZERO; size];
-    let mut dvpsi = vec![ZERO; size];
-    let mut dpsi = vec![ZERO; size];
-    *all_conv = true;
-    let mut tot_num_iter = 0;
-    let mut tot_cg_calls = 0;
-    for ik in 0..nksq {
-        let (ikk, ikq) = (ik, ik);
-        let npwq = ground.ngk(ikq);
-        let (ikmk, ikmkmq) = (ikk, ikq);
-        let evc = ground.evc_k(ikmk);
-        let evq = ground.evc_k(ikmkmq);
-        // init_us_2 and g2_kin at k+q are held by the operator.
-        let operator = KOperator::new(ground, ik)?;
-        let h_diag = ResponseBands {
-            npwx,
-            npwq,
-            npol: 1,
-            nbnd,
-            nbnd_occ: ground.nbnd_occ[ikk],
-        }
-        .h_prec(evq, operator.g2kin(), false, ions.basis.gstart())?;
-        for ipert in 0..npert {
-            let nrec = ipert * nksq + ik;
-            storage(buffers.dvpsi[nrec].len(), size)?;
-            dvpsi.copy_from_slice(&buffers.dvpsi[nrec]);
-            if !first_iter {
-                operator.apply_dpot_bands(
-                    ik,
-                    ground.nbnd_occ[ikk],
-                    &dvscfins[ipert * nnr..(ipert + 1) * nnr],
-                    evc,
-                    &mut aux2,
-                )?;
-                for j in 0..size {
-                    dvpsi[j] = complex_sum(dvpsi[j], aux2[j]);
-                }
-            }
-            operator.orthogonalize(&mut dvpsi, evq, ikmk, ikmkmq, &mut dpsi, npwq, false)?;
-            if first_iter {
-                dpsi.fill(ZERO);
-            } else {
-                storage(buffers.dpsi[nrec].len(), size)?;
-                dpsi.copy_from_slice(&buffers.dpsi[nrec]);
-            }
-            let mut conv_root = true;
-            let mut num_iter = 0;
-            let mut anorm = 0.0;
-            cgsolve_all(
-                |n, h, ah, e, ik, m| operator.ch_psi_all(n, h, ah, e, ik, m),
-                cg_psi,
-                ground.et_k(ikmk),
-                &dvpsi,
-                &mut dpsi,
-                &h_diag,
-                npwx,
-                npwq,
-                thresh,
-                ik,
-                &mut num_iter,
-                &mut conv_root,
-                &mut anorm,
-                ground.nbnd_occ[ikk],
-                1,
-            )?;
-            tot_num_iter += num_iter;
-            tot_cg_calls += 1;
-            if !conv_root {
-                *all_conv = false;
-                eprintln!(
-                    "     kpoint{:4} sternheimer_kernel: root not converged, thresh < {:10.3e}",
-                    ik + 1,
-                    anorm
-                );
-            }
-            buffers.dpsi[nrec].copy_from_slice(&dpsi);
-            operator.incdrhoscf(
-                &mut drhoout[ipert * nnr..(ipert + 1) * nnr],
-                ground.wk(ikk)?,
-                ik,
-                &dpsi,
-            )?;
-        }
-    }
-    *avg_iter = f64::from(tot_num_iter) / f64::from(tot_cg_calls);
-    Ok(())
-}
-
-/// Transfer the response density from the wave grid to the density grid.
-/// The norm-conserving path uses one grid and adds no augmentation.
-pub fn sternheimer_postprocess(nsolv: usize, dfpt_data: &mut dfpt_data_type) -> Result<()> {
-    if nsolv != 1 {
-        return Err("sternheimer_postprocess: paired linear systems are not ported".into());
-    }
-    storage(dfpt_data.drhop.len(), dfpt_data.drhos.len())?;
-    dfpt_data.drhop.copy_from_slice(&dfpt_data.drhos);
-    Ok(())
 }
 
 #[cfg(test)]
