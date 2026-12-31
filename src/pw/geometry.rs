@@ -70,7 +70,7 @@ pub fn trnvecc(u: &mut [Complex64; 3], at: &[[f64; 3]; 3], bg: &[[f64; 3]; 3], i
     }
 }
 
-pub(super) fn residual(x: f64) -> Result<f64, PwKernelError> {
+pub(crate) fn residual(x: f64) -> Result<f64, PwKernelError> {
     Ok(x - f64::from(nint(x)?))
 }
 

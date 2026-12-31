@@ -38,6 +38,9 @@ pub struct Symmetry {
     pub(super) at: Lattice,
     pub(super) bg: Lattice,
     pub(crate) ft: [[f64; 3]; NROT],
+    /// A fractional translation of the identity, which makes the cell a
+    /// supercell of a smaller one. find_sym then finds no other ones.
+    pub(crate) supercell: Option<[f64; 3]>,
     pub(super) fft_fact: [i32; 3],
     pub(crate) s: [Rotation; NROT],
     pub(crate) t_rev: [i32; NROT],
@@ -83,6 +86,7 @@ impl Symmetry {
             s,
             t_rev: [0; NROT],
             ft: [[0.; 3]; NROT],
+            supercell: None,
             irt: vec![[0; NROT]; tau.len()],
             invs: [0; NROT],
             shells: None,
@@ -480,17 +484,20 @@ impl Symmetry {
         accep: f64,
     ) -> Result<[bool; NROT]> {
         let mut sym = [false; NROT];
-        let mut fractional_translations = !nofrac;
-        if fractional_translations {
+        self.supercell = None;
+        if !nofrac {
             for na in 1..ityp.len() {
-                if ityp[na] == ityp[0]
-                    && checksym(ityp, xau, xau, &translation(xau[na], xau[0])?, accep)?.is_some()
-                {
-                    fractional_translations = false;
+                if ityp[na] != ityp[0] {
+                    continue;
+                }
+                let ft_ = translation(xau[na], xau[0])?;
+                if checksym(ityp, xau, xau, &ft_, accep)?.is_some() {
+                    self.supercell = Some(ft_);
                     break;
                 }
             }
         }
+        let fractional_translations = !nofrac && self.supercell.is_none();
         self.fft_fact = [1; 3];
         for (irot, rotation) in self.s[..self.nrot].iter().enumerate() {
             let rau = Self::rotate_sites(rotation, xau);
@@ -614,7 +621,7 @@ impl Symmetry {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::pw::divide_class::compare_mat;
     use crate::pw::start_k::StartK;
@@ -626,7 +633,11 @@ mod tests {
     }
 
     /// The points of an automatic grid as setup leaves them.
-    fn reduced(group: &Symmetry, nk: [i32; 3], k: [i32; 3]) -> Result<KlistState> {
+    pub(in crate::pw) fn reduced(
+        group: &Symmetry,
+        nk: [i32; 3],
+        k: [i32; 3],
+    ) -> Result<KlistState> {
         let mut start = StartK::default();
         assert!(start.reset_grid(nk[0], nk[1], nk[2], k[0], k[1], k[2]));
         let mut list = start.starting_points(group.nrot, group, false)?;

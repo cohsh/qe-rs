@@ -99,6 +99,17 @@ pub(crate) fn integers<const N: usize>(input: &mut impl BufRead) -> Result<[i32;
     defined_integers(fields)
 }
 
+/// One list-directed READ of a vector and of the integer that belongs to it.
+pub(crate) fn vector_and_integer(input: &mut impl BufRead) -> Result<([f64; 3], i32)> {
+    let mut values = [None; 4].map(ListValue::Real);
+    values[3] = ListValue::Integer(None);
+    let status = read_list(input, &mut values)?;
+    let [x, y, z, ListValue::Integer(Some(n))] = values else {
+        return Err("missing integer after a vector".into());
+    };
+    Ok((defined_reals(status, real_values([x, y, z]))?, n))
+}
+
 /// One list-directed READ of integers from an opened file.
 pub(crate) fn record_integers<const N: usize>(file: &mut RecordFile) -> Result<[i32; N]> {
     defined_integers(fields(file, None, [None; N].map(ListValue::Integer))?)

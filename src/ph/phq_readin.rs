@@ -9,8 +9,7 @@ use super::geometry::Cartesian;
 use super::io_dyn_mat::has_xml;
 use super::phonon::maxter;
 use super::response::{generate_k_along_lines, generate_k_in_plane};
-use crate::fortran::list_read::ListValue;
-use crate::fortran::stream::{integers, read_list, reals};
+use crate::fortran::stream::{integers, reals, vector_and_integer};
 use crate::pw::electrons::Result;
 use crate::pw::nonlocal::dimension;
 use crate::pw::read_namelists_module::{Section, records};
@@ -62,19 +61,8 @@ fn read_q_list(unit: &mut &[u8], q2d: bool, q_in_band_form: bool) -> Result<Vec<
     let [nqaux] = integers(unit)?;
     let (mut xqaux, mut wqaux) = (Vec::new(), Vec::new());
     for _ in 0..nqaux {
-        let mut values = [None; 3].map(ListValue::Real).to_vec();
-        values.push(ListValue::Integer(None));
-        read_list(unit, &mut values)?;
-        let [
-            ListValue::Real(Some(x)),
-            ListValue::Real(Some(y)),
-            ListValue::Real(Some(z)),
-            ListValue::Integer(Some(wq)),
-        ] = values[..]
-        else {
-            return Err("missing component of a q point".into());
-        };
-        xqaux.push([x, y, z]);
+        let (xq, wq) = vector_and_integer(unit)?;
+        xqaux.push(xq);
         wqaux.push(wq);
     }
     if q2d {

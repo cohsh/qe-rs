@@ -3,6 +3,8 @@
 //! - `PHonon/PH/elphon.f90`, Copyright (C) 2001-2018 Quantum ESPRESSO group.
 //!   Rust translation of `dos_ef`, 2026-12-30.
 
+#[allow(non_snake_case, reason = "Preserve the original routine name")]
+mod a2Fdos;
 mod apply_dpot_mod;
 pub mod dfpt;
 pub mod dfpt_kernels;
@@ -28,11 +30,13 @@ mod io_dyn_mat_old;
 pub mod irreps;
 pub mod lambda;
 mod localdos_mod;
+pub mod matdyn;
 pub mod phescf;
 pub mod phonon;
 mod phq_readin;
 pub mod prepare_sym_analysis;
 mod q_points;
+mod readfc;
 pub mod response;
 pub mod response_kernels;
 pub mod response_operators;
@@ -42,6 +46,7 @@ mod run_nscf;
 mod set_small_group_of_q;
 pub mod setup_dgc;
 mod setup_nscf;
+mod setupmat;
 pub mod sternheimer;
 pub mod symmetry;
 mod write_eigenvectors;

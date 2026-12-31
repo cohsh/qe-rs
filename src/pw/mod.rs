@@ -43,6 +43,7 @@ pub mod io_base;
 mod iweights;
 mod kinetic;
 pub mod klist;
+pub mod ktetra;
 pub mod mix;
 pub mod move_ions;
 pub mod nonlocal;

@@ -22,7 +22,7 @@ use crate::pw::divide_class::RapPointGroup;
 use crate::pw::electrons::{Result, StationaryIons};
 use crate::pw::nonlocal::dimension;
 use crate::pw::random_numbers::RandomNumbers;
-use crate::pw::symm_base::s_axis_to_cart;
+use crate::pw::symm_base::{self, s_axis_to_cart};
 
 /// Rust owner for the lr_symm_base variables of one q point. The small
 /// group of q consists of the first nsymq operations of the crystal.
@@ -40,10 +40,21 @@ impl SmallGroup {
     /// Search for the small group of q and put its operations first in
     /// ions. The order does not change when they already are.
     pub fn new(ions: &mut StationaryIons, xq: Cartesian, lgamma: bool) -> Result<Self> {
-        let (nsymq, _, minus_q) = set_small_group_of_q(&mut ions.symmetry, &ions.cell.tau, xq, 0)?;
-        let view = ions.symmetry.view();
+        Self::search(&mut ions.symmetry, &ions.cell.tau, xq, lgamma)
+    }
+
+    /// The same search for a crystal given by its operations and by the
+    /// positions of its atoms.
+    pub fn search(
+        symmetry: &mut symm_base::Symmetry,
+        tau: &[Cartesian],
+        xq: Cartesian,
+        lgamma: bool,
+    ) -> Result<Self> {
+        let (nsymq, _, minus_q) = set_small_group_of_q(symmetry, tau, xq, 0)?;
+        let view = symmetry.view();
         // Calculate rtau with the new symmetry order.
-        let rtau = sgam_lr(&view, ions.symmetry.atom_images(), &ions.cell.tau)?;
+        let rtau = sgam_lr(&view, symmetry.atom_images(), tau)?;
         let images = set_giq(xq, &view, dimension(nsymq)?, minus_q, lgamma)?;
         Ok(Self {
             nsymq,

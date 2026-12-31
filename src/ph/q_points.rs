@@ -100,16 +100,24 @@ pub fn write_qplot_data(auxdyn: &str, x_q: &[Cartesian], omega_disp: &[Vec<f64>]
 }
 
 fn qplot_data(x_q: &[Cartesian], omega_disp: &[Vec<f64>]) -> Result<String> {
-    let nbnd = omega_disp.first().map_or(0, Vec::len);
+    let w1: Vec<_> = omega_disp
+        .iter()
+        .flatten()
+        .map(|&w2| frequency(w2) * RY_TO_CMM1)
+        .collect();
+    plot_lines(x_q, &w1)
+}
+
+/// The text of a list of q points for the program plotband: the coordinates
+/// of each point, which a fourth number can follow, and the values of its
+/// modes. `values` holds the modes of one point after the other.
+pub(super) fn plot_lines<const N: usize>(x_q: &[[f64; N]], values: &[f64]) -> Result<String> {
+    let nbnd = values.len().checked_div(x_q.len()).unwrap_or(0);
     let sizes = [i32::try_from(nbnd)?, i32::try_from(x_q.len())?];
     let mut iunit = formatted("(' &plot nbnd=',i4,', nks=',i4,' /')", &sizes, &[]);
-    for (xq, omega_disp) in x_q.iter().zip(omega_disp) {
-        iunit.push_str(&formatted("(10x,3f10.6)", &[], xq));
-        let w1: Vec<_> = omega_disp
-            .iter()
-            .map(|&w2| frequency(w2) * RY_TO_CMM1)
-            .collect();
-        iunit.push_str(&formatted("(6f10.4)", &[], &w1));
+    for (xq, values) in x_q.iter().zip(values.chunks(nbnd.max(1))) {
+        iunit.push_str(&formatted("(10x,4f10.6)", &[], xq));
+        iunit.push_str(&formatted("(6f10.4)", &[], values));
     }
     Ok(iunit)
 }

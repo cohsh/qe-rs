@@ -4426,11 +4426,16 @@
     {
       "rust_paths": [
         "src/ph/dynamics.rs",
-        "src/ph/ifconstants.rs"
+        "src/ph/ifconstants.rs",
+        "src/ph/readfc.rs",
+        "src/ph/setupmat.rs",
+        "src/ph/a2Fdos.rs",
+        "src/ph/matdyn.rs",
+        "src/bin/matdyn.rs"
       ],
       "source_blob": "44653a5a41c06e18b8d21713f112cefa32660154",
       "source_path": "PHonon/PH/matdyn.f90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "sp_zeu",
         "sp1",
@@ -4438,9 +4443,25 @@
         "sp3",
         "dos_broad",
         "set_asr",
-        "ws_all"
+        "ws_all",
+        "readfc",
+        "writefc",
+        "readfg",
+        "frc_blk",
+        "setupmat",
+        "q_gen",
+        "check_at",
+        "set_tau",
+        "read_tau",
+        "write_tau",
+        "setgam",
+        "a2Fdos",
+        "dos_gam",
+        "gen_qpoints",
+        "find_representations_mode_q"
       ],
-      "whole_source_implemented": false
+      "whole_source_implemented": false,
+      "translated_program": "matdyn"
     },
     {
       "rust_paths": [
@@ -21023,11 +21044,36 @@
       "translated_program": "dynmat",
       "translated_routines": [],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/setupmat.rs"
+      ],
+      "source_blob": "92099bef279b06687977d8dd0c6a57f7f85f30c5",
+      "source_path": "PW/src/wsweight.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "wsinit",
+        "wsweight"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/ktetra.rs"
+      ],
+      "source_blob": "3f16df1195bbd2317c305b68dcf6d0eccaaf9976",
+      "source_path": "PW/src/tetra.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "tetra_init"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 2400,
+  "standalone_translated_routine_count": 2418,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",
