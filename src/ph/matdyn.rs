@@ -735,6 +735,7 @@ impl Calculation<'_> {
             num_rap_mode: vec![-1; nmodes * nq],
             high_sym: vec![true; nq],
         };
+        // The original does not set the group before the first point. No group has the code zero.
         let (mut code_group, mut code_group_old) = (0, 0);
         let mut previous: Option<Vec<Z>> = None;
         for (n, xq) in q.iter().enumerate() {
