@@ -164,6 +164,49 @@ The collinear PZ case adds eight Al k points for each of two spin channels. The 
 
 An independent Si relaxation starts with one displaced site. Check every fixed-cell BFGS evaluation against the ordered XML step records. Require matching SCF counts, total energy within 2e-9 Ry, positions within 2e-6 bohr and forces within 2e-6 Ry/bohr. In the regression case the two programs use 12, 10, 10 and 9 electronic iterations.
 
+## Gamma-point phonon comparison
+
+This section is a draft. The comparison has not been run and no result is recorded. The inputs, observables and acceptance criteria below were fixed before the first run.
+
+The [phonon driver](tools/validate_phonon.py) runs QE 7.6 `pw.x` and then `ph.x`, and Rust `qe-pw` with `--ph`, in separate fresh directories. Both sides receive the same PW input, UPF and [phonon input](tests/ph/gamma.in) bytes. The original response starts from the files of its own `pw.x` run. The Rust program computes the ground state and the response in one process. Neither program consumes the other program's intermediate results.
+
+The four inputs reuse the [direct PWscf comparison](#direct-pwscf-comparison): the Si cell, the same cell with time reversal between k and -k, Si with a nonlinear core correction and displaced MgO. All four disable point symmetry. The crystal driver checks the complete SCF observables of the same input bytes. Its matrix now includes the time-reversal variant as `si-inv`. The crystal results recorded above predate that input. The phonon input selects the q point (0, 0, 0), `tr2_ph = 1e-14` and the XML dynamical matrix file `dyn.xml`.
+
+Prepare both references with `--phonon`. The helper then also builds the linear-response libraries and `ph.x` and records the hash of that executable. The phonon driver rejects a prepared tree without this record, so rebuild older caches. The crystal driver accepts both kinds of tree and checks every recorded hash.
+
+```sh
+python3 -IB tools/pw_reference.py --source "$QE_REFERENCE" --output "$QE_RS_PW_O0" --optimization O0 --jobs 8 --phonon
+python3 -IB tools/pw_reference.py --source "$QE_REFERENCE" --output "$QE_RS_PW_O3" --optimization O3 --jobs 8 --phonon
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" --case crystal --case phonon --workers-per-case 2
+```
+
+Read every reference observable from what unmodified `ph.x` writes by itself.
+
+| Source | Observable |
+| --- | --- |
+| `_ph0/crystal.phsave/patterns.1.xml` | Number of representations, perturbations of each and displacement patterns |
+| `_ph0/crystal.phsave/dynmat.1.0.xml` | Matrix of the terms that do not depend on the density response, in the pattern basis |
+| `_ph0/crystal.phsave/dynmat.1.<irr>.xml` | Contribution of representation `irr`, including its core-correction term |
+| `dyn.xml` | Masses, Cartesian matrix of the q point and frequencies |
+| Standard output | Ewald parameter and, for every DFPT iteration, the solver threshold, mixing factor, squared residual and average solver iterations |
+
+Without point symmetry both programs take one representation with one perturbation for each Cartesian displacement. Require six such representations and identity patterns in the reference file. The matrices in the pattern basis then compare element by element. A missing tag, an unfinished or unconverged representation and an unknown `ph_` record stop the driver.
+
+Require the same q point, the same SCF stopping iteration and the same number of DFPT iterations for every representation. The mixing factor must agree at its three printed decimals. The final total energy keeps its bound of 2e-9 Ry.
+
+| Observable | Tolerance |
+| --- | ---: |
+| Each real and imaginary matrix element after `dynmat0`, after every representation and in the Cartesian matrix | 3e-6 Ry/bohr² |
+| Squared frequency | 3e-6 × 3 nat / smallest mass, in Ry² |
+| Ewald parameter | 5e-5 |
+| Solver threshold | 1e-3 relative |
+| Residual norm, the square root of the printed squared residual | 1e-6 + 1e-3 × reference |
+| Average solver iterations | 0.05 |
+
+The dynamical matrix is a first-order observable of a ground state converged to 1e-12 Ry and follows the eigenvalue rule of the direct comparison. An eigenvalue of the mass-scaled Hermitian matrix moves by at most the norm of its perturbation. The squared-frequency bound takes that norm from the element tolerance, with the mass in Rydberg atomic units. The reference value is the signed square of the XML frequency, converted with the constants of the pinned module. The residual norm is a first-order quantity limited by the square root of the SCF threshold. The other allowances follow the printed resolution: four decimals for the Ewald parameter, four significant digits for the threshold and the squared residual and one decimal for the average iteration count. Printed decimals are judged in exact rational arithmetic.
+
+The report lists the frequencies of both programs without judging them, because their error has no bound near zero. Eigenvectors are not compared, because degenerate modes have no unique basis. The comparison covers the dynamical matrix at the Gamma point for norm-conserving potentials, one spin channel and fixed occupations without point symmetry. It does not cover other q points, symmetry-reduced representations, metals, the dielectric tensor or effective charges.
+
 ## Serial electronic states
 
 Use a pinned QE 7.6 checkout with the LAPACK dependency initialized. The reference uses the bundled FFT sources, GNU Fortran with preprocessing, and OpenBLAS for reduced LAPACK calls. The default linker flag is `-l:libopenblas.so.0`. Set `QE_RS_DAVIDSON_LAPACK=lapack` for `-llapack -lblas` before the run if using separate reference libraries. Rust uses its own kernels.

@@ -85,6 +85,7 @@ PROBES = {
     "upf_sections": ("upf-sections-probe",),
     "ph_asr": ("ph-asr-probe",),
     "crystal": ("qe-pw",),
+    "phonon": ("qe-pw",),
     "pwi2xsf": ("pwi2xsf",),
     "ibrav2cell": ("ibrav2cell",),
     "cell2ibrav": ("cell2ibrav",),
@@ -179,6 +180,36 @@ def finite_match(left, right, tolerance, *, exact_zero=False):
     """Compare binary64 words relative to one plus the reference magnitude."""
     result = core.compare_f64(left, right, rule=_scaled_rule(tolerance), exact_zero=exact_zero)
     return result.passed, result.error
+
+
+def hex_word(value):
+    return f"{float_bits(value):016x}"
+
+
+class Tally:
+    """Judge each observation of one input by its field rule and keep the evidence."""
+
+    def __init__(self, rules):
+        self.rules = rules
+        self.errors = {}
+        self.counts = {}
+        self.first_difference = {}
+        self.failed = False
+
+    def record(self, field, passed, error, left, right):
+        """Count one decided observation with its absolute error and both encodings."""
+        self.counts[field] = self.counts.get(field, 0) + 1
+        if not passed:
+            if not self.first_difference:
+                self.first_difference.update(field=field, index=self.counts[field] - 1, qe=left, rust=right)
+            self.failed = True
+        if math.isfinite(error):
+            self.errors[field] = max(self.errors.get(field, 0.0), error)
+
+    def __call__(self, field, left, right):
+        """The first value is the reference for both the absolute and the relative bound."""
+        outcome = core.compare_f64(float_bits(left), float_bits(right), rule=self.rules[field], exact_zero=False)
+        self.record(field, outcome.passed, outcome.error, hex_word(left), hex_word(right))
 
 
 def is_nan_bits(value):
@@ -347,7 +378,8 @@ def cargo_binaries(repo, profile, names, env):
 
 def build_group(drivers, env):
     """Build each selected probe once per profile in this verification run."""
-    names = [name for driver in drivers for name in PROBES[driver]]
+    # Several drivers can exercise one program through different options.
+    names = list(dict.fromkeys(name for driver in drivers for name in PROBES[driver]))
     build_env = env.copy()
     set_rust_environment(build_env)
     artifacts = {}

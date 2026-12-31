@@ -1,4 +1,4 @@
-"""Build the pinned serial PWscf and DOS executables in a fresh private tree."""
+"""Build the pinned serial PWscf, DOS and optional PHonon executables in a fresh private tree."""
 
 import argparse
 import json
@@ -6,12 +6,23 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 if __name__ == "__main__" and sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import oracle
 from reference_inventory import pinned_repositories
+
+
+# Metadata key and file under bin of each program whose digest identifies a build.
+# Only a phonon build links and records the last one.
+PROGRAMS = {"executable": "pw.x", "dos": "dos.x", "ph": "ph.x"}
+OPTIONAL = "ph"
+
+
+def programs(phonon):
+    return {key: name for key, name in PROGRAMS.items() if phonon or key != OPTIONAL}
 
 
 def extract(repo, revision, destination):
@@ -30,7 +41,7 @@ def extract(repo, revision, destination):
             raise RuntimeError("could not export the pinned reference")
 
 
-def build(source, output, jobs, optimization):
+def build(source, output, jobs, optimization, phonon=False):
     repos = pinned_repositories(source)
     commits = oracle.pinned_commits()
     output = output.resolve()
@@ -53,19 +64,99 @@ def build(source, output, jobs, optimization):
     ]
     subprocess.run(["./configure", *flags], cwd=output, env=env, check=True)
     # The two required submodules are already materialized from the lock.
-    subprocess.run(["make", "-j", str(jobs), "update_submodule=:", "pw"], cwd=output, env=env, check=True)
-    subprocess.run(["make", "-C", "PP/src", "-j", str(jobs), "update_submodule=:", "dos.x"],
-                   cwd=output, env=env, check=True)
-    exe = output / "bin/pw.x"
+    steps = [((), "pw"), (("-C", "PP/src"), "dos.x")]
+    if phonon:
+        # The top-level target prepares the PW and linear-response libraries
+        # and libph.a. Only ph.x is linked from the PHonon programs.
+        steps += [((), "phlibs"), (("-C", "PHonon/PH"), "ph.x")]
+    for directory, target in steps:
+        subprocess.run(["make", *directory, "-j", str(jobs), "update_submodule=:", target],
+                       cwd=output, env=env, check=True)
     record = dict(
         commits=commits,
         configure=flags,
-        executable=oracle.sha(exe.read_bytes()),
-        dos=oracle.sha((output / "bin/dos.x").read_bytes()),
+        **{key: oracle.sha((output / "bin" / name).read_bytes()) for key, name in programs(phonon).items()},
         make_inc=oracle.sha((output / "make.inc").read_bytes()),
         compiler=subprocess.check_output(["gfortran", "--version"], text=True).splitlines()[0],
     )
     (output / "pw-reference.json").write_text(json.dumps(record, indent=2) + "\n")
+
+
+def prepared(source, root, env, optimization, *, phonon=False):
+    """Return pw.x and the record of a named or freshly built tree after checking its identity."""
+    path = env.get("QE_RS_PW_" + optimization)
+    tree = Path(path).resolve() if path else root / optimization
+    if not path:
+        build(source, tree, oracle.job_count(env[oracle.WORKERS]), optimization, phonon)
+    exe = tree / "bin/pw.x"
+    record = json.loads((tree / "pw-reference.json").read_bytes())
+    # A recorded ph.x is checked even when the comparison does not run it.
+    wanted = programs(phonon or OPTIONAL in record)
+    for key, name in wanted.items():
+        if key not in record:
+            hint = " with --phonon" if key == OPTIONAL else ""
+            raise ValueError(f"the prepared reference has no {name} record, rebuild it{hint}")
+    if (
+        record["commits"] != oracle.pinned_commits()
+        or any(record[key] != oracle.sha(exe.with_name(name).read_bytes()) for key, name in wanted.items())
+        or record["make_inc"] != oracle.sha((tree / "make.inc").read_bytes())
+        or not any(x.startswith("FFLAGS=-" + optimization + " ") for x in record["configure"])
+    ):
+        raise ValueError("invalid reference identity or build flags")
+    return exe, record
+
+
+def compare_programs(validator, description, *, tools, inputs, acceptance, driver, execute, compare,
+                     phonon=False):
+    """Run every input through both reference builds and the selected Rust profiles.
+
+    `inputs(source, report)` returns the files of each case by name. Each run starts in a
+    fresh directory that holds only those files. `execute(name, exe, reference, work, files,
+    env)` returns the observations of one program and `compare(cases, expected, actual)` the
+    comparison record of one build pair. The inputs must be unchanged after every run.
+    """
+    parser = oracle.comparison_parser(description)
+    args, source, compiler, env = oracle.prepare(parser, serial=True, c_locale=True)
+    files = sorted(str(p.relative_to(oracle.PROJECT)) for p in (oracle.PROJECT / "src").rglob("*.rs"))
+    report = oracle.metadata(compiler, env, validator, files)
+    report["comparison_tools_sha256"].update(oracle.source_hashes(("tools/pw_reference.py", *tools)))
+    samples = inputs(source, report)
+    hashes = {name: {k: oracle.sha(v) for k, v in files.items()} for name, files in samples.items()}
+    report.update(
+        cases=len(samples),
+        comparisons=[],
+        inputs=hashes,
+        reference_builds={},
+        corpus_sha256=oracle.sha(json.dumps(hashes, sort_keys=True).encode()),
+        acceptance=acceptance,
+        oracle_driver_sha256=oracle.sha(oracle.pinned_blob(source, driver)),
+    )
+    with tempfile.TemporaryDirectory(prefix="qe-rs-pw-") as folder:
+        root = Path(folder)
+
+        def run(name, exe, reference):
+            with tempfile.TemporaryDirectory(dir=root) as tmp:
+                work = Path(tmp)
+                for filename, data in samples[name].items():
+                    (work / filename).write_bytes(data)
+                result = execute(name, exe, reference, work, samples[name], env)
+                if any((work / f).read_bytes() != v for f, v in samples[name].items()):
+                    raise ValueError("calculation changed its input")
+                return result
+
+        compiled = {}
+        expected = {}
+        for opt in ("O0", "O3"):
+            exe, record = prepared(source, root, env, opt, phonon=phonon)
+            report["reference_builds"][opt] = record
+            key = "-" + opt
+            compiled[key] = (exe, [key, *record["configure"]])
+            expected[key] = oracle.map_cases(lambda name: run(name, exe, True), samples, env)
+        for profile in args.profiles:
+            exe = oracle.build_rust(oracle.PROJECT, profile, oracle.probe_name(validator), env)
+            got = oracle.map_cases(lambda name: run(name, exe, False), samples, env)
+            oracle.compare_profile(report, profile, compiled, samples, expected, got, compare)
+    return oracle.finish(args, report)
 
 
 def main():
@@ -74,9 +165,11 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--jobs", type=oracle.job_count, default=1)
     parser.add_argument("--optimization", choices=("O0", "O2", "O3"), default="O2")
+    parser.add_argument("--phonon", action="store_true",
+                        help="also build PHonon ph.x and record its digest")
     args = parser.parse_args()
     os.umask(0o077)
-    build(args.source, args.output, args.jobs, args.optimization)
+    build(args.source, args.output, args.jobs, args.optimization, args.phonon)
 
 
 if __name__ == "__main__":

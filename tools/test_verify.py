@@ -253,6 +253,39 @@ class ComparisonEvidence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "retained"):
             verify.report_counts("pbecor", self.report)
 
+    def test_phonon_requires_both_references_every_case_and_all_counts(self):
+        import validate_phonon as phonon
+
+        steps = list(range(3, 3 + phonon.MODES))
+
+        def evidence(change=None):
+            results = [dict(case=name, iterations=[list(steps), list(steps)],
+                            measurements=phonon.expected_counts(steps)) for name in phonon.CASES]
+            builds = {opt: {"ph": "digest"} for opt in ("O0", "O3")}
+            for row in self.rows:
+                row.update(cases=len(results), results=results)
+            if change:
+                change(results, builds)
+            return dict(self.report, cases=len(phonon.CASES), reference_builds=builds)
+
+        self.assertEqual(verify.report_counts("phonon", evidence())["inputs"], len(phonon.CASES))
+        for change in (
+            lambda results, builds: builds["O3"].clear(),
+            lambda results, builds: builds.pop("O0"),
+            lambda results, builds: results.pop(),
+            lambda results, builds: results.append(results[0]),
+            lambda results, builds: results[0]["measurements"].update(rec=0),
+            lambda results, builds: results[1]["measurements"].pop("averlt"),
+            lambda results, builds: results[2]["iterations"][0].pop(),
+            lambda results, builds: results[3]["iterations"][0].append(0),
+        ):
+            with self.assertRaisesRegex(ValueError, "incomplete phonon"):
+                verify.report_counts("phonon", evidence(change))
+        report = evidence()
+        self.rows[0]["failed_cases"] = 1
+        with self.assertRaisesRegex(ValueError, "comparison failed"):
+            verify.report_counts("phonon", report)
+
     def test_every_comparison_driver_is_registered(self):
         paths = {file.stem.removeprefix("validate_") for file in Path(__file__).parent.glob("validate_*.py")}
         self.assertCountEqual(paths, verify.DRIVERS)

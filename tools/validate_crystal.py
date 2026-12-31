@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """Compare identical SCF inputs through the serial pw.x and qe-pw program interfaces."""
 
-import json
 import math
 import re
-from pathlib import Path
 import struct
-import tempfile
 from xml.etree import ElementTree
 
 import oracle
@@ -82,6 +79,7 @@ CASES = {
     "mgo": (MGO, 16),
     "mgo-sym": (MGO, 16),
     "si-sym": ((SI,), 8),
+    "si-inv": ((SI,), 8),
     "si-nlcc": ((SI_CORE,), 8),
     **{name: ((AL,), 3) for name in METALS},
 }
@@ -271,41 +269,23 @@ def candidate(output, *, nscf=False):
     )
 
 
+def same_stopping(name, ref, got):
+    """Both programs must reach the SCF threshold at the same iteration."""
+    if any(not 0.0 <= row["dr2"] < CONV_THR or row["steps"] < 1 for row in (ref, got)):
+        raise ValueError(f"{name}: SCF convergence failure")
+    if ref["steps"] != got["steps"]:
+        raise ValueError(f"{name}: different SCF stopping iteration")
+
+
 def compare(cases, expected, actual):
     failures = []
     results = []
     for name, ref, got in zip(cases, expected, actual, strict=True):
-        errors = {}
-        first_difference = {}
-        counts = {}
-
-        def check(field, left, right):
-            outcome = oracle.core.compare_f64(
-                oracle.float_bits(left), oracle.float_bits(right), rule=RULES[field], exact_zero=False
-            )
-            counts[field] = counts.get(field, 0) + 1
-            if not outcome.passed:
-                if not first_difference:
-                    first_difference.update(
-                        field=field,
-                        index=counts[field] - 1,
-                        qe=f"{oracle.float_bits(left):016x}",
-                        rust=f"{oracle.float_bits(right):016x}",
-                    )
-                if name not in failures:
-                    failures.append(name)
-            if math.isfinite(outcome.error):
-                errors[field] = max(errors.get(field, 0.0), outcome.error)
-
+        check = oracle.Tally(RULES)
         if got["grid"] != ref["grid"] or not oracle.core.case_coverage(ref["rho"], got["rho"])["complete"]:
             raise ValueError(f"{name}: FFT dimensions or reciprocal vectors differ")
-        if any(not 0.0 <= row["dr2"] < CONV_THR or row["steps"] < 1 for row in (ref, got)):
-            raise ValueError(f"{name}: SCF convergence failure")
-        if (
-            ref["steps"] != got["steps"]
-            or ref["steps"] != len(ref["history"])
-            or got["steps"] != len(got["history"])
-        ):
+        same_stopping(name, ref, got)
+        if ref["steps"] != len(ref["history"]) or got["steps"] != len(got["history"]):
             raise ValueError(f"{name}: different SCF stopping iteration")
         for (e, r), (ee, rr) in zip(ref["history"], got["history"], strict=True):
             check("step_energy", e, ee)
@@ -330,7 +310,7 @@ def compare(cases, expected, actual):
             check("nscf_fermi", ref["nscf_fermi"], got["nscf_fermi"])
             if ref["dos"] != got["dos"] or len(ref["dos"].splitlines()) != 142:
                 raise ValueError("different DOS file or incomplete energy grid")
-            counts["dos"] = len(ref["dos"].splitlines()) - 1
+            check.counts["dos"] = len(ref["dos"].splitlines()) - 1
         if name in METALS:
             for item in (ref, got):
                 if not any(0.0 < w < row[2] for row in item["bands"] for w in row[4]):
@@ -361,16 +341,18 @@ def compare(cases, expected, actual):
         relaxation = None
         if name == "si":
             relaxation = pw_relax.compare(ref["relaxation"], got["relaxation"], check)
+        if check.failed:
+            failures.append(name)
         results.append(
             dict(
                 case=name,
-                errors=errors,
-                measurements=counts,
+                errors=check.errors,
+                measurements=check.counts,
                 relaxation=relaxation,
                 spin=spin,
                 fermi=[row["energy"].get("fermi") for row in (ref, got)],
                 grid=ref["grid"],
-                first_difference=first_difference,
+                first_difference=check.first_difference,
                 ngm=len(ref["rho"]),
                 npw=[row[0] for row in ref["bands"]],
                 steps=[ref["steps"], got["steps"]],
@@ -391,6 +373,11 @@ def input_files(source, report):
                 rb"nosym\s*=\s*\.true\.", b"nosym=.false.", text)
             if cell == "mgo":
                 text = text.replace(b"O 0.485 0.5 0.5", b"O 0.5 0.5 0.5")
+        if functional == "inv":
+            # Keep the unreduced grid and let time reversal join k and -k.
+            if text.count(b"noinv=.true.") != 1:
+                raise ValueError("missing time-reversal selection")
+            text = text.replace(b"noinv=.true.", b"noinv=.false.")
         if functional == "free":
             text = text.replace(b"ibrav = 1,", b"ibrav = 0,")
             text += b"\nCELL_PARAMETERS alat\n1 0 0\n0 1 0\n0 0 1\n"
@@ -433,124 +420,83 @@ def input_files(source, report):
     return samples
 
 
+def execute(name, exe, reference, work, files, env):
+    """Run one input and its follow-up calculations for either program in a prepared directory."""
+    command = [exe, "-in", "crystal.in"]
+    second = name in BAND_CASES
+    save_density = not reference and (second or name in (NSCF, pw_lsda.CASE))
+    if save_density:
+        command.extend(["--density", "charge-density.dat"])
+    if second and not reference:
+        command.extend(["--bands", "bands.in"])
+    process = oracle.run(command, work, env=env)
+    if reference:
+        result = original(work, process.stdout, name)
+    elif name == pw_lsda.CASE:
+        result = pw_lsda.candidate(process.stdout, candidate)
+    else:
+        result = candidate(process.stdout)
+    if save_density:
+        lsda = name == pw_lsda.CASE
+        saved = binary_density(work / "charge-density.dat", len(result["rho"]), 2 if lsda else 1)
+        columns = (result["rho"], result["rho_spin"]) if lsda else result["rho"]
+        if saved != columns:
+            raise ValueError("saved density differs from the computed coefficients")
+    if reference and second:
+        run = oracle.run([exe, "-in", "bands.in"], work, env=env)
+        if "JOB DONE." not in run.stdout:
+            raise ValueError("incomplete bands calculation")
+        xml = ElementTree.parse(work / "crystal.save" / "data-file-schema.xml")
+        result["path"] = band_blocks(xml.find("output"), False)
+    if second and not reference:
+        saved_run = oracle.run([exe, "-in", "bands.in", "--density", "charge-density.dat"],
+                               work, env=env)
+        original_path = [line for line in process.stdout.splitlines() if line.startswith("path_")]
+        if not original_path or saved_run.stdout.splitlines() != original_path:
+            raise ValueError("restarted bands differ from the in-memory path")
+    if name == NSCF:
+        args = [exe, "-in", "nscf.in"]
+        if reference:
+            response = oracle.run(args, work, env=env)
+            post = oracle.run([exe.with_name("dos.x"), "-in", "dos.in"], work, env=env)
+            if any("JOB DONE." not in proc.stdout for proc in (response, post)):
+                raise ValueError("incomplete PW or DOS calculation")
+            xml = ElementTree.parse(work / "crystal.save" / "data-file-schema.xml").find("output")
+            result["nscf"] = band_blocks(xml, True)
+            result["nscf_fermi"] = 2.0 * float(xml.findtext("band_structure/fermi_energy"))
+        else:
+            args.extend(["--density", "charge-density.dat", "--dos", "dos.in"])
+            response = oracle.run(args, work, env=env)
+            result["nscf"], result["nscf_fermi"] = candidate(response.stdout, nscf=True)
+        result["dos"] = (work / "al.dos").read_bytes()
+    if name == "si":
+        ionic = work / "relax"
+        ionic.mkdir()
+        for filename in (SI[0], "relax.in"):
+            (ionic / filename).write_bytes(files[filename])
+        response = oracle.run([exe, "-in", "relax.in"], ionic, env=env)
+        result["relaxation"] = (pw_relax.original(ionic, response.stdout) if reference
+                                else pw_relax.candidate(response.stdout))
+        if any((ionic / f).read_bytes() != files[f] for f in (SI[0], "relax.in")):
+            raise ValueError("changed ionic input")
+    return result
+
+
 def main():
-    parser = oracle.comparison_parser(__doc__)
-    args, source, compiler, env = oracle.prepare(parser, serial=True, c_locale=True)
-    files = sorted(str(p.relative_to(oracle.PROJECT)) for p in (oracle.PROJECT / "src").rglob("*.rs"))
-    report = oracle.metadata(compiler, env, __file__, files)
-    report["comparison_tools_sha256"].update(
-        oracle.source_hashes(("tools/pw_reference.py", "tools/pw_relax.py", "tools/pw_lsda.py", "tools/validate_upf.py"))
-    )
-    samples = input_files(source, report)
-    hashes = {name: {k: oracle.sha(v) for k, v in files.items()} for name, files in samples.items()}
-    report.update(
-        cases=len(CASES),
-        comparisons=[],
-        inputs=hashes,
-        reference_builds={},
-        corpus_sha256=oracle.sha(json.dumps(hashes, sort_keys=True).encode()),
+    return pw_reference.compare_programs(
+        __file__,
+        __doc__,
+        tools=("tools/pw_relax.py", "tools/pw_lsda.py", "tools/validate_upf.py"),
+        inputs=input_files,
         acceptance=dict(
             absolute=dict(LIMITS, **EXTRA_LIMITS),
             conv_thr=CONV_THR,
             exact=["grid", "npw", "Miller triplets", "SCF steps"],
         ),
-        oracle_driver_sha256=oracle.sha(oracle.pinned_blob(source, "PW/src/pwscf.f90")),
+        driver="PW/src/pwscf.f90",
+        execute=execute,
+        compare=compare,
     )
-    with tempfile.TemporaryDirectory(prefix="qe-rs-pw-") as folder:
-        root = Path(folder)
-
-        def execute(name, exe, reference):
-            with tempfile.TemporaryDirectory(dir=root) as tmp:
-                work = Path(tmp)
-                for filename, data in samples[name].items():
-                    (work / filename).write_bytes(data)
-                command = [exe, "-in", "crystal.in"]
-                second = name in BAND_CASES
-                save_density = not reference and (second or name in (NSCF, pw_lsda.CASE))
-                if save_density:
-                    command.extend(["--density", "charge-density.dat"])
-                if second and not reference:
-                    command.extend(["--bands", "bands.in"])
-                process = oracle.run(command, work, env=env)
-                if reference:
-                    result = original(work, process.stdout, name)
-                elif name == pw_lsda.CASE:
-                    result = pw_lsda.candidate(process.stdout, candidate)
-                else:
-                    result = candidate(process.stdout)
-                if save_density:
-                    lsda = name == pw_lsda.CASE
-                    saved = binary_density(work / "charge-density.dat", len(result["rho"]), 2 if lsda else 1)
-                    columns = (result["rho"], result["rho_spin"]) if lsda else result["rho"]
-                    if saved != columns:
-                        raise ValueError("saved density differs from the computed coefficients")
-                if reference and second:
-                    run = oracle.run([exe, "-in", "bands.in"], work, env=env)
-                    if "JOB DONE." not in run.stdout:
-                        raise ValueError("incomplete bands calculation")
-                    xml = ElementTree.parse(work / "crystal.save" / "data-file-schema.xml")
-                    result["path"] = band_blocks(xml.find("output"), False)
-                if second and not reference:
-                    saved_run = oracle.run([exe, "-in", "bands.in", "--density", "charge-density.dat"],
-                                           work, env=env)
-                    original_path = [line for line in process.stdout.splitlines() if line.startswith("path_")]
-                    if not original_path or saved_run.stdout.splitlines() != original_path:
-                        raise ValueError("restarted bands differ from the in-memory path")
-                if name == NSCF:
-                    args = [exe, "-in", "nscf.in"]
-                    if reference:
-                        response = oracle.run(args, work, env=env)
-                        post = oracle.run([exe.with_name("dos.x"), "-in", "dos.in"], work, env=env)
-                        if any("JOB DONE." not in proc.stdout for proc in (response, post)):
-                            raise ValueError("incomplete PW or DOS calculation")
-                        xml = ElementTree.parse(work / "crystal.save" / "data-file-schema.xml").find("output")
-                        result["nscf"] = band_blocks(xml, True)
-                        result["nscf_fermi"] = 2.0 * float(xml.findtext("band_structure/fermi_energy"))
-                    else:
-                        args.extend(["--density", "charge-density.dat", "--dos", "dos.in"])
-                        response = oracle.run(args, work, env=env)
-                        result["nscf"], result["nscf_fermi"] = candidate(response.stdout, nscf=True)
-                    result["dos"] = (work / "al.dos").read_bytes()
-                if name == "si":
-                    ionic = work / "relax"
-                    ionic.mkdir()
-                    for filename in (SI[0], "relax.in"):
-                        (ionic / filename).write_bytes(samples[name][filename])
-                    response = oracle.run([exe, "-in", "relax.in"], ionic, env=env)
-                    result["relaxation"] = (pw_relax.original(ionic, response.stdout) if reference
-                                            else pw_relax.candidate(response.stdout))
-                    if any((ionic / f).read_bytes() != samples[name][f] for f in (SI[0], "relax.in")):
-                        raise ValueError("changed ionic input")
-                if any((work / f).read_bytes() != v for f, v in samples[name].items()):
-                    raise ValueError("calculation changed its input")
-                return result
-
-        compiled = {}
-        expected = {}
-        for opt in ("O0", "O3"):
-            path = env.get("QE_RS_PW_" + opt)
-            build = Path(path).resolve() if path else root / opt
-            if not path:
-                pw_reference.build(source, build, oracle.job_count(env[oracle.WORKERS]), opt)
-            exe = build / "bin/pw.x"
-            record = json.loads((build / "pw-reference.json").read_bytes())
-            if (
-                record["commits"] != oracle.pinned_commits()
-                or record["executable"] != oracle.sha(exe.read_bytes())
-                or record["dos"] != oracle.sha(exe.with_name("dos.x").read_bytes())
-                or record["make_inc"] != oracle.sha((build / "make.inc").read_bytes())
-                or not any(x.startswith("FFLAGS=-" + opt + " ") for x in record["configure"])
-            ):
-                raise ValueError("invalid reference identity or build flags")
-            report["reference_builds"][opt] = record
-            key = "-" + opt
-            compiled[key] = (exe, [key, *record["configure"]])
-            expected[key] = oracle.map_cases(lambda name: execute(name, exe, True), CASES, env)
-        for profile in args.profiles:
-            exe = oracle.build_rust(oracle.PROJECT, profile, oracle.probe_name(__file__), env)
-            got = oracle.map_cases(lambda name: execute(name, exe, False), CASES, env)
-            oracle.compare_profile(report, profile, compiled, CASES, expected, got, compare)
-    return oracle.finish(args, report)
 
 
 if __name__ == "__main__":
