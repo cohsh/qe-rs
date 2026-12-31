@@ -124,6 +124,32 @@ impl Phonon<'_> {
         Ok(())
     }
 
+    /// Add the contribution of the core correction to the derivative
+    /// dvlocin of the local potential, in real space.
+    pub fn compute_dvloc_cc(&self, uact: &[Z], dvlocin: &mut [Z]) -> Result<()> {
+        if self.nlcc_any {
+            let ions = self.ground.ions;
+            let nnr = ions.basis.nnr();
+            let mut drhoc = vec![ZERO; nnr];
+            self.addcore(uact, &mut drhoc)?;
+            let mut aux = vec![ZERO; nnr];
+            dv_of_drho_xc(ions, &self.control, &mut aux, None, Some(&drhoc))?;
+            let fft = ions.basis.fft();
+            fft.cfft3d(&mut aux, -1)?;
+            // Cut the potential at the cutoff of the density.
+            let mut auxs = vec![ZERO; nnr];
+            for &nl in ions.basis.nl() {
+                let j = nl as usize - 1;
+                auxs[j] = aux[j];
+            }
+            fft.cfft3d(&mut auxs, 1)?;
+            for (dvlocin, auxs) in dvlocin.iter_mut().zip(auxs) {
+                *dvlocin = complex_sum(*dvlocin, auxs);
+            }
+        }
+        Ok(())
+    }
+
     /// Change of the core charge due to the displacement uact, in real
     /// space. It is zero without a core correction.
     pub fn addcore(&self, uact: &[Z], drhoc: &mut [Z]) -> Result<()> {
@@ -143,9 +169,10 @@ impl Phonon<'_> {
     }
 
     /// dvpsi(npwx,nbnd) = dV_bare/du |evc> for the displacement uact, with
-    /// the orbitals at the k point ik and the result at k+q. addnlcc is
-    /// false in every caller.
-    pub fn dvqpsi_us(&self, ik: usize, uact: &[Z], dvpsi: &mut [Z]) -> Result<()> {
+    /// the orbitals at the k point ik and the result at k+q. addnlcc adds
+    /// the core correction. The self-consistent response has it in the
+    /// induced potential instead.
+    pub fn dvqpsi_us(&self, ik: usize, uact: &[Z], addnlcc: bool, dvpsi: &mut [Z]) -> Result<()> {
         let ground = &self.ground;
         let ions = ground.ions;
         let npwx = ground.npwx();
@@ -159,6 +186,9 @@ impl Phonon<'_> {
         let mut aux2 = vec![ZERO; nnr];
         dvpsi.fill(ZERO);
         self.compute_dvloc(uact, false, &mut dvlocin)?;
+        if addnlcc {
+            self.compute_dvloc_cc(uact, &mut dvlocin)?;
+        }
         let operator = KOperator::new(ground, ik)?;
         let evc = ground.evc_k(ikk);
         for ibnd in 0..nbnd {

@@ -655,7 +655,7 @@ impl<'a> Phonon<'a> {
             for ipert in 0..npe {
                 let mode = imode0 + ipert;
                 let nrec = ipert * nksq + ik;
-                self.dvqpsi_us(ik, self.pattern(mode), &mut buffers.dvpsi[nrec])?;
+                self.dvqpsi_us(ik, self.pattern(mode), false, &mut buffers.dvpsi[nrec])?;
             }
         }
         let mut drhoc = vec![ZERO; product(nnr, npe)?];

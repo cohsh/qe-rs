@@ -203,8 +203,9 @@ impl Phonon<'_> {
         let mut dvpsi = vec![ZERO; product(npwx, ground.nbnd)?];
         for ik in 0..nksq {
             for mode in 0..nmodes {
-                // Recalculate DeltaV*psi(ion) for this mode.
-                self.dvqpsi_us(ik, self.pattern(mode), &mut dvpsi)?;
+                // Recalculate DeltaV*psi(ion) for this mode. The original adds
+                // the core correction here unless a potential is ultrasoft.
+                self.dvqpsi_us(ik, self.pattern(mode), true, &mut dvpsi)?;
                 for jpol in 0..3 {
                     let dpsi = &buffers.dpsi[jpol * nksq + ik];
                     self.subtract_overlaps(ik, dpsi, &dvpsi, &mut zstareu0[mode][jpol])?;
