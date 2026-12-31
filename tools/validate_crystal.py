@@ -68,7 +68,13 @@ SI_CORE = ("Si.upf", "KCW/examples/example05.1/pseudo/Si.upf", "4d788c9000b642ea
 METALS = {"al-" + scheme: scheme for scheme in ("gaussian", "mp", "mv", "fd")}
 METALS["al-sym"] = "gaussian"
 METALS[pw_lsda.CASE] = "gaussian"
+# Two aluminum atoms displaced from the body-centred positions of a cubic cell.
+METALS.update({"al2-gaussian": "gaussian", "al2-mv": "mv", "al2-sym": "gaussian"})
+# Electrons and bands of each metal cell.
+METAL_CELLS = {"al": (3, 6), "al2": (6, 10)}
 NSCF = "al-gaussian"
+# Cells with a nonlinear core correction.
+CORE_CASES = ("si-nlcc", "si-nlcc-pbe")
 CASES = {
     "ar": ((AR,), 16),
     "si": ((SI,), 8),
@@ -83,10 +89,10 @@ CASES = {
     "si-sym": ((SI,), 8),
     "si-c2h": ((SI,), 8),
     "si-inv": ((SI,), 8),
-    "si-nlcc": ((SI_CORE,), 8),
-    **{name: ((AL,), 3) for name in METALS},
+    **{name: ((SI_CORE,), 8) for name in CORE_CASES},
+    **{name: ((AL,), METAL_CELLS[name.partition("-")[0]][0]) for name in METALS},
 }
-STRESS_CASES = {*METALS, "mgo", "mgo-pz", "mgo-sym", "mgo-pz-sym", "si-nlcc"}
+STRESS_CASES = {*METALS, *CORE_CASES, "mgo", "mgo-pz", "mgo-sym", "mgo-pz-sym"}
 BAND_CASES = {"si", "si-pbe"}
 ENERGIES = ("etot", "eband", "ehart", "etxc", "ewald")
 
@@ -159,7 +165,7 @@ def original(work, output, name):
     forces = {"force": [2.0 * float(x) for x in root.findtext("forces").split()]}
     lines = output.splitlines()
     headings = dict(FORCES)
-    if name == "si-nlcc":
+    if name in CORE_CASES:
         headings["core"] = "The core correction contribution"
     for field, heading in headings.items():
         (start,) = [i + 1 for i, line in enumerate(lines) if line.strip().startswith(heading)]
@@ -404,7 +410,7 @@ def input_files(source, report):
             text = text[: text.index(b"K_POINTS")] + b"K_POINTS automatic\n4 4 4 1 1 1\n"
         if name in METALS:
             text = changed(text, b"'gaussian'", repr(METALS[name]).encode())
-        if functional == "nlcc":
+        if name in CORE_CASES:
             text = text.replace(SI[0].encode(), SI_CORE[0].encode())
             text = text.replace(b"tprnfor=.true.,", b"tprnfor=.true., tstress=.true.,")
             text = text.replace(b"Si 0.25 0.25 0.25", b"Si 0.24 0.25 0.25")
@@ -418,7 +424,7 @@ def input_files(source, report):
                 inputs[kind + ".in"] = (oracle.PROJECT / f"tests/pw/al-{kind}.in").read_bytes()
         if name in BAND_CASES:
             inputs["bands.in"] = (oracle.PROJECT / "tests/pw/si-bands.in").read_bytes()
-        if functional == "pbe":
+        if functional.endswith("pbe"):
             for filename, raw in inputs.items():
                 inputs[filename] = changed(raw, b"'PZ'", b"'PBE'")
         for upf, path, blob in species:

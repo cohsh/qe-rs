@@ -8,7 +8,8 @@ observables come from the restart files, the XML dynamical matrix and the text t
 ph.x writes by itself.
 
 The acceptance below was fixed before the first run. The cells with point symmetry
-were added later, and their rules were fixed before any run of such a cell.
+were added later, then the cells with the PBE functional and the metals. The rules of
+each addition were fixed before any run of such a cell.
 
 Exact: the q point, the order of the small group of q and its time reversal, the
 number of representations and their dimensions, the number of DFPT iterations of
@@ -35,6 +36,10 @@ norm of its perturbation, which this bound takes from the element tolerance. The
 reference value is the signed square of the XML frequency. Frequencies are
 reported and not judged, because their error has no bound near zero.
 
+Fermi energy shift of a metal at every iteration: each real and imaginary part within
+1.0e-6 Ry/bohr + 1.0e-3 times the reference, the rule of the residual norm below. The
+shift is another first-order quantity of the iteration and has five printed digits.
+
 Iteration history: thresh within 1e-3 relative (four printed digits), the residual
 norm sqrt(|ddv_scf|^2) within 1.0e-6 + 1.0e-3 times the reference (a first-order
 quantity limited by the square root of the SCF threshold and by the printed
@@ -42,7 +47,8 @@ digits), the average solver iteration count within 0.05 (one printed decimal) an
 the Ewald alpha within 5e-5 (four printed decimals). Roundoff selects the basis of
 the patterns of a representation of higher dimension. The solver stops each equation
 separately, so the truncation errors below its threshold depend on that basis. The
-history of such a representation is reported and not judged. Its matrices are.
+history of such a representation, with its Fermi energy shifts, is reported and not
+judged. Its matrices are.
 
 Eigenvectors are not compared. Degenerate modes have no unique basis.
 """
@@ -61,12 +67,14 @@ import validate_crystal as crystal
 
 
 # Phonon case and the direct PW input that supplies its ground state. The direct
-# comparison checks the complete SCF observables of the same input bytes. Every
-# input selects the PZ functional, the scope of the response translated so far.
+# comparison checks the complete SCF observables of the same input bytes.
 CASES = {"si": "si", "si_inv": "si-inv", "si_nlcc": "si-nlcc", "mgo_pz": "mgo-pz",
-         "si_c2h": "si-c2h", "si_sym": "si-sym", "mgo_pz_sym": "mgo-pz-sym"}
+         "si_c2h": "si-c2h", "si_sym": "si-sym", "mgo_pz_sym": "mgo-pz-sym",
+         "mgo": "mgo", "si_nlcc_pbe": "si-nlcc-pbe", "mgo_sym": "mgo-sym",
+         "al2": "al2-gaussian", "al2_mv": "al2-mv", "al2_sym": "al2-sym"}
 # Order of the crystal group kept by each cell with point symmetry.
-GROUPS = {"si_c2h": 4, "si_sym": 48, "mgo_pz_sym": 48}
+GROUPS = {"si_c2h": 4, "si_sym": 48, "mgo_pz_sym": 48, "mgo_sym": 48, "al2_sym": 8}
+METALS = {name for name, sample in CASES.items() if sample in crystal.METALS}
 NAT = 2  # atoms in every input cell
 MODES = 3 * NAT
 PH_INPUT = "tests/ph/gamma.in"
@@ -82,8 +90,11 @@ LIMITS = dict(
     ewald_alpha=(5.0e-5, 0.0),
     thresh=(0.0, 1.0e-3),
     residual=(1.0e-6, 1.0e-3),
+    fermi_shift=(1.0e-6, 1.0e-3),
 )
 AVERLT = Fraction(1, 20)
+# Smallest accepted size of the largest Fermi energy shift of a metal cell, in Ry/bohr.
+SHIFTED = 1.0e-4
 STEP_FIELDS = ("thresh", "alpha_mix", "residual", "averlt")
 RULES = {field: oracle.core.Rule("absolute_relative", atol=a, rtol=r) for field, (a, r) in LIMITS.items()}
 RULES["etot"] = crystal.RULES["etot"]
@@ -108,23 +119,27 @@ RECORDS = {
     "ph_u": (2, 0, 2),
     "ph_dyn0": (2, 0, 2),
     "ph_iter": (2, 0, 4),
+    "ph_def": (3, 0, 2),
     "ph_rec": (3, 0, 2),
     "ph_phi": (4, 0, 2),
     "ph_w2": (1, 0, 1),
     "ph_freq": (1, 0, 2),
 }
-# phqscf.f90, dfpt_kernels.f90 and d2ionq.f90 write these lines.
+# phqscf.f90, dfpt_kernels.f90, efermi_shift.f90 and d2ionq.f90 write these lines.
 HEADING = re.compile(r"Representation #\s*(\d+) (?:mode #\s*(\d+)|modes #((?:\s*\d+){2,}))$")
 ITERATION = re.compile(r"iter #\s*(\d+) total cpu time :\s*\S+ secs\s+av\.it\.:\s*(\S+)$")
 RESIDUAL = re.compile(r"thresh=\s*(\S+) alpha_mix =\s*(\S+) \|ddv_scf\|\^2 =\s*(\S+)$")
+SHIFT = re.compile(r"Pert\. #\s*(\d+): Fermi energy shift \(Ry\) =\s*(\S+)\s+(\S+)$")
 EWALD = re.compile(r"Alpha used in Ewald sum =\s*(\S+)$")
 
 
-def expected_counts(npert, steps):
+def expected_counts(npert, steps, metal=False):
     """Observation counts of one case whose representations took the given iterations."""
     square = 2 * MODES * MODES
     single = [count for size, count in zip(npert, steps, strict=True) if size == 1]
     judged = dict(iterations=len(single), **dict.fromkeys(STEP_FIELDS, sum(single))) if single else {}
+    if metal and single:
+        judged["fermi_shift"] = 2 * sum(single)
     return dict(etot=1, ewald_alpha=1, patterns=len(npert) * square, dyn0=square, rec=len(npert) * square,
                 phi=square, w2=MODES, **judged)
 
@@ -143,7 +158,7 @@ def coverage(report):
             steps, npert = (item[key][0] for key in ("iterations", "npert"))
             if (len(steps) != len(npert) or any(type(n) is not int or n < 1 for n in (*steps, *npert))
                     or sum(npert) != MODES or item["patterns"]["nsymq"] != GROUPS.get(item["case"], 1)
-                    or item["measurements"] != expected_counts(npert, steps)):
+                    or item["measurements"] != expected_counts(npert, steps, item["case"] in METALS)):
                 return False
     return True
 
@@ -235,10 +250,15 @@ def partial_matrix(path):
     return matrix(child(root, "PARTIAL_MATRIX"), "PARTIAL_DYN", MODES)
 
 
-def iterations(output, npert):
-    """Read the Ewald parameter and the printed history of every converged representation."""
+def iterations(output, npert, metal=False):
+    """Read the Ewald parameter and the printed history of every converged representation.
+
+    A metal prints the Fermi energy shift of each perturbation before the iteration.
+    """
     alpha = []
     rows = []
+    shifts = []
+    pending = []
     done = []
     average = None
     for line in map(str.strip, output.splitlines()):
@@ -246,21 +266,29 @@ def iterations(output, npert):
             irr = len(rows)
             first = sum(npert[:irr]) + 1
             shown = [int(word) for word in (match[2] or match[3]).split()]
-            if (average is not None or len(done) != irr or irr == len(npert) or int(match[1]) != irr + 1
+            if (average is not None or pending or len(done) != irr or irr == len(npert) or int(match[1]) != irr + 1
                     or shown != list(range(first, first + npert[irr]))):
                 raise ValueError("unexpected representation in the PHonon output")
             rows.append([])
+            shifts.append([])
+        elif match := SHIFT.match(line):
+            if average is not None or len(done) == len(rows) or int(match[1]) != len(pending) + 1:
+                raise ValueError("unexpected Fermi energy shift in the PHonon output")
+            pending.append((float(match[2]), float(match[3])))
         elif match := ITERATION.match(line):
-            if average is not None or len(done) == len(rows) or int(match[1]) != len(rows[-1]) + 1:
+            if (average is not None or len(done) == len(rows) or int(match[1]) != len(rows[-1]) + 1
+                    or len(pending) != (npert[len(rows) - 1] if metal else 0)):
                 raise ValueError("unexpected DFPT iteration in the PHonon output")
             average = match[2]
+            shifts[-1].append(pending)
+            pending = []
         elif match := RESIDUAL.match(line):
             if average is None:
                 raise ValueError("missing DFPT iteration heading in the PHonon output")
             rows[-1].append((float(match[1]), match[2], float(match[3]), average))
             average = None
         elif line == "Convergence has been achieved":
-            if average is not None or len(done) == len(rows) or not rows[-1]:
+            if average is not None or pending or len(done) == len(rows) or not rows[-1]:
                 raise ValueError("unexpected convergence report in the PHonon output")
             done.append(len(rows))
         elif line == "No convergence has been achieved":
@@ -269,7 +297,7 @@ def iterations(output, npert):
             alpha.append(float(match[1]))
     if len(alpha) != 1 or len(done) != len(npert) or len(rows) != len(npert):
         raise ValueError("incomplete PHonon output")
-    return alpha[0], rows
+    return alpha[0], rows, shifts
 
 
 def displacements(info, group):
@@ -291,7 +319,7 @@ def displacements(info, group):
     return npert, u
 
 
-def original(work, output, group):
+def original(work, output, group, metal=False):
     """Read the observables of unmodified ph.x: restart files, XML matrix and text."""
     if "JOB DONE." not in output:
         raise ValueError("PHonon did not finish normally")
@@ -315,7 +343,7 @@ def original(work, output, group):
     if integer(info, "QPOINT_NUMBER") != 1 or nsymq != group or minus_q not in ("true", "false"):
         raise ValueError(f"expected one q point with {group} operations")
     npert, u = displacements(info, group)
-    alpha, rows = iterations(output, npert)
+    alpha, rows, shifts = iterations(output, npert, metal)
     return dict(
         xq=tuple(numbers(block, "Q_POINT", 3)),
         alpha=alpha,
@@ -329,10 +357,11 @@ def original(work, output, group):
         phi=phi,
         freq=[tuple(numbers(tail, f"OMEGA.{nu}", 2)) for nu in modes],
         history=rows,
+        shifts=shifts,
     )
 
 
-def candidate(lines, tr2_ph):
+def candidate(lines, tr2_ph, metal=False):
     """Index every phonon record of qe-pw and require the complete set of a two-atom cell."""
     found = {key: {} for key in RECORDS}
     for line in lines:
@@ -367,6 +396,12 @@ def candidate(lines, tr2_ph):
         "ph_w2": product(modes),
         "ph_freq": product(modes),
     }
+    if metal:
+        # Read after ph_npert has passed the same check.
+        required["ph_def"] = ((irr, step, ipert) for irr in irreps for step in range(1, steps[irr] + 1)
+                              for ipert in range(1, found["ph_npert"][irr,][0] + 1))
+    elif found["ph_def"]:
+        raise ValueError("unexpected Fermi energy shift of an insulator")
     for key, indices in required.items():
         if not oracle.core.case_coverage(indices, found[key])["complete"]:
             raise ValueError("incomplete phonon record " + key)
@@ -375,6 +410,8 @@ def candidate(lines, tr2_ph):
     if min(npert, default=0) < 1 or sum(npert) != MODES or nsymq < 1 or minus_q not in (0, 1):
         raise ValueError("inconsistent representations of the small group of q")
     history = [[found["ph_iter"][irr, step] for step in range(1, steps[irr] + 1)] for irr in irreps]
+    shifts = [[[found["ph_def"][irr, step, ipert] for ipert in range(1, npert[irr - 1] + 1) if metal]
+               for step in range(1, steps[irr] + 1)] for irr in irreps]
     # The printed residual decides convergence, so only the last step may pass the threshold.
     if any(not 0.0 <= rows[-1][2] < tr2_ph or any(row[2] < tr2_ph for row in rows[:-1]) for rows in history):
         raise ValueError("DFPT convergence failure or iteration after convergence")
@@ -391,21 +428,23 @@ def candidate(lines, tr2_ph):
         w2=[found["ph_w2"][nu,][0] for nu in modes],
         freq=[found["ph_freq"][nu,] for nu in modes],
         history=history,
+        shifts=shifts,
     )
 
 
 def execute(name, exe, reference, work, files, env):
     """Run the ground state and the response of one input with either program."""
     command = [exe, "-in", "crystal.in"]
+    metal = name in METALS
     if reference:
         ground = crystal.original(work, oracle.run(command, work, env=env).stdout, CASES[name])
         response = oracle.run([exe.with_name("ph.x"), "-in", "gamma.in"], work, env=env)
-        result = original(work, response.stdout, GROUPS.get(name, 1))
+        result = original(work, response.stdout, GROUPS.get(name, 1), metal)
     else:
         lines = oracle.run([*command, "--ph", "gamma.in"], work, env=env).stdout.splitlines()
         phonon = [line for line in lines if line.startswith("ph_")]
         ground = crystal.candidate("\n".join(line for line in lines if not line.startswith("ph_")))
-        result = candidate(phonon, threshold(files["gamma.in"]))
+        result = candidate(phonon, threshold(files["gamma.in"]), metal)
     result["scf"] = dict(steps=ground["steps"], dr2=ground["dr2"], etot=ground["energy"]["etot"])
     return result
 
@@ -461,10 +500,19 @@ def compare(cases, expected, actual, units):
             blocks(check, "patterns", projector(ref, irr), projector(got, irr))
         check("ewald_alpha", ref["alpha"], got["alpha"])
         blocks(check, "dyn0", *(cartesian(side["u"], side["dyn0"]) for side in (ref, got)))
+        sides = (ref, got)
+        # A displacement that keeps the symmetry of the cell moves the Fermi energy of a metal.
+        if name in METALS and any(max(abs(x) for rows in side["shifts"] for row in rows for z in row for x in z)
+                                  < SHIFTED for side in sides):
+            raise ValueError(f"{name}: missing Fermi energy shift")
         for irr, (left, right) in enumerate(zip(ref["history"], got["history"], strict=True)):
             if ref["npert"][irr] == 1:
                 # Unequal lengths fail below. The common steps still locate the divergence.
-                for (thresh, mix, dr2, average), row in zip(left, right):
+                shifts = zip(*(side["shifts"][irr] for side in sides))
+                for (thresh, mix, dr2, average), row, moved in zip(left, right, shifts):
+                    for a, b in zip(*moved, strict=True):
+                        for x, y in zip(a, b, strict=True):
+                            check("fermi_shift", x, y)
                     check("thresh", thresh, row[0])
                     printed(check, "alpha_mix", mix, row[1], digits=3)
                     check("residual", math.sqrt(dr2), math.sqrt(row[2]))
@@ -479,7 +527,6 @@ def compare(cases, expected, actual, units):
             check("w2", left, right)
         if check.failed:
             failures.append(name)
-        sides = (ref, got)
         results.append(
             dict(
                 case=name,
@@ -492,6 +539,7 @@ def compare(cases, expected, actual, units):
                 npert=[side["npert"] for side in sides],
                 iterations=[[len(rows) for rows in side["history"]] for side in sides],
                 history=[[[list(map(float, row)) for row in rows] for rows in side["history"]] for side in sides],
+                fermi_shifts=[side["shifts"] if name in METALS else [] for side in sides],
                 frequencies=[[list(pair) for pair in side["freq"]] for side in sides],
                 w2=[squares, got["w2"]],
                 steps=[side["scf"]["steps"] for side in sides],

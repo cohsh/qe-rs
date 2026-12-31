@@ -262,7 +262,8 @@ class ComparisonEvidence(unittest.TestCase):
             npert = [1] * phonon.MODES
             results = [dict(case=name, iterations=[list(steps), list(steps)], npert=[npert, npert],
                             patterns=dict(nsymq=phonon.GROUPS.get(name, 1)),
-                            measurements=phonon.expected_counts(npert, steps)) for name in phonon.CASES]
+                            measurements=phonon.expected_counts(npert, steps, name in phonon.METALS))
+                       for name in phonon.CASES]
             builds = {opt: {"ph": "digest"} for opt in ("O0", "O3")}
             for row in self.rows:
                 row.update(cases=len(results), results=results)

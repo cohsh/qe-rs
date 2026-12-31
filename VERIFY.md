@@ -162,13 +162,15 @@ With GNU Fortran 11.4.1 and Rust 1.98.0, all 15 inputs passed in all four build 
 
 The collinear PZ case adds eight Al k points for each of two spin channels. The suite checks the two magnetization measures within 2e-6 Bohr magnetons and the second density column within 5e-8 electrons per cubic bohr. The same energy, occupation, stress and force criteria apply. With four build pairs the suite now includes 64 SCF comparisons. Including LSDA, the largest absolute differences were below 6.1e-12 Ry for total energy and 5.8e-11 Bohr magnetons for the magnetization measures.
 
-Two further inputs serve the [phonon comparison](#gamma-point-phonon-comparison): the Si cell with time reversal between k and -k (`si-inv`) and the displaced MgO cell with the PZ functional (`mgo-pz`). With them the matrix has 18 inputs. All of them passed in all four build pairs under the same thresholds.
+Further inputs serve the [phonon comparison](#gamma-point-phonon-comparison) under the same thresholds: the Si cell with time reversal between k and -k (`si-inv`), the displaced MgO cell with the PZ functional (`mgo-pz`), its cell with full symmetry (`mgo-pz-sym`) and a displaced Si pair that keeps four operations (`si-c2h`). With them the matrix has 20 inputs. All of them passed in all four build pairs.
+
+Four more inputs extend the matrix to 24: Si with the nonlinear core correction and PBE (`si-nlcc-pbe`), and a [two-atom Al cell](tests/pw/al2.in) with Gaussian smearing, with Marzari–Vanderbilt smearing and with its eight symmetry operations (`al2-gaussian`, `al2-mv`, `al2-sym`). Its ten bands leave empty states above the smeared Fermi level. No criterion changed. These inputs have not been run yet.
 
 An independent Si relaxation starts with one displaced site. Check every fixed-cell BFGS evaluation against the ordered XML step records. Require matching SCF counts, total energy within 2e-9 Ry, positions within 2e-6 bohr and forces within 2e-6 Ry/bohr. In the regression case the two programs use 12, 10, 10 and 9 electronic iterations.
 
 ## Gamma-point phonon comparison
 
-The inputs, observables and acceptance criteria below were fixed before the first run. The cells with point symmetry were added later, with their rules fixed before any run of such a cell.
+The inputs, observables and acceptance criteria below were fixed before the first run. The cells with point symmetry were added later, then the cells with the PBE functional and the metals. The rules of each addition were fixed before any run of such a cell.
 
 The [phonon driver](tools/validate_phonon.py) runs QE 7.6 `pw.x` and then `ph.x`, and Rust `qe-pw` with `--ph`, in separate fresh directories. Both sides receive the same PW input, UPF and [phonon input](tests/ph/gamma.in) bytes. The original response starts from the files of its own `pw.x` run. The Rust program computes the ground state and the response in one process. Neither program consumes the other program's intermediate results.
 
@@ -183,10 +185,14 @@ The inputs reuse the [direct PWscf comparison](#direct-pwscf-comparison), whose 
 | `si_c2h` | Si pair displaced along [110] about its inversion center | 4 | 1 each |
 | `si_sym` | Si with fractional translations | 48 | 3 and 3 |
 | `mgo_pz_sym` | MgO with the PZ functional | 48 | 3 and 3 |
+| `mgo` | Displaced MgO with PBE | 1 | 1 each |
+| `si_nlcc_pbe` | Displaced Si with a nonlinear core correction and PBE | 1 | 1 each |
+| `mgo_sym` | MgO with PBE | 48 | 3 and 3 |
+| `al2` | Displaced Al pair with Gaussian smearing | 1 | 1 each |
+| `al2_mv` | Displaced Al pair with Marzari–Vanderbilt smearing | 1 | 1 each |
+| `al2_sym` | Displaced Al pair with its symmetry | 8 | 1, 1, 2 and 2 |
 
-The phonon input selects the q point (0, 0, 0), `tr2_ph = 1e-14` and the XML dynamical matrix file `dyn.xml`. For the last three cells the driver adds `search_sym=.false.`, because the classification of the modes by representation is not translated.
-
-The translated response covers the local-density approximation. `qe-pw` stops with an explicit error for a gradient-corrected functional before it computes any response. The displaced MgO input of the direct comparison selects PBE, so the phonon comparison uses the same bytes with `input_dft='PZ'`. The case list changed before any Rust result for that cell existed. No criterion changed.
+The phonon input selects the q point (0, 0, 0), `tr2_ph = 1e-14` and the XML dynamical matrix file `dyn.xml`. For the cells with point symmetry the driver adds `search_sym=.false.`, because the classification of the modes by representation is not translated. The first translation of the response covered the local-density approximation, which is why the displaced MgO cell appears with both functionals.
 
 Prepare both references with `--phonon`. The helper then also builds the linear-response libraries and `ph.x` and records the hash of that executable. The phonon driver rejects a prepared tree without this record, so rebuild older caches. The crystal driver accepts both kinds of tree and checks every recorded hash.
 
@@ -204,11 +210,13 @@ Read every reference observable from what unmodified `ph.x` writes by itself.
 | `_ph0/crystal.phsave/dynmat.1.0.xml` | Matrix of the terms that do not depend on the density response, in the pattern basis |
 | `_ph0/crystal.phsave/dynmat.1.<irr>.xml` | Contribution of representation `irr`, including its core-correction term |
 | `dyn.xml` | Masses, Cartesian matrix of the q point and frequencies |
-| Standard output | Ewald parameter and, for every DFPT iteration, the solver threshold, mixing factor, squared residual and average solver iterations |
+| Standard output | Ewald parameter and, for every DFPT iteration, the solver threshold, mixing factor, squared residual, average solver iterations and, for a metal, the Fermi energy shift of each perturbation |
 
 Without point symmetry both programs take one representation with one perturbation for each Cartesian displacement. Require six such representations and identity patterns in the reference file. With point symmetry the original diagonalizes a random matrix that has the symmetry of the crystal and groups its eigenvectors. Roundoff then selects the basis of a degenerate representation, so compare the space it spans through the projector `sum u u^+` of its patterns. Take every matrix of the pattern basis to the Cartesian displacements with the patterns of the program that wrote it, `u D u^+`, and compare the results element by element. Identity patterns leave the elements unchanged. A missing tag, an unfinished or unconverged representation and an unknown `ph_` record stop the driver.
 
 Require the same q point, the same order of the small group with its time reversal, the same representations in the same order and the same SCF stopping iteration. The final total energy keeps its bound of 2e-9 Ry. For every representation of dimension one, require the same number of DFPT iterations and a mixing factor that agrees at its three printed decimals, and apply the limits of the iteration history below. The solver stops each equation separately, so its truncation errors below the threshold depend on the basis of a degenerate representation. The driver reports the history of such a representation without judging it. The matrices of that representation are judged like all others.
+
+A displacement that keeps the symmetry of a metal changes its Fermi energy to first order. Compare the shift at every iteration of the representations of dimension one. The shift follows the rule of the residual norm, because it is another first-order quantity of the same iteration. Both programs must report a shift above 1e-4 Ry/bohr somewhere in each metal cell, so that the comparison cannot pass on zeros. An insulator must not report any shift.
 
 | Observable | Tolerance |
 | --- | ---: |
@@ -218,13 +226,18 @@ Require the same q point, the same order of the small group with its time revers
 | Ewald parameter | 5e-5 |
 | Solver threshold | 1e-3 relative |
 | Residual norm, the square root of the printed squared residual | 1e-6 + 1e-3 × reference |
+| Fermi energy shift of a metal, each real and imaginary part | 1e-6 Ry/bohr + 1e-3 × reference |
 | Average solver iterations | 0.05 |
 
 The original separates two representations when the relative gap of their eigenvalues exceeds 1e-4, so binary64 roundoff moves a projector by about 1e-11. The dynamical matrix is a first-order observable of a ground state converged to 1e-12 Ry and follows the eigenvalue rule of the direct comparison. An eigenvalue of the mass-scaled Hermitian matrix moves by at most the norm of its perturbation. The squared-frequency bound takes that norm from the element tolerance, with the mass in Rydberg atomic units. The reference value is the signed square of the XML frequency, converted with the constants of the pinned module. The residual norm is a first-order quantity limited by the square root of the SCF threshold. The other allowances follow the printed resolution: four decimals for the Ewald parameter, four significant digits for the threshold and the squared residual and one decimal for the average iteration count. Printed decimals are judged in exact rational arithmetic.
 
-The report lists the frequencies of both programs without judging them, because their error has no bound near zero. Eigenvectors are not compared, because degenerate modes have no unique basis. The comparison covers the dynamical matrix at the Gamma point for norm-conserving potentials, one spin channel and fixed occupations without point symmetry. It does not cover other q points, symmetry-reduced representations, gradient corrections, metals, the dielectric tensor or effective charges.
+The report lists the frequencies of both programs without judging them, because their error has no bound near zero. Eigenvectors are not compared, because degenerate modes have no unique basis. The comparison covers the dynamical matrix at the Gamma point for norm-conserving potentials and one spin channel. It does not cover other q points, the classification of the modes by representation, the dielectric tensor or effective charges.
 
-With GNU Fortran 11.4.1 and Rust 1.98.0, all four inputs passed in all four build pairs. Both programs stopped the SCF cycle at the same iteration (12, 12, 13 and 14) and took seven DFPT iterations for every representation. The largest absolute differences were 1.2e-13 Ry/bohr² after `dynmat0`, 1.9e-9 Ry/bohr² in the contribution of one representation, 9.3e-10 Ry/bohr² in the Cartesian matrix and 8.3e-15 Ry² in the squared frequencies. The three Si inputs stay below 5e-15 Ry/bohr² in every matrix. Against the printed history, the solver threshold differs by at most 3.9e-7, the residual norm by at most 9.4e-7 and the average solver iteration count by 0.05. Each of these lies within the printed resolution.
+With GNU Fortran 11.4.1 and Rust 1.98.0, the four cells without point symmetry and with the local-density approximation passed in all four build pairs. Both programs stopped the SCF cycle at the same iteration (12, 12, 13 and 14) and took seven DFPT iterations for every representation. The largest absolute differences were 1.2e-13 Ry/bohr² after `dynmat0`, 1.9e-9 Ry/bohr² in the contribution of one representation, 9.3e-10 Ry/bohr² in the Cartesian matrix and 8.3e-15 Ry² in the squared frequencies. The three Si inputs stay below 5e-15 Ry/bohr² in every matrix. Against the printed history, the solver threshold differs by at most 3.9e-7, the residual norm by at most 9.4e-7 and the average solver iteration count by 0.05. Each of these lies within the printed resolution.
+
+The three local-density cells with point symmetry also passed in all four build pairs. The programs agree in the SCF iterations (12, 11 and 15), the representations and their DFPT iterations (five or six for each). The projectors differ by at most 6.7e-16. In `si_c2h`, where every representation has dimension one, the matrices differ by at most 4.7e-15 Ry/bohr². In the two cells with threefold representations the largest differences are 1.6e-6 Ry/bohr² in the contribution of one representation, 1.2e-6 Ry/bohr² in the Cartesian matrix and 9.5e-11 Ry² in the squared frequencies. The basis of the degenerate patterns follows roundoff, and the truncation error of the solver follows that basis.
+
+The cells with PBE and the metals have not been run yet.
 
 ## Serial electronic states
 

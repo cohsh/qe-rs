@@ -163,7 +163,8 @@ def report_counts(name, report, *, details=None, require_pass=True):
         if name == "crystal":
             import pw_lsda
             import pw_relax
-            from validate_crystal import BAND_CASES, CASES, LIMITS, METALS, NSCF, STRESS_CASES
+            from validate_crystal import (BAND_CASES, CASES, CORE_CASES, LIMITS, METAL_CELLS, METALS,
+                                          NSCF, STRESS_CASES)
             if report["cases"]!=len(CASES):
                 raise ValueError("missing direct PW input")
             for row in rows:
@@ -176,7 +177,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
                     nbnd = CASES[r["case"]][1] // 2
                     occupation = "occupation"
                     if r["case"] in METALS:
-                        nbnd, occupation = 6, "fractional"
+                        nbnd, occupation = METAL_CELLS[r["case"].partition("-")[0]][1], "fractional"
                         expected.remove("occupation")
                         expected.add(occupation)
                     nscf = 0
@@ -189,7 +190,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
                         expected.add("stress")
                         if counts.get("stress") != 9:
                             raise ValueError("incomplete stress tensor")
-                    if r["case"] == "si-nlcc":
+                    if r["case"] in CORE_CASES:
                         expected.add("core")
                         if counts.get("core") != 6:
                             raise ValueError("incomplete core forces")
