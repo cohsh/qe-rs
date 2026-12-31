@@ -5,10 +5,10 @@
 //!
 //! Every irreducible representation has been computed when dynmatrix_new
 //! runs, so no block of the matrix is reset. The matrices of the star of q
-//! and the frequencies are returned to the caller, which takes the place
-//! of the dynamical-matrix file. The algorithm of a single k point at the
-//! zone center, the single-mode branch, the dielectric and Raman tensors
-//! and the effective charges are not included.
+//! and the frequencies are returned to the caller, and write_dynmat writes
+//! the file that the original fills while it computes them. The algorithm
+//! of a single k point at the zone center, the single-mode branch and the
+//! Raman tensors are not included.
 
 #![allow(
     clippy::needless_range_loop,
@@ -21,16 +21,23 @@ use super::geometry::{
     Cartesian, Image, Translations, compact_dyn, hermitian_average, rotate_and_add_dyn,
     scompact_dyn,
 };
-use super::phonon::Phonon;
+use super::io_dyn_mat::{DynMatHeader, DynMatWriter};
+use super::io_dyn_mat_old::{write_dyn_on_file, write_old_dyn_mat_head};
+use super::phonon::{Phonon, PhononOutput};
+use super::phq_readin::PhononInput;
 use super::symmetry::{Star, Symmetry, star_q1, symdyn_munu_new};
+use super::write_epsilon_and_zeu::{write_epsilon_and_zeu, write_zue};
+use crate::cell::at2celldm;
 use crate::constants::{AMU_RY, RY_TO_CMM1, RY_TO_THZ};
 use crate::fortran::Complex64 as Z;
+use crate::fortran::formatted_write::formatted;
 use crate::precision::{complex_product, complex_quotient};
 use crate::pw::cartesian_column;
 use crate::pw::cdiagh;
-use crate::pw::electrons::Result;
+use crate::pw::electrons::{Result, StationaryIons};
 use crate::pw::fft_scalar_FFTW::storage;
 use crate::pw::nonlocal::{dimension, product};
+use std::path::Path;
 
 const ZERO: Z = Z { re: 0.0, im: 0.0 };
 
@@ -252,6 +259,80 @@ pub fn dyndia(
     Ok((w2, freq, z))
 }
 
+/// Write the crystal, the matrices of the star of q, the quantities
+/// involving the electric field and the normal modes of one q point to its
+/// XML or text file. Without zeu the effective charges in the text are
+/// zero, where the original writes an undefined array.
+pub fn write_dynmat(
+    ions: &StationaryIons,
+    input: &PhononInput,
+    output: &PhononOutput,
+) -> Result<()> {
+    let cell = &ions.cell;
+    let nat = cell.tau.len();
+    // read_file recalculates celldm from the vectors of the save directory.
+    let (celldm, _) = at2celldm(cell.ibrav, cell.alat, cell.at);
+    let mut header = DynMatHeader {
+        ntyp: cell.atm.len(),
+        nat,
+        ibrav: cell.ibrav,
+        nspin_mag: 1,
+        celldm,
+        at: cell.at,
+        bg: ions.bg,
+        omega: ions.omega,
+        atm: cell.atm.clone(),
+        amass: input.amass.clone(),
+        tau: cell.tau.clone(),
+        ityp: cell.ityp.clone(),
+        nqs: output.star.len(),
+        ..DynMatHeader::default()
+    };
+    if input.xmldyn {
+        if let Some(electric) = &output.electric {
+            if let Some(zstareu) = &electric.zstareu {
+                header.lrigid = true;
+                header.epsil = electric.epsilon;
+                header.zstareu.clone_from(zstareu);
+            }
+        }
+        let mut file = DynMatWriter::write_dyn_mat_header(Path::new(&input.fildyn), &header)?;
+        for (counter, (sxq, phi)) in (1..).zip(&output.star) {
+            file.write_dyn_mat(nat, counter, sxq, phi)?;
+        }
+        return file.write_dyn_mat_tail(nat, &output.w2, &output.z);
+    }
+    let mut iudyn = String::new();
+    write_old_dyn_mat_head(&mut iudyn, &input.title, &header);
+    for (sxq, phi) in &output.star {
+        write_dyn_on_file(*sxq, phi, nat, &mut iudyn);
+    }
+    if let Some(electric) = &output.electric {
+        let undefined = vec![[[0.0; 3]; 3]; nat];
+        let zstareu = electric.zstareu.as_ref().unwrap_or(&undefined);
+        write_epsilon_and_zeu(zstareu, &electric.epsilon, &mut iudyn);
+    }
+    if let Some(zstarue) = &output.zstarue {
+        write_zue(zstarue, &mut iudyn);
+    }
+    write_modes(&output.xq, &output.freq, &output.z, &mut iudyn);
+    Ok(std::fs::write(input.fildyn.trim_end(), iudyn)?)
+}
+
+/// The text that dyndia adds to the file of the dynamical matrices.
+fn write_modes(xq: &Cartesian, freq: &[[f64; 2]], z: &[Z], iudyn: &mut String) {
+    let title =
+        "(/,5x,'Diagonalizing the dynamical matrix',//,5x,'q = ( ',3f14.9,' ) ',//,1x,74('*'))";
+    iudyn.push_str(&formatted(title, &[], xq));
+    for (nu_i, (freq, z)) in (1..).zip(freq.iter().zip(z.chunks_exact(freq.len()))) {
+        let frequency = "(5x,'freq (',i5,') =',f15.6,' [THz] =',f15.6,' [cm-1]')";
+        iudyn.push_str(&formatted(frequency, &[nu_i], freq));
+        let displacements: Vec<_> = z.iter().flat_map(|z| [z.re, z.im]).collect();
+        iudyn.push_str(&formatted("(' (',6f10.6,' ) ')", &[], &displacements));
+    }
+    iudyn.push_str(&formatted("(1x,74('*'))", &[], &[]));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,6 +364,38 @@ mod tests {
         assert!((norm - 1.0).abs() < 1.0e-12);
         assert!((top[0].re + top[3].re).abs() < 1.0e-12);
         assert!((top[0].re.abs() - 0.5_f64.sqrt()).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn the_modes_follow_the_wave_vector_in_the_text_file() {
+        let half = Z { re: 0.5, im: -0.25 };
+        let z = [vec![half; 6], vec![ZERO; 30]].concat();
+        let mut freq = vec![[0.0; 2]; 6];
+        freq[0] = [-1.5, -50.034614];
+        let mut iudyn = String::new();
+        write_modes(&[0.0, 0.5, -1.0], &freq, &z, &mut iudyn);
+        let lines: Vec<_> = iudyn.lines().collect();
+        let rule = format!(" {}", "*".repeat(74));
+        assert_eq!(
+            lines[..6],
+            [
+                "",
+                "     Diagonalizing the dynamical matrix",
+                "",
+                "     q = (    0.000000000   0.500000000  -1.000000000 ) ",
+                "",
+                &rule,
+            ]
+        );
+        assert_eq!(
+            lines[6],
+            "     freq (    1) =      -1.500000 [THz] =     -50.034614 [cm-1]"
+        );
+        let atom = " (  0.500000 -0.250000  0.500000 -0.250000  0.500000 -0.250000 ) ";
+        assert_eq!(lines[7..9], [atom; 2]);
+        // One line for each mode and each of its atoms.
+        assert_eq!((lines.len(), lines[24]), (25, rule.as_str()));
+        assert!(iudyn.ends_with("*\n"));
     }
 
     #[test]

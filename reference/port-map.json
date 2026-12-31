@@ -20073,7 +20073,7 @@
     },
     {
       "rust_paths": [
-        "src/ph/phonon.rs"
+        "src/ph/phq_readin.rs"
       ],
       "source_blob": "8f0490599d1c06b7729f9009a436acdd42b77989",
       "source_path": "PHonon/PH/phq_readin.f90",
@@ -20884,11 +20884,98 @@
         "sym_and_write_zue"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/io_dyn_mat.rs"
+      ],
+      "source_blob": "266eac1bc873d5d7293a289401c70303a9b146cc",
+      "source_path": "PHonon/PH/io_dyn_mat.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "write_dyn_mat_header",
+        "write_dyn_mat",
+        "write_dyn_mat_tail",
+        "write_ifc",
+        "read_dyn_mat_param",
+        "read_dyn_mat_header",
+        "read_dyn_mat",
+        "read_dyn_mat_tail",
+        "read_ifc_param",
+        "read_ifc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/io_dyn_mat_old.rs",
+        "src/ph/dynamicalq.rs"
+      ],
+      "source_blob": "07570d54cc24f38264e4f0f2c5a05a536e4514fa",
+      "source_path": "PHonon/PH/io_dyn_mat_old.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "write_dyn_on_file",
+        "write_old_dyn_mat_head",
+        "read_dyn_from_file"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/write_eigenvectors.rs"
+      ],
+      "source_blob": "26bcf0852c98a4ecfdd4301d82571bf58032fd2b",
+      "source_path": "PHonon/PH/write_eigenvectors.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "write_eigenvectors",
+        "writemodes",
+        "writemolden",
+        "writexsf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/io_dyn_mat.rs"
+      ],
+      "source_blob": "2e92437b6fd4e2bb550df856da95dd97487703ac",
+      "source_path": "Modules/has_xml.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "has_xml"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/q_points.rs"
+      ],
+      "source_blob": "6c2242ada40ab968d475cc6d39cc199c9a53c047",
+      "source_path": "PHonon/PH/write_qplot_data.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "write_qplot_data"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/ph/write_epsilon_and_zeu.rs"
+      ],
+      "source_blob": "4c11efd53c129aac3a2ef0e26188f3202aa716a4",
+      "source_path": "PHonon/PH/write_epsilon_and_zeu.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "write_epsilon_and_zeu"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 2366,
+  "standalone_translated_routine_count": 2386,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",

@@ -2,18 +2,23 @@
 //! PHonon/PH/q_points.f90, Copyright (C) 2001-2007 PWSCF group.
 //! PHonon/PH/check_initial_status.f90, Copyright (C) 2012-2023 Quantum
 //! ESPRESSO group. PHonon/PH/prepare_q.f90, Copyright (C) 2009 Quantum
-//! ESPRESSO group. GPL-2.0-or-later. Rust translation, 2026-12-31.
+//! ESPRESSO group. PHonon/PH/write_qplot_data.f90, Copyright (C) 2013
+//! Quantum ESPRESSO group. GPL-2.0-or-later. Rust translation, 2026-12-31.
 //!
-//! A run treats one q point or, with ldisp, a uniform grid reduced by the
-//! symmetry of the crystal. Every representation of a q point is computed.
-//! The shifted grid of the tetrahedron method, lists of q points from the
-//! input, images, restarts and separate directories are not included.
+//! A run treats one q point or, with ldisp, a list from the input or a
+//! uniform grid reduced by the symmetry of the crystal. Every
+//! representation of a q point is computed. The shifted grid of the
+//! tetrahedron method, images, restarts and separate directories are not
+//! included.
 
 use super::geometry::Cartesian;
 use super::init_representations::{Representations, init_representations};
-use super::phonon::PhononInput;
+use super::phq_readin::PhononInput;
 use super::symmetry::check_q_points_sym;
+use super::write_eigenvectors::frequency;
+use crate::constants::RY_TO_CMM1;
 use crate::diagnostics::QeError;
+use crate::fortran::formatted_write::formatted;
 use crate::pw::cartesian_column;
 use crate::pw::electrons::{Result, StationaryIons};
 use crate::pw::random_numbers::RandomNumbers;
@@ -70,6 +75,45 @@ pub fn q_points(ions: &StationaryIons, nq: [i32; 3], search_sym: bool) -> Result
     Ok(QPoints { x_q, lgamma_iq })
 }
 
+/// Write the information on the grid of q points to the file that q2r.x
+/// reads, fildyn followed by 0.
+pub fn write_q_points(fildyn: &str, nq: [i32; 3], x_q: &[Cartesian]) -> Result<()> {
+    let name = format!("{}0", fildyn.trim_end());
+    Ok(std::fs::write(name, list_of_q_points(nq, x_q)?)?)
+}
+
+fn list_of_q_points(nq: [i32; 3], x_q: &[Cartesian]) -> Result<String> {
+    let nqs = i32::try_from(x_q.len())?;
+    let mut iudyn = formatted("(3i4)", &nq, &[]) + &formatted("( i4)", &[nqs], &[]);
+    for xq in x_q {
+        iudyn.push_str(&formatted("(3e24.15)", &[], xq));
+    }
+    Ok(iudyn)
+}
+
+/// Write the frequencies of a list of q points in the format of the
+/// program plotband to the file auxdyn.freq. omega_disp holds the squares
+/// in Ry^2.
+pub fn write_qplot_data(auxdyn: &str, x_q: &[Cartesian], omega_disp: &[Vec<f64>]) -> Result<()> {
+    let name = format!("{}.freq", auxdyn.trim_end());
+    Ok(std::fs::write(name, qplot_data(x_q, omega_disp)?)?)
+}
+
+fn qplot_data(x_q: &[Cartesian], omega_disp: &[Vec<f64>]) -> Result<String> {
+    let nbnd = omega_disp.first().map_or(0, Vec::len);
+    let sizes = [i32::try_from(nbnd)?, i32::try_from(x_q.len())?];
+    let mut iunit = formatted("(' &plot nbnd=',i4,', nks=',i4,' /')", &sizes, &[]);
+    for (xq, omega_disp) in x_q.iter().zip(omega_disp) {
+        iunit.push_str(&formatted("(10x,3f10.6)", &[], xq));
+        let w1: Vec<_> = omega_disp
+            .iter()
+            .map(|&w2| frequency(w2) * RY_TO_CMM1)
+            .collect();
+        iunit.push_str(&formatted("(6f10.4)", &[], &w1));
+    }
+    Ok(iunit)
+}
+
 /// Set the list of q points, the displacement patterns of each of them and
 /// the range of the list that this run computes.
 pub fn check_initial_status(
@@ -78,7 +122,15 @@ pub fn check_initial_status(
     random: &mut RandomNumbers,
 ) -> Result<(QPoints, Vec<Representations>, Range<usize>)> {
     let mut last_q = input.last_q;
-    let points = if input.ldisp {
+    let points = if let Some(x_q) = &input.x_q {
+        QPoints {
+            x_q: x_q.clone(),
+            lgamma_iq: x_q
+                .iter()
+                .map(|xq| xq.iter().all(|x| x.abs() < 1.0e-10))
+                .collect(),
+        }
+    } else if input.ldisp {
         q_points(ions, input.nq, input.search_sym)?
     } else {
         last_q = 1;
@@ -130,18 +182,25 @@ pub fn prepare_q(
         input.zue = field;
     }
     // At q=0 the bands of the ground state are used unless there is a new
-    // grid of k points.
-    let setup_pw = !input.lgamma || newgrid;
+    // grid of k points. The bands at gamma are redone if it is not the first
+    // point of a list.
+    let setup_pw = !input.lgamma || newgrid || (input.x_q.is_some() && iq != 0);
     (input, setup_pw)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::phonon::phq_readin;
+    use super::super::phq_readin::phq_readin;
     use super::super::setup_nscf::tests::argon;
     use super::*;
 
     const GRID: &str = "title\n&inputph ldisp=.true., nq1=2, nq2=2, nq3=2 /\n";
+
+    /// The start of a run on argon in a cube.
+    fn start(input: &PhononInput) -> Result<(QPoints, Vec<Representations>, Range<usize>)> {
+        let mut ions = argon("tpiba\n1\n0.25 0.25 0.25 1.0")?;
+        check_initial_status(&mut ions, input, &mut RandomNumbers::default())
+    }
 
     #[test]
     fn the_grid_of_a_cube_keeps_one_point_of_each_star() -> Result<()> {
@@ -170,11 +229,21 @@ mod tests {
     }
 
     #[test]
+    fn the_list_of_a_grid_starts_with_its_divisions_and_its_length() -> Result<()> {
+        let text = list_of_q_points([2, 1, 12], &[[0.0; 3], [0.5, -0.5, 1.0 / 3.0]])?;
+        assert_eq!(
+            text,
+            "   2   1  12\n   2\n\
+             \x20  0.000000000000000E+00   0.000000000000000E+00   0.000000000000000E+00\n\
+             \x20  0.500000000000000E+00  -0.500000000000000E+00   0.333333333333333E+00\n"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn every_point_of_the_grid_has_patterns_and_the_range_is_checked() -> Result<()> {
-        let mut ions = argon("tpiba\n1\n0.25 0.25 0.25 1.0")?;
         let mut input = phq_readin(GRID, &[39.95])?;
-        let mut random = RandomNumbers::default();
-        let (points, modes, range) = check_initial_status(&mut ions, &input, &mut random)?;
+        let (points, modes, range) = start(&input)?;
         assert_eq!((points.x_q.len(), modes.len(), range), (4, 4, 0..4));
         // One atom in a cube: a triplet at the zone center and at the
         // corner, a doublet and a singlet in between.
@@ -191,15 +260,43 @@ mod tests {
             [vec![3], vec![1, 2], vec![1, 2], vec![3]] as [Vec<i32>; 4]
         );
         (input.start_q, input.last_q) = (2, 3);
-        let found = check_initial_status(&mut ions, &input, &mut random)?;
-        assert_eq!(found.2, 1..3);
+        assert_eq!(start(&input)?.2, 1..3);
         input.last_q = 9;
-        assert_eq!(
-            check_initial_status(&mut ions, &input, &mut random)?.2,
-            1..4
-        );
+        assert_eq!(start(&input)?.2, 1..4);
         input.start_q = 5;
-        assert!(check_initial_status(&mut ions, &input, &mut random).is_err());
+        assert!(start(&input).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_list_repeats_the_bands_at_a_later_zone_center() -> Result<()> {
+        let list = "3\n0 0 0.5 1\n0 0 1.0e-11 1\n0.5 0 0 1\n";
+        let text = format!("title\n&inputph ldisp=.true., qplot=.true. /\n{list}");
+        let input = phq_readin(&text, &[39.95])?;
+        let (points, modes, range) = start(&input)?;
+        // No symmetry reduces the list.
+        assert_eq!((modes.len(), range), (3, 0..3));
+        assert_eq!(points.lgamma_iq, [false, true, false]);
+        let (found, setup_pw) = prepare_q(&input, &points, 1, false, false);
+        assert!(found.lgamma && found.epsil && setup_pw);
+        Ok(())
+    }
+
+    #[test]
+    fn the_frequencies_of_a_list_keep_the_sign_of_their_squares() -> Result<()> {
+        let squares = [vec![0.0; 3], vec![-1.0e-6, 0.0, 1.0e-6]];
+        let text = qplot_data(&[[0.0, 0.0, 0.5], [0.0; 3]], &squares)?;
+        let zero = "    0.0000";
+        let last = format!("{:10.4}", 1.0e-3 * RY_TO_CMM1);
+        assert_eq!(
+            text,
+            format!(
+                " &plot nbnd=   3, nks=   2 /\n\
+                 \x20           0.000000  0.000000  0.500000\n{zero}{zero}{zero}\n\
+                 \x20           0.000000  0.000000  0.000000\n{:10.4}{zero}{last}\n",
+                -1.0e-3 * RY_TO_CMM1
+            )
+        );
         Ok(())
     }
 

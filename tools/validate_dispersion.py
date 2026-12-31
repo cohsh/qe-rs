@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Compare phonons on uniform grids of q points from serial pw.x and ph.x with one qe-pw --ph run.
+"""Compare phonons at several q points from serial pw.x and ph.x with one qe-pw --ph run.
 
 Both sides receive the same PW input, pseudopotential and phonon input bytes in
-separate fresh directories. The setting ldisp makes both programs reduce the grid by the
-symmetry of the crystal. In an insulator they also compute the dielectric tensor and both
-kinds of effective charges at the zone center.
+separate fresh directories. The setting ldisp makes both programs reduce a uniform grid by
+the symmetry of the crystal. With qplot one input supplies the ends of lines of q points
+instead. In an insulator the programs also compute the dielectric tensor and both kinds of
+effective charges at the zone center. Its bands are computed once more when it is not the
+first point of the lines.
 
-The acceptance below was fixed before the first run.
+The acceptance below was fixed before the first run. The lines of q points were added later,
+before any run with them.
 
-List of q points: as many as the symmetry leaves, in the same order, each component within
-1.0e-13 in units of 2 pi / alat, the rule of the k points in the direct PW comparison. The
-original writes the list with 15 decimals to the file that q2r.x reads. The list, the order
+List of q points: as many as the symmetry or the lines leave, in the same order, each component
+within 1.0e-13 in units of 2 pi / alat, the rule of the k points in the direct PW comparison.
+The original writes the list with 15 decimals to the file that q2r.x reads. The list, the order
 of each small group and the size of each star follow from the crystal and are required of
 both programs.
 
@@ -27,10 +30,14 @@ import validate_phonon as phonon
 
 # The settings that ldisp implies at the zone center of an insulator.
 FIELD = "epsil=.true., zue=.true."
+LINES = (0, 0, 0)  # the divisions that the original reports for a list from the input
 
 
 class Grid(NamedTuple):
-    """The divisions of one grid and the q points that the symmetry of its crystal leaves."""
+    """The divisions of one grid and the q points that the symmetry of its crystal leaves.
+
+    The ends of lines replace a grid without divisions.
+    """
 
     divisions: tuple
     cells: tuple  # one phonon.Cell for each point of the list
@@ -48,16 +55,26 @@ class Grid(NamedTuple):
     @property
     def settings(self):
         """Each q point beyond the first keeps its bands in a directory of its own."""
+        if self.divisions == LINES:
+            return "ldisp=.true., qplot=.true., q_in_band_form=.true., lqdir=.true."
         nq = ", ".join(f"nq{axis}={size}" for axis, size in enumerate(self.divisions, 1))
         part = f", start_q={self.computed[0]}, last_q={self.computed[-1]}"
         return f"ldisp=.true., {nq}, lqdir=.true." + (part if len(self.computed) != len(self.cells) else "")
+
+    @property
+    def ends(self):
+        """The part of the input after the namelist. Every line of q points has its two ends only."""
+        if self.divisions != LINES:
+            return ""
+        return "".join(f"{row}\n" for row in (len(self.cells), *(f"{cell.q} 1" for cell in self.cells)))
 
 
 def grid(sample, divisions, crystal, *rows, computed=None):
     """Each row holds a q point, the order of its small group, the size of its star and whether it has names."""
     cells = tuple(phonon.Cell(sample, q, crystal, group, star, named,
-                              FIELD if q == phonon.GAMMA and sample not in phonon.crystal.METALS else "")
-                  for q, group, star, named in rows)
+                              FIELD if q == phonon.GAMMA and sample not in phonon.crystal.METALS else "",
+                              q == phonon.GAMMA and iq > 0)
+                  for iq, (q, group, star, named) in enumerate(rows))
     return Grid(divisions, cells, tuple(computed or range(1, len(cells) + 1)))
 
 
@@ -74,6 +91,8 @@ CASES = {
     "si_c2h_part": grid("si-c2h", (2, 2, 2), 4, (phonon.GAMMA, 4, 1, True),
                         ("0.5 -0.5 0.5", 2, 2, True), ("-0.5 -0.5 -0.5", 4, 1, True), ("0.0 -1.0 0.0", 2, 2, True),
                         ("0.5 0.5 -0.5", 4, 1, True), ("0.0 0.0 -1.0", 4, 1, True), computed=(2, 3)),
+    "si_c2h_path": grid("si-c2h", LINES, 4, ("0.5 0.5 0.5", 4, 1, True), (phonon.GAMMA, 4, 1, True),
+                        ("0.0 0.0 1.0", 4, 1, True)),
 }
 CELLS = {f"{name}/{iq}": cell for name, case in CASES.items() for iq, cell in case.points.items()}
 # prepare_q.f90 writes this line before the text of each computed q point.
@@ -92,7 +111,7 @@ def coverage(report):
 
 def input_files(source, report):
     return phonon.with_ground_state(source, report, {
-        name: (case.sample, phonon.response_input("", case.settings, case.cells[0].degenerate))
+        name: (case.sample, phonon.response_input(case.ends, case.settings, case.cells[0].degenerate))
         for name, case in CASES.items()})
 
 

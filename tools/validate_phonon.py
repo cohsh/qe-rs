@@ -124,6 +124,7 @@ class Cell(NamedTuple):
     star: int = 1  # wave vectors with a matrix, including -q
     named: bool = True  # whether the original classifies the modes
     settings: str = ""  # further settings of the phonon input
+    redone: bool = False  # whether the zone center is a later point of a list
 
     @property
     def vector(self):
@@ -131,8 +132,8 @@ class Cell(NamedTuple):
 
     @property
     def nscf(self):
-        """Whether the bands of the ground state are not sufficient."""
-        return self.q != GAMMA or "nk1" in self.settings
+        """Whether the original computes the bands once more."""
+        return self.q != GAMMA or self.redone or "nk1" in self.settings
 
     @property
     def degenerate(self):

@@ -58,20 +58,24 @@ class DispersionChecks(unittest.TestCase):
         for name, case in dispersion.CASES.items():
             with self.subTest(case=name):
                 nq1, nq2, nq3 = case.divisions
-                self.assertEqual(sum(cell.star for cell in case.cells), nq1 * nq2 * nq3)
+                lines = case.divisions == dispersion.LINES
+                self.assertEqual(lines, name == "si_c2h_path")
+                self.assertTrue(lines or sum(cell.star for cell in case.cells) == nq1 * nq2 * nq3)
                 self.assertEqual(len({(cell.sample, cell.crystal) for cell in case.cells}), 1)
                 self.assertTrue(all(cell.group * cell.star == cell.crystal for cell in case.cells))
-                self.assertEqual([cell.q == phonon.GAMMA for cell in case.cells],
-                                 [iq == 0 for iq in range(len(case.cells))])
-                center = case.cells[0]
+                (center,) = (cell for cell in case.cells if cell.q == phonon.GAMMA)
+                self.assertEqual((case.cells.index(center), center.nscf), (int(lines), lines))
                 self.assertEqual(center.tensors, () if center.metal else tuple(phonon.TENSORS))
-                self.assertFalse(any(cell.tensors for cell in case.cells[1:]))
+                self.assertFalse(any(cell.tensors for cell in case.cells if cell != center))
 
     def test_the_input_requests_the_grid_and_its_part(self):
         text = phonon.response_input("", self.case.settings, False).decode()
         self.assertTrue(text.endswith("/\n"))
         self.assertIn("ldisp=.true., nq1=2, nq2=2, nq3=2, lqdir=.true.,", text)
         self.assertEqual(phonon.threshold(text.encode()), TR2)
+        lines = dispersion.CASES["si_c2h_path"]
+        text = phonon.response_input(lines.ends, lines.settings, False).decode()
+        self.assertTrue(text.endswith("/\n3\n0.5 0.5 0.5 1\n0.0 0.0 0.0 1\n0.0 0.0 1.0 1\n"))
         part = dispersion.CASES["si_c2h_part"]
         self.assertTrue(part.settings.endswith("lqdir=.true., start_q=2, last_q=3"))
         self.assertEqual([name for name, case in dispersion.CASES.items() if "start_q" in case.settings],
@@ -135,7 +139,7 @@ class DispersionChecks(unittest.TestCase):
                 sides.append((stopped(dispersion.original(Path(folder), text, case), case),
                               stopped(observed(case, transcript(case, found)), case)))
         row = dispersion.compare(cases, *zip(*sides), UNITS)
-        self.assertEqual((row["failures"], len(row["results"])), ([], 11))
+        self.assertEqual((row["failures"], len(row["results"])), ([], 14))
         covered = partial(dispersion.coverage, report(cases, row))
         self.assertTrue(covered())
         self.assertFalse(dispersion.coverage(report(row["results"], row)))

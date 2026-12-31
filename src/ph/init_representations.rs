@@ -11,7 +11,7 @@
 use super::find_mode_sym::ModeLabels;
 use super::geometry::{Cartesian, Image, Tensor, Translations};
 use super::irreps::find_irrep;
-use super::phonon::PhononInput;
+use super::phq_readin::PhononInput;
 use super::prepare_sym_analysis::prepare_sym_analysis;
 use super::q_points::QPoints;
 use super::response::sgam_lr;
