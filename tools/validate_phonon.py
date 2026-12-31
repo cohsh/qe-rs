@@ -373,22 +373,34 @@ def threshold(text):
     return float(mantissa + b"e" + exponent)
 
 
-def input_files(source, report):
-    """Take each PW input and its potentials from the direct comparison and add the phonon input."""
+def response_input(line, settings):
+    """The shared phonon input with further settings and another line of the wave vector."""
+    text = crystal.changed((oracle.PROJECT / PH_INPUT).read_bytes(), f"{GAMMA}\n".encode(), line.encode())
+    if settings:
+        text = crystal.changed(text, b"fildyn='dyn.xml',", f"fildyn='dyn.xml', {settings},".encode())
+    return text
+
+
+def with_ground_state(source, report, inputs):
+    """Take the PW input and the potentials of each phonon input from the direct comparison.
+
+    `inputs` holds the name of the PW sample and the text of the phonon input by case.
+    """
     record = dict(source_sha256={})
     every = crystal.input_files(source, record)
-    gamma = (oracle.PROJECT / PH_INPUT).read_bytes()
     samples = {}
-    for name, cell in CASES.items():
-        text = crystal.changed(gamma, GAMMA.encode(), cell.q.encode())
-        if cell.settings:
-            text = crystal.changed(text, b"fildyn='dyn.xml',", f"fildyn='dyn.xml', {cell.settings},".encode())
-        files = {"crystal.in": every[cell.sample]["crystal.in"], PHONON: text}
-        for upf, path, _ in crystal.CASES[cell.sample][0]:
-            files[upf] = every[cell.sample][upf]
+    for name, (sample, text) in inputs.items():
+        files = {"crystal.in": every[sample]["crystal.in"], PHONON: text}
+        for upf, path, _ in crystal.CASES[sample][0]:
+            files[upf] = every[sample][upf]
             report["source_sha256"][path] = record["source_sha256"][path]
         samples[name] = files
     return samples
+
+
+def input_files(source, report):
+    return with_ground_state(source, report, {
+        name: (cell.sample, response_input(f"{cell.q}\n", cell.settings)) for name, cell in CASES.items()})
 
 
 def document(path):
@@ -572,10 +584,8 @@ def original(work, output, cell, iq=None):
     """Read the observables of unmodified ph.x at one q point: restart files, XML matrix and text.
 
     `iq` is the position in a grid of q points, whose files carry this number. Beyond the first
-    point every one has its own directory.
+    point every one has its own directory. `output` is the text of this point.
     """
-    if "JOB DONE." not in output:
-        raise ValueError("PHonon did not finish normally")
     modes = range(1, MODES + 1)
     position = iq or 1
     # io_dyn_mat.f90 writes the geometry, the Cartesian matrix of each q and the frequencies.
@@ -767,26 +777,35 @@ def candidate(lines, tr2_ph, cell):
 
 def execute(name, exe, reference, work, files, env):
     """Run the ground state and the response of one input with either program."""
-    command = [exe, "-in", "crystal.in"]
     cell = CASES[name]
     if reference:
-        ground = crystal.original(work, oracle.run(command, work, env=env).stdout, cell.sample)
-        phonon = oracle.run([exe.with_name("ph.x"), "-in", PHONON], work, env=env)
-        result = original(work, phonon.stdout, cell)
+        scf, output = original_response(exe, work, cell.sample, env)
+        result = original(work, output, cell)
     else:
-        ground, found, listed = response(command, work, env)
+        scf, found, listed = response(exe, work, env)
         if list(found) != [1] or listed != [cell.vector]:
             raise ValueError("expected one q point")
         result = candidate(found[1], threshold(files[PHONON]), cell)
-    result["scf"] = stopping(ground)
-    return result
+    return dict(result, scf=scf)
 
 
-def response(command, work, env):
-    """Run qe-pw with the phonon input. Returns the ground state and the parts of split_points."""
-    lines = oracle.run([*command, "--ph", PHONON], work, env=env).stdout.splitlines()
+def original_response(exe, work, sample, env):
+    """Run pw.x and ph.x. Returns the end of the SCF iterations and the text of ph.x."""
+    ground = crystal.original(work, oracle.run([exe, "-in", "crystal.in"], work, env=env).stdout, sample)
+    return stopping(ground), finished(oracle.run([exe.with_name("ph.x"), "-in", PHONON], work, env=env).stdout)
+
+
+def response(exe, work, env):
+    """Run qe-pw with the phonon input. Returns the end of the SCF iterations and the parts of split_points."""
+    lines = oracle.run([exe, "-in", "crystal.in", "--ph", PHONON], work, env=env).stdout.splitlines()
     ground = crystal.candidate("\n".join(line for line in lines if not line.startswith("ph_")))
-    return ground, *split_points(line for line in lines if line.startswith("ph_"))
+    return stopping(ground), *split_points(line for line in lines if line.startswith("ph_"))
+
+
+def finished(output):
+    if "JOB DONE." not in output:
+        raise ValueError("PHonon did not finish normally")
+    return output
 
 
 def stopping(ground):

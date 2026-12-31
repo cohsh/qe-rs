@@ -244,6 +244,23 @@ def observed(found, cell):
     return dict(phonon.candidate(lines(found), TR2, cell), scf=SCF)
 
 
+def report(cases, row):
+    """The report of one comparison with both phonon references."""
+    return dict(cases=len(cases), comparisons=[row], reference_builds={opt: {"ph": "digest"} for opt in ("O0", "O3")})
+
+
+def damaged_files(test, work, changes, read):
+    """`read` refuses the run after each change (file name, old text, new text), which is then undone."""
+    for name, old, new in changes:
+        path = next(work.rglob(name))
+        text = path.read_text()
+        test.assertIn(old, text)
+        path.write_text(text.replace(old, new))
+        with test.subTest(name=name, old=old), test.assertRaises(ValueError):
+            read()
+        path.write_text(text)
+
+
 def judge(case, ref, found):
     """Compare one candidate transcript with the reference of the same case."""
     return phonon.compare([case], [ref], [observed(found, phonon.CASES[case])], UNITS)["results"][0]
@@ -284,7 +301,7 @@ class PhononChecks(unittest.TestCase):
         self.assertEqual(ref["rec"][3][2, 5], found["ph_rec"][4, 2, 5])
         self.assertEqual(ref["freq"], list(found["ph_freq"].values()))
         self.assertEqual(ref["history"][5], [(1.0e-2, "0.700", 1.0e-8, "11.8"), (5.0e-3, "0.700", 1.0e-16, "11.8")])
-        for name, old, new in (
+        damaged_files(self, self.work, (
             ("dyn.xml", "<NUMBER_OF_Q>\n1", "<NUMBER_OF_Q>\n2"),
             ("dyn.xml", "OMEGA.6>", "OMEGA.7>"),
             ("dyn.xml", "</Root>", ""),
@@ -293,18 +310,12 @@ class PhononChecks(unittest.TestCase):
             ("patterns.1.xml", "1.000000000000000E+00", "5.000000000000000E-01"),
             ("dynmat.1.3.xml", "true", "false"),
             ("dynmat.1.0.xml", "</PARTIAL_DYN>", "0.0\n</PARTIAL_DYN>"),
-        ):
-            path = next(self.work.rglob(name))
-            text = path.read_text()
-            self.assertIn(old, text)
-            path.write_text(text.replace(old, new))
-            with self.subTest(name=name, old=old), self.assertRaises(ValueError):
-                phonon.original(self.work, self.text, SI)
-            path.write_text(text)
+        ), partial(phonon.original, self.work, self.text, SI))
         with self.assertRaises(ValueError):
             phonon.original(self.work, self.text, C2H)
         with self.assertRaises(ValueError):
-            phonon.original(self.work, self.text.replace("JOB DONE.", ""), SI)
+            phonon.finished(self.text.replace("JOB DONE.", ""))
+        self.assertEqual(phonon.finished(self.text), self.text)
         (self.work / "dyn.xml").unlink()
         with self.assertRaises(OSError):
             phonon.original(self.work, self.text, SI)
@@ -649,11 +660,10 @@ class PhononChecks(unittest.TestCase):
                     for read in (reference, observed))
         row = phonon.compare(cases, ref, got, UNITS)
         self.assertEqual(row["failures"], [])
-        report = dict(cases=len(cases), comparisons=[row],
-                      reference_builds={opt: {"ph": "digest"} for opt in ("O0", "O3")})
-        self.assertTrue(phonon.coverage(report))
-        self.assertFalse(phonon.coverage(report, count=len(cases) - 1))
-        self.assertFalse(phonon.coverage(report, cells={"si": SI}, count=len(cases)))
+        covered = partial(phonon.coverage, report(cases, row))
+        self.assertTrue(covered())
+        self.assertFalse(covered(count=len(cases) - 1))
+        self.assertFalse(covered(cells={"si": SI}, count=len(cases)))
         first, pair, field = (row["results"][list(cases).index(case)] for case in ("si", "al2_sym_y", "si_c2h_field"))
         for item, key, bad in ((pair["patterns"], "nsymq", 1), (first["measurements"], "w2", 5),
                                (pair["measurements"], "star", 3), (pair, "points", [3, 3]),
@@ -662,9 +672,9 @@ class PhononChecks(unittest.TestCase):
             good = item[key]
             item[key] = bad
             with self.subTest(key=key):
-                self.assertFalse(phonon.coverage(report))
+                self.assertFalse(covered())
             item[key] = good
-        self.assertTrue(phonon.coverage(report))
+        self.assertTrue(covered())
 
     def test_threshold_comes_from_the_shared_input(self):
         text = (oracle.PROJECT / phonon.PH_INPUT).read_bytes()

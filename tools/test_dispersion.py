@@ -1,0 +1,157 @@
+"""Reject grids whose list, computed q points or observations are incomplete or different."""
+
+from functools import partial
+from pathlib import Path
+import tempfile
+import unittest
+
+import oracle
+import validate_dispersion as dispersion
+import validate_phonon as phonon
+from test_phonon import SCF, TR2, UNITS, changed, damaged_files, lines, records, reference_run, report
+
+
+def heading(cell):
+    return "     Calculation of q = " + "".join(f"{x:12.7f}" for x in cell.vector)
+
+
+def listing(case):
+    """The file dyn0 of q_points.f90."""
+    rows = ["".join(f"{size:4d}" for size in case.divisions), f"{len(case.cells):4d}"]
+    return "\n".join((*rows, *("".join(f"{x:24.15E}" for x in cell.vector) for cell in case.cells), ""))
+
+
+def reference_grid(work, case, found):
+    """Write the files of a ph.x run on a grid and return its standard output."""
+    (work / "dyn0").write_text(listing(case))
+    text = ["     Program PHONON"]
+    for iq, cell in case.points.items():
+        text += ["", heading(cell), reference_run(work, found[iq], iq)]
+    return "\n".join(text)
+
+
+def transcript(case, found):
+    """The phonon records of qe-pw for a grid."""
+    text = [line for iq in case.computed for line in (f"ph_iq {iq}", *lines(found[iq]))]
+    return text + [f"ph_x_q {iq} " + " ".join(map(repr, cell.vector)) for iq, cell in enumerate(case.cells, 1)]
+
+
+def observed(case, text):
+    return dispersion.candidate(*phonon.split_points(text), TR2, case)
+
+
+def stopped(side):
+    for point in side["points"].values():
+        point["scf"] = SCF
+    return side
+
+
+class DispersionChecks(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.work = Path(folder.name)
+        self.case = dispersion.CASES["si_sym"]
+        self.found = {iq: records(cell) for iq, cell in self.case.points.items()}
+
+    def test_every_grid_is_the_union_of_the_stars_of_its_points(self):
+        for name, case in dispersion.CASES.items():
+            with self.subTest(case=name):
+                nq1, nq2, nq3 = case.divisions
+                self.assertEqual(sum(cell.star for cell in case.cells), nq1 * nq2 * nq3)
+                self.assertEqual(len({(cell.sample, cell.crystal) for cell in case.cells}), 1)
+                self.assertTrue(all(cell.group * cell.star == cell.crystal for cell in case.cells))
+                self.assertEqual([cell.q == phonon.GAMMA for cell in case.cells],
+                                 [iq == 0 for iq in range(len(case.cells))])
+                center = case.cells[0]
+                self.assertEqual(center.tensors, () if center.metal else tuple(phonon.TENSORS))
+                self.assertFalse(any(cell.tensors for cell in case.cells[1:]))
+
+    def test_the_input_requests_the_grid_and_its_part(self):
+        text = phonon.response_input("", self.case.settings).decode()
+        self.assertTrue(text.endswith("/\n"))
+        self.assertIn("ldisp=.true., nq1=2, nq2=2, nq3=2, lqdir=.true.,", text)
+        self.assertEqual(phonon.threshold(text.encode()), TR2)
+        part = dispersion.CASES["si_c2h_part"]
+        self.assertTrue(part.settings.endswith("lqdir=.true., start_q=2, last_q=3"))
+        self.assertEqual([name for name, case in dispersion.CASES.items() if "start_q" in case.settings],
+                         ["si_c2h_part"])
+
+    def test_the_original_must_compute_the_requested_points_in_order(self):
+        text = reference_grid(self.work, self.case, self.found)
+        result = dispersion.original(self.work, text, self.case)
+        self.assertEqual(result["listed"], [cell.vector for cell in self.case.cells])
+        self.assertEqual([point["star"][0] for point in result["points"].values()], result["listed"])
+        first, second, third = map(heading, self.case.cells)
+        for bad in (text.replace(second, ""), text.replace(second, third), text.replace(third, f"{third}\n{third}"),
+                    text.replace(first, "")):
+            with self.assertRaises(ValueError):
+                dispersion.original(self.work, bad, self.case)
+        damaged_files(self, self.work, (
+            ("dyn0", "   2   2   2", "   2   2   1"),
+            ("dyn0", "\n   3\n", "\n   4\n"),
+            ("dyn2.xml", "<NUMBER_OF_Q>\n4", "<NUMBER_OF_Q>\n3"),
+        ), partial(dispersion.original, self.work, text, self.case))
+        (self.work / "dyn4.xml").write_text("")
+        with self.assertRaises(ValueError):
+            dispersion.original(self.work, text, self.case)
+
+    def test_the_candidate_must_compute_the_requested_points(self):
+        part = dispersion.CASES["si_c2h_part"]
+        found = {iq: records(cell) for iq, cell in part.points.items()}
+        result = observed(part, transcript(part, found))
+        self.assertEqual((list(result["points"]), len(result["listed"])), ([2, 3], 6))
+        for case, computed in ((part, (2,)), (self.case, (1, 2)), (self.case, (2, 3))):
+            rows = found if case is part else self.found
+            with self.subTest(computed=computed), self.assertRaises(ValueError):
+                observed(case, transcript(case._replace(computed=computed), rows))
+
+    def test_one_difference_is_attributed_to_its_point(self):
+        name = "si_sym"
+        text = reference_grid(self.work, self.case, self.found)
+        ref = stopped(dispersion.original(self.work, text, self.case))
+        got = stopped(observed(self.case, transcript(self.case, self.found)))
+        result = dispersion.compare([name], [ref], [got], UNITS)
+        self.assertEqual((result["cases"], result["failed_cases"], result["failures"]), (1, 0, []))
+        self.assertEqual([row["case"] for row in result["results"]], [f"{name}/{iq}" for iq in (1, 2, 3)])
+        index = (1, 1, 2, 3, 1)
+        other = self.found | {2: changed(self.found[2], "ph_phi", index, (9.0, 9.0))}
+        got = stopped(observed(self.case, transcript(self.case, other)))
+        result = dispersion.compare([name], [ref], [got], UNITS)
+        self.assertEqual((result["failed_cases"], result["failures"]), (1, [f"{name}/2"]))
+        listed = got["listed"]
+        for bad in (listed[:-1], [*listed, listed[0]], [listed[0], *listed[:0:-1]],
+                    [listed[0], (0.5, -0.5, 0.5 + 2.0e-13), listed[2]]):
+            with self.subTest(size=len(bad)), self.assertRaises(ValueError):
+                dispersion.compare([name], [ref], [dict(got, listed=bad)], UNITS)
+
+    def test_a_complete_report_needs_every_computed_point(self):
+        cases = dispersion.CASES
+        sides = []
+        for case in cases.values():
+            with tempfile.TemporaryDirectory() as folder:
+                found = {iq: records(cell) for iq, cell in case.points.items()}
+                text = reference_grid(Path(folder), case, found)
+                sides.append((stopped(dispersion.original(Path(folder), text, case)),
+                              stopped(observed(case, transcript(case, found)))))
+        row = dispersion.compare(cases, *zip(*sides), UNITS)
+        self.assertEqual((row["failures"], len(row["results"])), ([], 11))
+        covered = partial(dispersion.coverage, report(cases, row))
+        self.assertTrue(covered())
+        self.assertFalse(dispersion.coverage(report(row["results"], row)))
+        dropped = row["results"].pop()
+        self.assertFalse(covered())
+        row["results"].append(row["results"][0])
+        self.assertFalse(covered())
+        row["results"][-1] = dropped
+        self.assertTrue(covered())
+        dropped["measurements"]["star"] = 0
+        self.assertFalse(covered())
+
+    def test_the_driver_uses_the_program_of_the_direct_comparison(self):
+        self.assertEqual(oracle.probe_name("tools/validate_dispersion.py"),
+                         oracle.probe_name("tools/validate_phonon.py"))
+
+
+if __name__ == "__main__":
+    unittest.main()
