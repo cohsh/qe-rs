@@ -42,9 +42,14 @@ pub fn zvscal(lda: usize, m: usize, v: &[f64], zin: &[Z], zout: &mut [Z]) -> Res
     Ok(())
 }
 
-fn interleaved_dot(a: &[Z], b: &[Z]) -> Result<f64> {
-    let parts = |z: &[Z]| z.iter().flat_map(|x| [x.re, x.im]).collect::<Vec<_>>();
-    dot_product_(&parts(a), &parts(b))
+/// Complex storage viewed as consecutive real and imaginary parts, as
+/// in the sequence association of a complex actual with a real dummy.
+pub(super) fn interleaved(z: &[Z]) -> Vec<f64> {
+    z.iter().flat_map(|x| [x.re, x.im]).collect()
+}
+
+pub(super) fn interleaved_dot(a: &[Z], b: &[Z]) -> Result<f64> {
+    dot_product_(&interleaved(a), &interleaved(b))
 }
 
 fn gamma_dot(a: &[Z], b: &[Z], gstart: i32) -> Result<f64> {
