@@ -542,20 +542,26 @@ pub struct PhononOutput {
 }
 
 /// Set up and initialize the phonon variables of one q point. The bands
-/// are those of the ground state unless nscf replaces them.
+/// are those of the ground state unless nscf replaces them. openfilq.f90
+/// keeps the wave functions of the ground state at the zone center even
+/// then, except on the k points of a new grid.
 pub fn initialize_ph<'a>(
     ions: &'a mut StationaryIons,
     scf: &'a ScfResult,
     nscf: Option<&'a Bands>,
+    newgrid: bool,
     vrs: &'a [f64],
     input: &PhononInput,
     representations: Representations,
 ) -> Result<Phonon<'a>> {
     let state = &scf.state;
-    let (evc, et, wg, ef) = match nscf {
+    let (mut evc, et, wg, ef) = match nscf {
         Some(bands) => (&bands.evc, &bands.et, &bands.wg, bands.ef),
         None => (&state.evc, &state.solver.e, &state.wg, state.ef),
     };
+    if input.lgamma && !newgrid {
+        evc = &state.evc;
+    }
     let mut ph = Phonon::phq_setup(
         ions,
         evc,
@@ -604,7 +610,15 @@ pub fn do_phonon(
         if setup_pw {
             nscf = Some(run_nscf(ions, &vrs, newgrid, input.xq, &mut random)?);
         }
-        let mut ph = initialize_ph(ions, scf, nscf.as_ref(), &vrs, &input, representations)?;
+        let mut ph = initialize_ph(
+            ions,
+            scf,
+            nscf.as_ref(),
+            newgrid,
+            &vrs,
+            &input,
+            representations,
+        )?;
         let dyn0 = ph.dyn_rec.clone();
         // The electric field perturbation precedes the phonon perturbations.
         let mut electric = None;
