@@ -4,11 +4,15 @@
 //!   Rust translation of `dos_ef`, 2026-12-30.
 
 pub mod dfpt;
+pub mod displacement;
 pub mod dynamics;
+pub mod dynmat0;
+pub mod dynmatrix;
 pub mod fqha;
 pub mod geometry;
 pub mod ifconstants;
 pub mod lambda;
+pub mod phonon;
 pub mod response;
 pub mod response_operators;
 pub mod rigid;

@@ -1,5 +1,8 @@
 //! Restricted serial SCF from PW input. Energies are in Ry and rho(G) is
 //! the Fourier amplitude in electrons per cubic bohr, indexed by Miller triplet.
+//! With --ph FILE the phonons of the ph.x input FILE follow the ground state.
+//! Dynamical matrices are in Ry / bohr^2 and squared frequencies in Ry^2.
+use qe_rs::ph::phonon::{PhononOutput, phonon};
 use qe_rs::pw::electrons::Result;
 use qe_rs::pw::read_cards_module::read_cards;
 use qe_rs::pw::read_namelists_module::split_input;
@@ -21,13 +24,14 @@ fn main() -> Result<()> {
         }
         _ => return Err("expected qe-pw -in FILE or standard input".into()),
     }
-    let (mut density, mut extra, mut dos) = (None, None, None);
+    let (mut density, mut extra, mut dos, mut ph) = (None, None, None, None);
     while let Some(opt) = args.next() {
         let filename = args.next().ok_or("missing filename")?;
         match opt.to_str() {
             Some("--bands") if extra.is_none() => extra = Some(fs::read_to_string(filename)?),
             Some("--density") if density.is_none() => density = Some(filename),
             Some("--dos") if dos.is_none() => dos = Some(fs::read_to_string(filename)?),
+            Some("--ph") if ph.is_none() => ph = Some(fs::read_to_string(filename)?),
             _ => return Err("unsupported or repeated calculation option".into()),
         }
     }
@@ -37,7 +41,7 @@ fn main() -> Result<()> {
     }
     let ions = read_cards(&cards, &params, Path::new("."))?;
     if let Some(control) = params.relax {
-        if density.is_some() || extra.is_some() || dos.is_some() {
+        if density.is_some() || extra.is_some() || dos.is_some() || ph.is_some() {
             return Err("relax does not accept electronic restart options".into());
         }
         let mut ions = ions;
@@ -56,8 +60,8 @@ fn main() -> Result<()> {
         return Ok(());
     }
     if let Some(nbnd) = params.bands {
-        if extra.is_some() {
-            return Err("--bands must follow an SCF calculation".into());
+        if extra.is_some() || ph.is_some() {
+            return Err("--bands and --ph must follow an SCF calculation".into());
         }
         let file = fs::File::open(density.ok_or("supply --density FILE for a fixed-density run")?)?;
         let rho = ions.read_rhog(&mut io::BufReader::new(file))?;
@@ -157,7 +161,89 @@ fn main() -> Result<()> {
             );
         }
     }
+    if let Some(text) = ph {
+        write_phonon(&phonon(&ions, &result, &text, params.noinv)?);
+    }
     Ok(())
+}
+
+/// One line per value with one-based indices: the q point, the Ewald
+/// alpha, the representations, dyn_rec after dynmat0 and after each
+/// representation in the pattern basis, the iteration history, the
+/// Cartesian matrix phi(i,j,na,nb) at q and the modes.
+fn write_phonon(out: &PhononOutput) {
+    let [x, y, z] = out.xq;
+    println!("ph_xq {x:.17e} {y:.17e} {z:.17e}");
+    println!("ph_ewald_alpha {:.17e}", out.alpha);
+    let nirr = out.iterations.len();
+    println!("ph_nirr {nirr}");
+    for (irr, npert) in out.npert.iter().take(nirr).enumerate() {
+        println!("ph_npert {} {npert}", irr + 1);
+    }
+    let nmodes = out.w2.len();
+    let nat = nmodes / 3;
+    for nu in 0..nmodes {
+        for mu in 0..nmodes {
+            let value = out.dyn0[mu + nmodes * nu];
+            println!(
+                "ph_dyn0 {} {} {:.17e} {:.17e}",
+                mu + 1,
+                nu + 1,
+                value.re,
+                value.im
+            );
+        }
+    }
+    for (irr, (history, record)) in out.iterations.iter().zip(&out.dyn_rec).enumerate() {
+        for step in history {
+            println!(
+                "ph_iter {} {} {:.17e} {:.17e} {:.17e} {:.17e}",
+                irr + 1,
+                step.iter,
+                step.thresh,
+                step.alpha_mix,
+                step.dr2,
+                step.averlt
+            );
+        }
+        for nu in 0..nmodes {
+            for mu in 0..nmodes {
+                let value = record[mu + nmodes * nu];
+                println!(
+                    "ph_rec {} {} {} {:.17e} {:.17e}",
+                    irr + 1,
+                    mu + 1,
+                    nu + 1,
+                    value.re,
+                    value.im
+                );
+            }
+        }
+    }
+    if let Some((_, phi)) = out.star.first() {
+        for nb in 0..nat {
+            for na in 0..nat {
+                for j in 0..3 {
+                    for i in 0..3 {
+                        let value = phi[i + 3 * j + 9 * (na + nat * nb)];
+                        println!(
+                            "ph_phi {} {} {} {} {:.17e} {:.17e}",
+                            na + 1,
+                            nb + 1,
+                            i + 1,
+                            j + 1,
+                            value.re,
+                            value.im
+                        );
+                    }
+                }
+            }
+        }
+    }
+    for (nu, (w2, [thz, cmm1])) in out.w2.iter().zip(&out.freq).enumerate() {
+        println!("ph_w2 {} {w2:.17e}", nu + 1);
+        println!("ph_freq {} {thz:.17e} {cmm1:.17e}", nu + 1);
+    }
 }
 
 fn write_bands(

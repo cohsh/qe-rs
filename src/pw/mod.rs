@@ -7,6 +7,7 @@ mod allocate_wfc;
 pub mod becmod;
 pub mod beta_mod;
 pub mod bfgs_module;
+mod cdiagh;
 pub mod davidson;
 pub mod dfunct;
 mod efermig;
@@ -58,6 +59,7 @@ pub mod wavefunctions;
 pub(crate) use self::gk_sort::cartesian_column;
 pub use self::{
     allocate_wfc::{AllocateWfcKContext, allocate_wfc_k},
+    cdiagh::cdiagh,
     efermig::{FermiOutput, FermiWarning, efermig},
     gk_sort::{gk_sort, n_plane_waves},
     gweights::{gweights, gweights_mix, gweights_only},
