@@ -179,21 +179,27 @@ mod tests {
             Ok(ions.v_xc(&shifted)?.0)
         };
         let (plus, minus) = (potential(1.0)?, potential(-1.0)?);
+        // PBE nearly cancels its gradient correction in the linear response of a
+        // weakly inhomogeneous density, so that part is judged on its own scale.
+        let local: Vec<f64> = dmuxc.iter().zip(&drho).map(|(k, d)| k * d).collect();
         let expected: Vec<f64> = plus
             .iter()
             .zip(&minus)
-            .map(|(p, m)| (p - m) / (2.0 * step))
+            .zip(&local)
+            .map(|((p, m), l)| (p - m) / (2.0 * step) - l)
             .collect();
-        let size = expected.iter().fold(0.0_f64, |a, x| a.max(x.abs()));
-        // The gradient correction is a sizeable part of the response.
-        assert!(dv.iter().any(|z| z.re.abs() > 1.0e-2 * size));
+        let largest = |values: &[f64]| values.iter().fold(0.0_f64, |a, x| a.max(x.abs()));
+        let size = largest(&expected);
+        // The truncation error of the difference quotient stays below the allowance.
+        assert!(1.0e-4 * size > step * step * largest(&local));
         for (ir, &x) in expected.iter().enumerate() {
-            let total = dmuxc[ir] * drho[ir] + dv[ir].re;
+            let z = dv[ir];
             assert!(
-                (total - x).abs() <= 1.0e-4 * size,
-                "{ir}: {total} {x} {size}"
+                (z.re - x).abs() <= 1.0e-4 * size,
+                "{ir}: {} {x} {size}",
+                z.re
             );
-            assert!(dv[ir].im.abs() <= 1.0e-12 * size);
+            assert!(z.im.abs() <= 1.0e-12 * largest(&local));
         }
         Ok(())
     }
