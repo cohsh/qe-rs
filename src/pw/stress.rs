@@ -8,8 +8,7 @@
 use super::becmod::calbec_k;
 use super::electrons::{Density, ElectronicState, Result, StationaryIons};
 use super::fft_scalar_FFTW::storage;
-use super::gk_sort::cartesian_column;
-use super::nonlocal::{Projectors, SiteBlock, dimension, product};
+use super::nonlocal::{Projectors, SiteBlock, dimension, k_plus_g, product};
 use super::self_consistency::ScfResult;
 use super::uspp_init::ProjectorSet;
 use crate::cell::dot;
@@ -242,25 +241,17 @@ impl StationaryIons {
         let count = product(lda, nbnd)?;
         storage(state.evc.len(), product(count, nks)?)?;
         let list = self.basis.klist();
-        let igk_k = list
-            .igk_k
-            .as_ref()
-            .ok_or("missing wave basis")?
-            .as_defined_slice()?;
         let tpiba = tpi / self.cell.alat;
         // Projector storage is species-major. The scalar sum in stres_us_k
         // traverses atoms in input order, so index the same blocks by na.
         let mut sites = self.blocks.clone();
         sites.sort_by_key(|site| site.na);
         for (ik, point) in self.points.iter().enumerate() {
-            let npw = point.h_diag.len();
-            let xk = cartesian_column(&list.xk, dimension(ik + 1)?)?;
-            let igk = &igk_k[ik * lda..ik * lda + npw];
-            let gk = self
-                .g_at_k(ik)?
-                .iter()
-                .map(|v| std::array::from_fn(|j| (xk[j] + v[j]) * tpiba))
-                .collect::<Vec<[f64; 3]>>();
+            let (xk, igk) = list.plane_waves(dimension(ik + 1)?)?;
+            let (mut gk, _) = k_plus_g(xk, igk, self.basis.g())?;
+            for x in gk.iter_mut().flatten() {
+                *x *= tpiba;
+            }
             let evc = &state.evc[ik * count..(ik + 1) * count];
             let wg = &state.wg[ik * nbnd..(ik + 1) * nbnd];
             lower(&mut sigmakin, |l, m| {

@@ -263,5 +263,6 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
         None,
     )?;
     ions.amass = amass;
+    ions.starting_wfc = params.starting_wfc;
     Ok(ions)
 }

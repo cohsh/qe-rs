@@ -10,18 +10,19 @@
 //! GPL-2.0-or-later. Rust translation, 2026-12-30.
 //!
 //! The diagnostic accepts unrotated columns. Standard-input calculations
-//! use random starting orbitals, rotated with the initial Hamiltonian.
+//! start from atomic orbitals, random columns or both, rotated with the
+//! initial Hamiltonian.
 
 use super::davidson::{DavidsonOutput, cegterg};
 use super::fft_scalar_FFTW::storage;
-use super::gk_sort::{cartesian_column, k_plus_g_squared};
+use super::gk_sort::k_plus_g_squared;
 use super::hamiltonian::{LocalHamiltonian, PlaneWaveBasis};
 use super::klist::KlistState;
 use super::nonlocal::{
     AtomicProjectors, Projectors, SiteBlock, dimension, product, s_psi, struc_fact,
 };
 use super::random_numbers::RandomNumbers;
-use super::read_namelists_module::Smearing;
+use super::read_namelists_module::{Smearing, StartingWfc};
 use super::start_k::StartK;
 use super::symm_base::Symmetry;
 use super::vloc_mod::LocalTable;
@@ -30,8 +31,7 @@ use crate::cell::volume;
 use crate::constants::{degspin, eps8, tpi};
 use crate::fortran::{Complex64 as Z, FArray};
 use crate::lattice::recips;
-use crate::precision::complex_sum;
-use crate::precision::{complex_product, scale_parts};
+use crate::precision::{complex_product, complex_sum, real_complex_product, scale_parts};
 use std::path::{Path, PathBuf};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -299,6 +299,7 @@ impl Crystal {
             nbnd,
             smearing,
             diago_full_acc,
+            starting_wfc: StartingWfc::default(),
             core: None,
             points: Vec::new(),
             vltot: Vec::new(),
@@ -375,6 +376,8 @@ pub struct StationaryIons {
     pub nbnd: usize,
     pub smearing: Option<Smearing>,
     pub(super) diago_full_acc: bool,
+    /// starting_wfc of module starting_scf, the choice made by init_wfc.
+    pub starting_wfc: StartingWfc,
     pub(crate) species: Vec<Species>,
     pub(crate) blocks: Vec<SiteBlock>,
     pub(crate) phases: Vec<super::nonlocal::StructureFactors>,
@@ -481,11 +484,10 @@ pub struct scf_type {
 
 pub use scf_type as Density;
 
-/// Only the first random orbitals call rotate_wfc. A later ionic step
-/// reuses the previous columns with the first-iteration Davidson flag.
+/// The rotated columns of wfcinit and those of the previous ionic step
+/// are used with the first-iteration Davidson flag.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Subspace {
-    Random,
     Retained,
     Diagonalize,
 }
@@ -534,18 +536,10 @@ impl StationaryIons {
         let (vltot, v_of_0) = setlocal(basis, species)?;
         let core = super::rhoat_mod::set_rhoc(basis, species)?;
         let list = basis.klist();
-        let igk_k = list
-            .igk_k
-            .as_ref()
-            .ok_or("missing G indices")?
-            .as_defined_slice()?;
         let mut points = Vec::new();
         for ik in 1..=list.nks / self.nspin as i32 {
             let h = basis.at_k(ik, tpiba2)?;
-            let npw = h.g2kin().len();
-            let start = (ik as usize - 1) * lda;
-            let igk = &igk_k[start..start + npw];
-            let xk = cartesian_column(&list.xk, ik)?;
+            let (xk, igk) = list.plane_waves(ik)?;
             let vkb = super::uspp_init::ProjectorSet {
                 basis,
                 cell,
@@ -612,34 +606,53 @@ impl StationaryIons {
         &self.species[self.cell.ityp[na]]
     }
 
-    /// Random starting columns in Fortran (npwx,nbnd,nks) order.
-    pub fn init_wfc(&self, nbnd: usize) -> Result<Vec<Z>> {
-        let mut random = RandomNumbers::default();
-        let list = self.basis.klist();
+    /// Starting columns of the one-based k point ik in Fortran
+    /// (npwx,n_starting_wfc) order, before rotate_wfc. All atomic orbitals
+    /// are returned even if there are fewer bands, and random columns
+    /// complete a shorter list. The generator continues over the k points.
+    pub fn init_wfc(&self, ik: i32, nbnd: usize, random: &mut RandomNumbers) -> Result<Vec<Z>> {
+        let (xk, igk) = self.basis.klist().plane_waves(ik)?;
         let lda = self.basis.npwx() as usize;
-        let mut psi = vec![Z::default(); product(product(lda, nbnd)?, self.points.len())?];
-        let indices = list.igk_k.as_ref().ok_or("missing igk_k")?;
-        for ik in 1..=list.nks {
-            let k = cartesian_column(&list.xk, ik)?;
-            let npw = self.points[ik as usize - 1].h_diag.len();
-            for ibnd in 0..nbnd {
-                let start = lda * (ibnd + nbnd * (ik as usize - 1));
-                for ig in 0..npw {
-                    let rr1 = random.randy(None);
-                    let rr2 = random.randy(None);
-                    let rr1 = rr1
-                        / (k_plus_g_squared::<false>(&k, self.basis.g(), || {
-                            indices.get([ig as i32 + 1, ik]).copied()
-                        })? + 1.);
-                    let arg = tpi * rr2;
-                    psi[start + ig] = Z {
-                        re: rr1 * arg.cos(),
-                        im: rr1 * arg.sin(),
-                    };
+        let mut wfcatom = match self.starting_wfc {
+            StartingWfc::Random => Vec::new(),
+            StartingWfc::Atomic | StartingWfc::AtomicRandom => self.atomic_wfc(ik)?,
+        };
+        let atomic = wfcatom.len();
+        let bands = product(lda, nbnd)?;
+        if self.starting_wfc == StartingWfc::AtomicRandom && atomic >= bands {
+            // A small randomization prevents a possible loss of states.
+            for column in wfcatom.chunks_exact_mut(lda) {
+                for z in &mut column[..igk.len()] {
+                    let noise = real_complex_product(0.05, random_coefficient(random, 1.));
+                    *z = complex_product(*z, complex_sum(Z::from_real(1.), noise));
                 }
             }
         }
-        Ok(psi)
+        wfcatom.resize(atomic.max(bands), Z::default());
+        for column in wfcatom[atomic..].chunks_exact_mut(lda) {
+            for (z, &iig) in column.iter_mut().zip(igk) {
+                let q2 = k_plus_g_squared::<false>(&xk, self.basis.g(), || Ok(iig))?;
+                *z = random_coefficient(random, q2 + 1.);
+            }
+        }
+        Ok(wfcatom)
+    }
+
+    /// Starting orbitals (npwx,nbnd) of every k point, rotated with the
+    /// given potential. A non-self-consistent run of the original starts
+    /// each k point just before its diagonalization, with the same result.
+    pub(crate) fn wfcinit(
+        &self,
+        nbnd: usize,
+        vrs: &[f64],
+        random: &mut RandomNumbers,
+    ) -> Result<Vec<Z>> {
+        let mut evc = Vec::new();
+        for ik in 1..=dimension(self.points.len())? {
+            let wfcatom = self.init_wfc(ik, nbnd, random)?;
+            evc.extend(self.rotate_wfc(ik, nbnd, &wfcatom, vrs)?.0);
+        }
+        Ok(evc)
     }
 
     pub fn apply(&self, vrs: &[f64], psi: &[Z]) -> Result<Vec<Z>> {
@@ -727,8 +740,8 @@ impl StationaryIons {
         {
             return Err("unsupported number of bands for this basis".into());
         }
-        let mut evc = self.init_wfc(nbnd)?;
-        self.solve_columns(&mut evc, vrs, ethr, Subspace::Random, false, &[])
+        let mut evc = self.wfcinit(nbnd, vrs, &mut RandomNumbers::default())?;
+        self.solve_columns(&mut evc, vrs, ethr, Subspace::Retained, false, &[])
     }
 
     fn solve_columns(
@@ -770,14 +783,10 @@ impl StationaryIons {
             };
             let ik = dimension(i + 1)?;
             let h = self.basis.at_k(ik, self.tpiba2)?;
-            let n = h.g2kin().len();
-            if subspace == Subspace::Random {
-                self.rotate_wfc(ik, n, nbnd, columns, vrs)?;
-            }
             let out = self.diag_bands_k(
                 &self.points[i],
                 &h,
-                self.spin_potential(dimension(i + 1)?, vrs)?,
+                self.spin_potential(ik, vrs)?,
                 nbnd,
                 columns,
                 ethr,
@@ -908,17 +917,22 @@ impl StationaryIons {
         Ok(btype)
     }
 
-    fn rotate_wfc(
+    /// The nbnd lowest states (npwx,nbnd) and energies in Ry of the
+    /// Hamiltonian in the span of the columns psi at k point ik.
+    pub(crate) fn rotate_wfc(
         &self,
         ik: i32,
-        npw: usize,
         nbnd: usize,
-        psi: &mut [Z],
+        psi: &[Z],
         vrs: &[f64],
-    ) -> Result<()> {
+    ) -> Result<(Vec<Z>, Vec<f64>)> {
         let aux = self.apply_at(ik, vrs, psi)?;
-        super::davidson::rotate_wfc_k(self.basis.npwx() as usize, npw, nbnd, psi, &aux)?;
-        Ok(())
+        let lda = self.basis.npwx() as usize;
+        let npw = self.points[ik as usize - 1].h_diag.len();
+        let nstart = psi.len() / lda;
+        Ok(super::davidson::rotate_wfc_k(
+            lda, npw, nstart, nbnd, psi, &aux,
+        )?)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -984,6 +998,18 @@ impl StationaryIons {
             result.rhoz_or_updw();
         }
         Ok(result)
+    }
+}
+
+/// Random complex number of init_wfc, with a modulus below 1/damping.
+fn random_coefficient(random: &mut RandomNumbers, damping: f64) -> Z {
+    let rr1 = random.randy(None);
+    let rr2 = random.randy(None);
+    let rr1 = rr1 / damping;
+    let arg = tpi * rr2;
+    Z {
+        re: rr1 * arg.cos(),
+        im: rr1 * arg.sin(),
     }
 }
 

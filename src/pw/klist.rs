@@ -99,6 +99,19 @@ impl KlistState {
         Ok(FArray::from_vec([n], [1], isk)?)
     }
 
+    /// xk(:,ik) and the active one-based indices igk_k(1:ngk(ik),ik).
+    pub(crate) fn plane_waves(&self, ik: i32) -> Result<([f64; 3], &[i32]), PwKernelError> {
+        let ngk = self.ngk.as_ref().ok_or(PwKernelError::Unallocated("ngk"))?;
+        let igk_k = self
+            .igk_k
+            .as_ref()
+            .ok_or(PwKernelError::Unallocated("igk_k"))?;
+        let npw = extent(*ngk.get([ik])?);
+        let start = extent(ik - 1) * igk_k.shape()[0];
+        let igk = &igk_k.as_defined_slice()?[start..start + npw];
+        Ok((cartesian_column(&self.xk, ik)?, igk))
+    }
+
     /// Called once for a run in QE. As in the source, preallocated arrays
     /// are reused as-is, including their leading dimension and unused tail.
     pub fn init_igk(

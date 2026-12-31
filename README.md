@@ -8,21 +8,21 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**1,659 / 9,988 source files (16.61%)** have Rust mappings covering 2,332 routines.
+**1,663 / 9,988 source files (16.65%)** have Rust mappings covering 2,342 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `████▌···············` | 73 / 325 | 22.46% | 52 | 18 | 3 |
+| `PW` | `████▌···············` | 74 / 325 | 22.77% | 52 | 18 | 4 |
 | `PHonon` | `████▏···············` | 54 / 260 | 20.77% | 22 | 32 | 0 |
 | `PP` | `▌···················` | 4 / 150 | 2.67% | 4 | 0 | 0 |
 | `EPW` | `██▋·················` | 19 / 142 | 13.38% | 17 | 2 | 0 |
 | `external/wannier90` | `█▊··················` | 11 / 129 | 8.53% | 9 | 2 | 0 |
 | `CPV` | `██··················` | 12 / 122 | 9.84% | 12 | 0 | 0 |
 | `NEB` | `██████▍·············` | 12 / 38 | 31.58% | 12 | 0 | 0 |
-| `Modules` | `███▍················` | 35 / 205 | 17.07% | 23 | 9 | 3 |
+| `Modules` | `███▌················` | 36 / 205 | 17.56% | 23 | 9 | 4 |
 | `FFTXlib` | `███▍················` | 8 / 47 | 17.02% | 4 | 1 | 3 |
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 1 | 4 | 0 |
-| `upflib` | `██████████▏·········` | 31 / 61 | 50.82% | 16 | 14 | 1 |
+| `upflib` | `██████████▉·········` | 33 / 61 | 54.10% | 16 | 14 | 3 |
 | `XClib` | `██████████████▉·····` | 23 / 31 | 74.19% | 8 | 11 | 4 |
 | `external/lapack` | `████▎···············` | 1,334 / 6,249 | 21.35% | 1314 | 18 | 2 |
 | `Other sources` | `▍···················` | 38 / 2,143 | 1.77% | 16 | 22 | 0 |
@@ -53,7 +53,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 1510 have numerical comparisons for the mapped scope, 133 have partial checks and 16 have implementation records only.
+Of the mapped files, 1510 have numerical comparisons for the mapped scope, 133 have partial checks and 20 have implementation records only.
 
 <!-- port-status:end -->
 

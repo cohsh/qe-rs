@@ -113,21 +113,11 @@ impl StationaryIons {
 
     /// Cartesian G vectors of the plane waves at the zero-based k point
     /// ik, in units of 2 pi / alat and in the order of igk_k.
-    pub(crate) fn g_at_k(&self, ik: usize) -> Result<Vec<[f64; 3]>> {
-        let igk_k = self
-            .basis
-            .klist()
-            .igk_k
-            .as_ref()
-            .ok_or("missing wave basis")?;
-        let point = self.points.get(ik).ok_or("k point outside the list")?;
-        let k_index = dimension(ik + 1)?;
-        (1..=dimension(point.h_diag.len())?)
-            .map(|ig| {
-                let j = *igk_k.get([ig, k_index])?;
-                Ok(cartesian_column(self.basis.g(), j)?)
-            })
-            .collect::<Result<Vec<_>>>()
+    fn g_at_k(&self, ik: usize) -> Result<Vec<[f64; 3]>> {
+        let (_, igk) = self.basis.klist().plane_waves(dimension(ik + 1)?)?;
+        igk.iter()
+            .map(|&j| Ok(cartesian_column(self.basis.g(), j)?))
+            .collect()
     }
 
     /// Lattice shells of every ordered ion pair inside rmax, in rgen
@@ -402,6 +392,7 @@ impl StationaryIons {
 mod tests {
     use super::*;
     use crate::pw::electrons::CubicCell;
+    use crate::pw::random_numbers::RandomNumbers;
     use std::path::Path;
 
     #[test]
@@ -414,7 +405,7 @@ mod tests {
             cell.prepare(Path::new("tests/fixtures/upf/Ar_ONCV_PBE-1.0.upf"))
         };
         let ions = shifted(0.)?;
-        let orbital = ions.init_wfc(1)?;
+        let orbital = ions.init_wfc(1, 1, &mut RandomNumbers::default())?;
         let n = ions.basis.nnr();
         let mut density = vec![0.; n];
         density[0] = n as f64 / ions.omega;

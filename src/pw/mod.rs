@@ -4,6 +4,9 @@
 //! These routines are not yet connected to a complete `pw.x` executable.
 
 mod allocate_wfc;
+pub mod atomic_wfc;
+pub mod atomic_wfc_mod;
+pub mod atwfc_mod;
 pub mod becmod;
 pub mod beta_mod;
 pub mod bfgs_module;
@@ -56,6 +59,7 @@ pub mod stress;
 mod sumkg;
 pub mod symm_base;
 pub mod symme;
+pub mod upf_ions;
 pub mod uspp_init;
 pub mod vloc_mod;
 pub mod wavefunctions;

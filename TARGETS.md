@@ -17,12 +17,12 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `KS_Solvers` | 2 / 28 | 7.14% | 1 | 1 | 0 |
 | `LAXlib` | 1 / 39 | 2.56% | 1 | 0 | 0 |
 | `LR_Modules` | 33 / 79 | 41.77% | 12 | 21 | 0 |
-| `Modules` | 35 / 205 | 17.07% | 23 | 9 | 3 |
+| `Modules` | 36 / 205 | 17.56% | 23 | 9 | 4 |
 | `NEB` | 12 / 38 | 31.58% | 12 | 0 | 0 |
 | `PHonon` | 54 / 260 | 20.77% | 22 | 32 | 0 |
 | `PIOUD` | 0 / 22 | 0.00% | 0 | 0 | 0 |
 | `PP` | 4 / 150 | 2.67% | 4 | 0 | 0 |
-| `PW` | 73 / 325 | 22.46% | 52 | 18 | 3 |
+| `PW` | 74 / 325 | 22.77% | 52 | 18 | 4 |
 | `PWCOND` | 0 / 44 | 0.00% | 0 | 0 | 0 |
 | `QEHeat` | 0 / 19 | 0.00% | 0 | 0 | 0 |
 | `TDDFPT` | 0 / 87 | 0.00% | 0 | 0 | 0 |
@@ -47,4 +47,4 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `install` | 0 / 13 | 0.00% | 0 | 0 | 0 |
 | `pseudo` | 0 / 1 | 0.00% | 0 | 0 | 0 |
 | `test-suite` | 0 / 50 | 0.00% | 0 | 0 | 0 |
-| `upflib` | 31 / 61 | 50.82% | 16 | 14 | 1 |
+| `upflib` | 33 / 61 | 54.10% | 16 | 14 | 3 |

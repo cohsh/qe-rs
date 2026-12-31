@@ -12,6 +12,7 @@
     reason = "Retain the PW array and grid arguments"
 )]
 
+use super::atwfc_mod::AtwfcTable;
 use super::becmod::{allocate_bec_type, bec_type, calbec_bec_type};
 use super::beta_mod::BetaTable;
 pub use super::dfunct::newd_nous;
@@ -361,6 +362,7 @@ pub struct AtomicProjectors {
     pub upf: pseudo_upf,
     pub rgrid: radial_grid_type,
     pub beta: BetaTable,
+    pub atwfc: AtwfcTable,
     pub lmaxkb: i32,
     pub nhtol: Vec<i32>,
     pub nhtolm: Vec<i32>,
@@ -389,6 +391,9 @@ impl AtomicProjectors {
         state
             .beta
             .init_tab_beta(qmax, omega, &state.upf, &state.rgrid)?;
+        state
+            .atwfc
+            .init_tab_atwfc(qmax, omega, &state.upf, &state.rgrid)?;
         Ok(state)
     }
 
@@ -493,6 +498,7 @@ pub fn init_us_1(upf: pseudo_upf) -> Result<AtomicProjectors, ProjectorSetupErro
         upf,
         rgrid,
         beta: BetaTable::default(),
+        atwfc: AtwfcTable::default(),
         lmaxkb,
         nhtol,
         nhtolm,
@@ -507,6 +513,43 @@ pub(crate) fn phase(arg: f64) -> Complex64 {
         re: arg.cos(),
         im: -arg.sin(),
     }
+}
+
+/// (0,im)**l in the prefactors of projectors and orbitals, im being 1 or -1.
+pub(crate) fn imaginary_power(im: f64, l: i32) -> Complex64 {
+    (0..l).fold(Complex64::from_real(1.0), |power, _| {
+        complex_product(power, Complex64 { re: 0.0, im })
+    })
+}
+
+/// k+G in units of tpiba and its squared modulus for the listed G vectors.
+pub(crate) fn k_plus_g(
+    xk: [f64; 3],
+    igk: &[i32],
+    g: &FArray<f64, 2>,
+) -> Result<(Vec<[f64; 3]>, Vec<f64>), ProjectorError> {
+    let mut gk = workspace::<[f64; 3], _>(igk.len(), ArrayError::AllocationFailure)?;
+    let mut qg = workspace(igk.len(), ArrayError::AllocationFailure)?;
+    for (ig, &iv_d) in igk.iter().enumerate() {
+        let column = cartesian_column(g, iv_d)?;
+        gk[ig] = std::array::from_fn(|i| xk[i] + column[i]);
+        qg[ig] = dot(gk[ig], gk[ig]);
+    }
+    Ok((gk, qg))
+}
+
+/// eigts1, eigts2 and eigts3 of one atom at the Miller indices of G
+/// vector ng. bgtau holds the atomic position in crystal axes.
+pub(crate) fn eigts(
+    bgtau: [f64; 3],
+    mill: &FArray<i32, 2>,
+    ng: i32,
+) -> Result<[Complex64; 3], ArrayError> {
+    let component = |ipol: i32| -> Result<Complex64, ArrayError> {
+        let n = *mill.get(mill.rebase([ipol, ng])?)?;
+        Ok(phase(tpi * f64::from(n) * bgtau[extent(ipol - 1)]))
+    };
+    Ok([component(1)?, component(2)?, component(3)?])
 }
 
 /// One atom's phases on the supplied Miller list, before the k shift.
@@ -527,11 +570,8 @@ pub fn struc_fact(
     let mut products = workspace(ngm, ArrayError::AllocationFailure)?;
     let mut strf = workspace(ngm, ArrayError::AllocationFailure)?;
     for ng in 1..=dimension(ngm)? {
-        let component = |ipol: i32| -> Result<Complex64, ArrayError> {
-            let n = *mill.get(mill.rebase([ipol, ng])?)?;
-            Ok(phase(tpi * f64::from(n) * bgtau[extent(ipol - 1)]))
-        };
-        let z = complex_product(complex_product(component(1)?, component(2)?), component(3)?);
+        let [eigts1, eigts2, eigts3] = eigts(bgtau, mill, ng)?;
+        let z = complex_product(complex_product(eigts1, eigts2), eigts3);
         products[extent(ng - 1)] = z;
         strf[extent(ng - 1)] = complex_sum(Complex64::default(), z);
     }
@@ -643,13 +683,7 @@ fn assemble_beta(
     prefix(nhnt, atom.nhtol.len())?;
     prefix(nhnt, atom.nhtolm.len())?;
     let mut vkb_ = workspace(product(npwx, nhnt)?, ArrayError::AllocationFailure)?;
-    let mut gk = workspace::<[f64; 3], _>(npw_, ArrayError::AllocationFailure)?;
-    let mut qg = workspace(npw_, ArrayError::AllocationFailure)?;
-    for (ig, &iv_d) in igk_.iter().enumerate() {
-        let column = cartesian_column(g, iv_d)?;
-        gk[ig] = std::array::from_fn(|i| q_[i] + column[i]);
-        qg[ig] = dot(gk[ig], gk[ig]);
-    }
+    let (gk, mut qg) = k_plus_g(q_, igk_, g)?;
     let lmax2 = (lmaxkb + 1).pow(2);
     let mut ylm = workspace(product(npw_, extent(lmax2))?, ArrayError::AllocationFailure)?;
     if let ProjectorKind::Angular(ipol) = kind {
@@ -681,10 +715,7 @@ fn assemble_beta(
         let nb = extent(atom.indv[ih] - 1);
         let lm = extent(atom.nhtolm[ih] - 1);
         prefix(product(npw_, nb + 1)?, vq.len())?;
-        let mut pref = Complex64::from_real(1.0);
-        for _ in 0..atom.nhtol[ih] {
-            pref = complex_product(pref, Complex64 { re: 0.0, im: -1.0 });
-        }
+        let pref = imaginary_power(-1.0, atom.nhtol[ih]);
         for ig in 0..npw_ {
             let harmonic = ylm[ig + npw_ * lm];
             let radial = vq[ig + npw_ * nb];

@@ -11063,7 +11063,8 @@
       "source_path": "PW/src/wfcinit.f90",
       "status": "partially_numerically_validated",
       "translated_routines": [
-        "init_wfc"
+        "init_wfc",
+        "wfcinit"
       ],
       "whole_source_implemented": false
     },
@@ -20608,11 +20609,64 @@
         "reset_grid"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/upf_ions.rs"
+      ],
+      "source_blob": "d60232981eed10c7b5f35dd5c72dcdb29d671801",
+      "source_path": "upflib/upf_ions.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "n_atom_wfc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/atwfc_mod.rs"
+      ],
+      "source_blob": "c71979c8d35811d701e6e0c1fc4af4a79a3f5bd3",
+      "source_path": "upflib/atwfc_mod.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "init_tab_atwfc",
+        "interp_atwfc",
+        "interp_atdwfc",
+        "deallocate_tab_atwfc",
+        "scale_tab_atwfc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/atomic_wfc_mod.rs"
+      ],
+      "source_blob": "33762a008ce31d29473a74ad96eebfdcba988385",
+      "source_path": "Modules/atomic_wfc_mod.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "atomic_wfc_acc",
+        "atomic_wfc_lsda"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/atomic_wfc.rs"
+      ],
+      "source_blob": "6f2132a123e00f128b37189cdf736b7a78cca222",
+      "source_path": "PW/src/atomic_wfc.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "atomic_wfc"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 2332,
+  "standalone_translated_routine_count": 2342,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",

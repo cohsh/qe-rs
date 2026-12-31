@@ -48,7 +48,7 @@ use crate::pw::cartesian_column;
 use crate::pw::divide_class::RapPointGroup;
 use crate::pw::electrons::{Density, Result, Species, StationaryIons};
 use crate::pw::fft_scalar_FFTW::storage;
-use crate::pw::nonlocal::{dimension, phase, product};
+use crate::pw::nonlocal::{dimension, k_plus_g, phase, product};
 use crate::pw::read_namelists_module::{Section, number, records};
 use crate::pw::rhoc_mod::interp_rhc;
 use crate::pw::self_consistency::ScfResult;
@@ -293,12 +293,8 @@ pub struct Phonon<'a> {
 /// xk + G of the plane waves at the zero-based k point ik, in units of
 /// 2 pi / alat.
 pub(super) fn kplusg(ions: &StationaryIons, ik: usize) -> Result<Vec<[f64; 3]>> {
-    let xk = cartesian_column(&ions.basis.klist().xk, dimension(ik + 1)?)?;
-    Ok(ions
-        .g_at_k(ik)?
-        .into_iter()
-        .map(|g| [xk[0] + g[0], xk[1] + g[1], xk[2] + g[2]])
-        .collect())
+    let (xk, igk) = ions.basis.klist().plane_waves(dimension(ik + 1)?)?;
+    Ok(k_plus_g(xk, igk, ions.basis.g())?.0)
 }
 
 /// One table per species on the shells |q+G|^2 in units of (2 pi / alat)^2.

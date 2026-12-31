@@ -1,7 +1,8 @@
 //! Regression tests of the serial crystal path with a bundled NC potential.
 use qe_rs::pw::electrons::{Result, StationaryIons};
+use qe_rs::pw::random_numbers::RandomNumbers;
 use qe_rs::pw::read_cards_module::read_cards;
-use qe_rs::pw::read_namelists_module::split_input;
+use qe_rs::pw::read_namelists_module::{StartingWfc, split_input};
 use std::path::Path;
 
 const INPUT: &str = include_str!("pw/ar.in");
@@ -25,6 +26,18 @@ fn cutoff_and_atom_input_set_the_actual_distinct_k_bases() -> Result<()> {
     assert!((ions.nelec - density.of_g[0].re * ions.omega).abs() < 1.0e-12);
     let larger = prepare(&INPUT.replace("ecutwfc = 2.6", "ecutwfc = 4.2"))?;
     assert!(larger.basis.nnr() > basis.nnr() && larger.basis.gg().len() > basis.gg().len());
+    Ok(())
+}
+
+#[test]
+fn listed_points_unfold_by_the_lattice_rotations_missing_in_the_crystal() -> Result<()> {
+    // The two atoms leave only the identity of the 48 cubic rotations. The
+    // stars of the two points have 24 and 48 members.
+    let ions = prepare(&INPUT.replace("nosym = .true.", "nosym = .false."))?;
+    assert_eq!(ions.points.len(), 72);
+    let wk = ions.basis.klist().wk.as_ref().unwrap().as_defined_slice()?;
+    assert_eq!(wk.len(), 72);
+    assert!(wk.iter().all(|w| (w - 1. / 36.).abs() < 1.0e-14));
     Ok(())
 }
 
@@ -60,7 +73,6 @@ fn unsupported_settings_and_overlapping_atoms_are_rejected() {
         ("occupations = 'fixed'", "occupations = 'smearing'"),
         ("0.45 0.40 0.37", "0 0 1"),
         ("'PZ'", "'unsupported'"),
-        ("nosym = .true.", "nosym = .false."),
         ("ecutwfc = 2.6", "ecutwfc = 2.6, ecutrho = 16"),
         ("nat = 2", "nat=2, nspin=2"),
     ] {
@@ -83,7 +95,12 @@ fn repeated_potential_in_two_species_matches_the_single_species_limit() -> Resul
     let b = prepare(&two)?;
     assert_eq!(b.cell.ityp, [1, 0]);
     assert_eq!(a.nelec, b.nelec);
-    let psi = a.init_wfc(1)?;
+    let mut random = RandomNumbers::default();
+    let psi = [
+        a.init_wfc(1, 1, &mut random)?,
+        a.init_wfc(2, 1, &mut random)?,
+    ]
+    .concat();
     let nb = a.basis.npwx() as usize;
     for (x, y) in a
         .apply(&a.vltot, &psi[..nb])?
@@ -98,6 +115,24 @@ fn repeated_potential_in_two_species_matches_the_single_species_limit() -> Resul
         b.force_us(&psi, &[0.25, 0.75])?
     );
     assert!(prepare(&two.replace("Ar2 39.948", "Ar 39.948")).is_err());
+    Ok(())
+}
+
+#[test]
+fn starting_orbitals_default_to_randomized_atomic_ones() -> Result<()> {
+    let setting = "startingwfc = 'random',";
+    assert!(INPUT.contains(setting));
+    for (text, expected) in [
+        (setting, StartingWfc::Random),
+        ("startingwfc = 'atomic',", StartingWfc::Atomic),
+        ("startingwfc = 'atomic+random',", StartingWfc::AtomicRandom),
+        ("", StartingWfc::AtomicRandom),
+    ] {
+        let ions = prepare(&INPUT.replace(setting, text))?;
+        assert_eq!(ions.starting_wfc, expected);
+    }
+    let saved = INPUT.replace(setting, "startingwfc = 'file',");
+    assert!(split_input(&saved).is_err());
     Ok(())
 }
 

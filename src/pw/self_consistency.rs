@@ -8,6 +8,7 @@ use super::electrons::{Density, ElectronicState, Result, StationaryIons, Subspac
 use super::fft_scalar_FFTW::storage;
 use super::mix::Mixer;
 use super::nonlocal::{dimension, product};
+use super::random_numbers::RandomNumbers;
 use crate::constants::{e2, fpi, tpi};
 use crate::fortran::Complex64 as Z;
 use crate::math::erfc;
@@ -257,16 +258,19 @@ impl StationaryIons {
         )
     }
 
-    /// Atomic starting density and random starting columns. With an exhausted
-    /// iteration limit the returned orbitals describe the last output density.
+    /// Atomic starting density and the starting columns of the input. With an
+    /// exhausted iteration limit the returned orbitals describe the last
+    /// output density.
     pub fn crystal_scf(&self, control: ScfControl, mixing_ndim: usize) -> Result<ScfResult> {
-        let nbnd = self.nbnd;
+        let rho = self.potinit()?;
+        let vrs = self.set_vrs(&self.v_of_rho(&rho)?.v)?;
+        let evc = self.wfcinit(self.nbnd, &vrs, &mut RandomNumbers::default())?;
         self.iterate(
-            self.init_wfc(nbnd)?,
+            evc,
             control,
-            self.potinit()?,
+            rho,
             Mixer::new(mixing_ndim)?,
-            Subspace::Random,
+            Subspace::Retained,
             Vec::new(),
         )
     }

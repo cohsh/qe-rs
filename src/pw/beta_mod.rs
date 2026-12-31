@@ -4,6 +4,7 @@
 //! Tabulated radial beta projectors for one species on one process.
 //! The local and nonlocal Fourier tables share the same grid and cubic
 //! value stencil. Their derivative formulas have distinct operand orders.
+//! The orbitals of atwfc_mod also share the table and its transform.
 
 use super::nonlocal::{ProjectorError, ProjectorSetupError, dimension, product};
 use crate::fortran::{ArrayError, FArray, extent, integer_conversion, workspace};
@@ -92,12 +93,126 @@ impl Cubic {
     }
 }
 
+/// Radial transforms (q,column,species) with the extent and the largest
+/// modulus of their q grid, for the projectors and the atomic orbitals.
 #[derive(Debug, Default)]
-pub struct BetaTable {
+pub struct RadialTable {
     pub nqx: i32,
     pub qmax: f64,
-    pub tab_beta: Option<FArray<f64, 3>>,
+    pub tab: Option<FArray<f64, 3>>,
 }
+
+impl RadialTable {
+    /// Keep a table that reaches qmax_ (status -2) or replace it by ncol
+    /// columns, zero where `fill` leaves them. The extent is truncated as
+    /// in init_tab_beta or rounded to the nearest integer as in
+    /// init_tab_atwfc.
+    pub(super) fn init_tab(
+        &mut self,
+        qmax_: f64,
+        nearest: bool,
+        ncol: i32,
+        fill: impl FnOnce(&mut FArray<f64, 3>) -> Result<(), ProjectorSetupError>,
+    ) -> Result<i32, ProjectorSetupError> {
+        let allocated = self.tab.is_some();
+        let ierr = table_extent(qmax_, &mut self.qmax, &mut self.nqx, allocated)?;
+        if ierr == -2 {
+            return Ok(ierr);
+        }
+        self.tab = None;
+        if nearest {
+            self.nqx =
+                integer_conversion(self.qmax / dq + 4.0, true).ok_or(ArrayError::SizeOverflow)?;
+        }
+        let mut tab = FArray::uninitialized([extent(self.nqx), extent(ncol), 1], [1; 3])?;
+        tab.fill(0.0);
+        fill(&mut tab)?;
+        self.tab = Some(tab);
+        Ok(ierr)
+    }
+
+    /// Values or derivatives (qg,nb) of all columns of species nt. Moduli
+    /// beyond the last complete stencil give `beyond`, an error without it.
+    pub(super) fn interpolate(
+        &self,
+        nt: i32,
+        qg: &[f64],
+        derivative: bool,
+        beyond: Option<f64>,
+    ) -> Result<Vec<f64>, ProjectorError> {
+        let tab = self
+            .tab
+            .as_ref()
+            .ok_or(ProjectorError::Input("unallocated radial table"))?;
+        let ncol = dimension(tab.shape()[1])?;
+        let npw = qg.len();
+        let mut vq = workspace(product(npw, extent(ncol))?, ArrayError::AllocationFailure)?;
+        for nb in 1..=ncol {
+            for (ig, &qgr) in qg.iter().enumerate() {
+                let cubic = stencil(qgr, derivative)?;
+                let Cubic { i0, i1, i2, i3, .. } = cubic;
+                let entry = |i| tab.get([i, nb, nt]).copied();
+                vq[ig + npw * extent(nb - 1)] = if i3 <= self.nqx {
+                    let values = [entry(i0)?, entry(i1)?, entry(i2)?, entry(i3)?];
+                    if derivative {
+                        cubic.derivative(values)
+                    } else {
+                        cubic.value(values)
+                    }
+                } else {
+                    beyond.ok_or(ProjectorError::Input("modulus beyond the radial table"))?
+                };
+            }
+        }
+        Ok(vq)
+    }
+
+    /// Rescale the transforms to another cell volume.
+    pub(super) fn scale(&mut self, vol_ratio_m1: f64) -> Result<(), ProjectorError> {
+        let tab = self
+            .tab
+            .as_mut()
+            .ok_or(ProjectorError::Input("unallocated radial table"))?;
+        let scale = vol_ratio_m1.sqrt();
+        for value in tab.defined_prefix_mut(tab.len())? {
+            *value *= scale;
+        }
+        Ok(())
+    }
+}
+
+/// Transform of column nb of a function stored as r f(r) on every q of the
+/// table, integrated over the first mesh points.
+pub(super) fn tabulate_column(
+    tab: &mut FArray<f64, 3>,
+    nb: i32,
+    l: i32,
+    mesh: i32,
+    omega: f64,
+    radial: &FArray<f64, 2>,
+    rgrid: &radial_grid_type,
+) -> Result<(), ProjectorSetupError> {
+    let r = rgrid.r.borrow()?;
+    let rab = rgrid.rab.borrow()?;
+    let (r, rab) = (r.as_defined_slice()?, rab.as_defined_slice()?);
+    let mut aux = workspace(extent(mesh), ArrayError::AllocationFailure)?;
+    let mut besr = workspace(extent(mesh), ArrayError::AllocationFailure)?;
+    let pref = fpi / omega.sqrt();
+    for iq in 1..=dimension(tab.shape()[0])? {
+        let qi = f64::from(iq - 1) * dq;
+        sph_bes(mesh, r, qi, l, &mut besr).map_err(ProjectorError::from)?;
+        for ir in 0..extent(mesh) {
+            aux[ir] = *radial.get([ir as i32 + 1, nb])? * besr[ir] * r[ir];
+        }
+        let vqint = simpson(mesh, &aux, rab).map_err(ProjectorError::from)?;
+        tab.set([iq, nb, 1], vqint * pref)?;
+    }
+    Ok(())
+}
+
+/// Columns tab_beta(q,nb) of the projectors.
+#[derive(Debug, Default)]
+pub struct BetaTable(RadialTable);
 
 impl BetaTable {
     pub fn init_tab_beta(
@@ -107,99 +222,35 @@ impl BetaTable {
         upf: &pseudo_upf,
         rgrid: &radial_grid_type,
     ) -> Result<i32, ProjectorSetupError> {
-        let ierr = table_extent(
-            qmax_,
-            &mut self.qmax,
-            &mut self.nqx,
-            self.tab_beta.is_some(),
-        )?;
-        if ierr == -2 {
-            return Ok(ierr);
-        }
-        self.deallocate_tab_beta();
         let nbeta = need(upf.nbeta, "nbeta")?;
-        let ndm = need(upf.kkbeta, "kkbeta")?;
-        let mut tab_beta = FArray::uninitialized([extent(self.nqx), extent(nbeta), 1], [1; 3])?;
-        let mut aux = workspace(extent(ndm), ArrayError::AllocationFailure)?;
-        let mut besr = workspace(extent(ndm), ArrayError::AllocationFailure)?;
-        let pref = fpi / omega.sqrt();
-        if need(upf.is_gth, "is_gth")? {
-            return Err(ProjectorError::Input("GTH projectors").into());
-        }
-        let r = rgrid.r.borrow()?;
-        let rab = rgrid.rab.borrow()?;
-        let (r, rab) = (r.as_defined_slice()?, rab.as_defined_slice()?);
-        for nb in 1..=nbeta {
-            let l = *array(&upf.lll, "lll")?.get([nb])?;
-            let beta = array(&upf.beta, "beta")?;
-            for iq in 1..=self.nqx {
-                let qi = f64::from(iq - 1) * dq;
-                sph_bes(ndm, r, qi, l, &mut besr).map_err(ProjectorError::from)?;
-                for ir in 0..extent(ndm) {
-                    aux[ir] = *beta.get([ir as i32 + 1, nb])? * besr[ir] * r[ir];
-                }
-                let vqint = simpson(ndm, &aux, rab).map_err(ProjectorError::from)?;
-                tab_beta.set([iq, nb, 1], vqint * pref)?;
+        self.0.init_tab(qmax_, false, nbeta, |tab_beta| {
+            let ndm = need(upf.kkbeta, "kkbeta")?;
+            if need(upf.is_gth, "is_gth")? {
+                return Err(ProjectorError::Input("GTH projectors").into());
             }
-        }
-        self.tab_beta = Some(tab_beta);
-        Ok(ierr)
+            for nb in 1..=nbeta {
+                let l = *array(&upf.lll, "lll")?.get([nb])?;
+                let beta = array(&upf.beta, "beta")?;
+                tabulate_column(tab_beta, nb, l, ndm, omega, beta, rgrid)?;
+            }
+            Ok(())
+        })
     }
 
-    fn interpolate(
-        &self,
-        nt: i32,
-        qg: &[f64],
-        derivative: bool,
-    ) -> Result<Vec<f64>, ProjectorError> {
-        let tab_beta = self
-            .tab_beta
-            .as_ref()
-            .ok_or(ProjectorError::Input("unallocated tab_beta"))?;
-        let nbnt = dimension(tab_beta.shape()[1])?;
-        let npw = qg.len();
-        let mut vq = workspace(product(npw, extent(nbnt))?, ArrayError::AllocationFailure)?;
-        for nb in 1..=nbnt {
-            for (ig, &qgr) in qg.iter().enumerate() {
-                let cubic = stencil(qgr, derivative)?;
-                let Cubic { i0, i1, i2, i3, .. } = cubic;
-                let entry = |i| tab_beta.get([i, nb, nt]).copied();
-                vq[ig + npw * extent(nb - 1)] = if i3 <= self.nqx {
-                    let values = [entry(i0)?, entry(i1)?, entry(i2)?, entry(i3)?];
-                    if derivative {
-                        cubic.derivative(values)
-                    } else {
-                        cubic.value(values)
-                    }
-                } else {
-                    0.0
-                };
-            }
-        }
-        Ok(vq)
-    }
-
+    /// The original returns zero beyond its table.
     pub fn interp_beta(&self, nt: i32, qg: &[f64]) -> Result<Vec<f64>, ProjectorError> {
-        self.interpolate(nt, qg, false)
+        self.0.interpolate(nt, qg, false, Some(0.0))
     }
 
     pub fn interp_dbeta(&self, nt: i32, qg: &[f64]) -> Result<Vec<f64>, ProjectorError> {
-        self.interpolate(nt, qg, true)
+        self.0.interpolate(nt, qg, true, Some(0.0))
     }
 
     pub fn deallocate_tab_beta(&mut self) {
-        self.tab_beta = None;
+        self.0.tab = None;
     }
 
     pub fn scale_tab_beta(&mut self, vol_ratio_m1: f64) -> Result<(), ProjectorError> {
-        let tab_beta = self
-            .tab_beta
-            .as_mut()
-            .ok_or(ProjectorError::Input("unallocated tab_beta"))?;
-        let scale = vol_ratio_m1.sqrt();
-        for value in tab_beta.defined_prefix_mut(tab_beta.len())? {
-            *value *= scale;
-        }
-        Ok(())
+        self.0.scale(vol_ratio_m1)
     }
 }

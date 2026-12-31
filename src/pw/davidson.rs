@@ -179,13 +179,16 @@ pub fn laxlib_cdiaghg(
 /// Serial NC rotation from PW/src/rotate_wfc.f90 and
 /// KS_Solvers/DENSE/rotate_wfc_k.f90. Copyright (C) 2001-2025
 /// Quantum ESPRESSO Foundation. Both matrices use the computed upper half.
+/// aux is the Hamiltonian applied to the nstart columns psi. Returns the
+/// nbnd lowest states in their span and the energies.
 pub(super) fn rotate_wfc_k(
     npwx: usize,
     npw: usize,
     nstart: usize,
-    psi: &mut [Z],
+    nbnd: usize,
+    psi: &[Z],
     aux: &[Z],
-) -> Result {
+) -> Result<(Vec<Z>, Vec<f64>)> {
     let basis = Basis {
         kdim: dimension(npw)?,
         kdmx: dimension(npwx)?,
@@ -194,14 +197,14 @@ pub(super) fn rotate_wfc_k(
     let size = count(nstart, nstart)?;
     let mut hc = buffer(size)?;
     let mut sc = buffer(size)?;
-    let mut vc = buffer(size)?;
+    let mut vc = buffer(count(nstart, nbnd)?)?;
     let mut en = buffer(nstart)?;
     basis.overlap(0, nstart, psi, aux, &mut hc, &mut sc, false)?;
-    laxlib_cdiaghg(nstart, nstart, &mut hc, &mut sc, nstart, &mut en, &mut vc)?;
-    let mut evc = buffer(count(npwx, nstart)?)?;
-    basis.multiply(nstart, nstart, psi, &vc, ZERO, &mut evc)?;
-    psi.copy_from_slice(&evc);
-    Ok(())
+    laxlib_cdiaghg(nstart, nbnd, &mut hc, &mut sc, nstart, &mut en, &mut vc)?;
+    let mut evc = buffer(count(npwx, nbnd)?)?;
+    basis.multiply(nstart, nbnd, psi, &vc, ZERO, &mut evc)?;
+    en.truncate(nbnd);
+    Ok((evc, en))
 }
 
 struct Basis {
@@ -515,6 +518,42 @@ mod tests {
                 column: 1
             }
         );
+    }
+
+    #[test]
+    fn rotation_of_a_larger_start_keeps_the_lowest_states() {
+        // Three nonorthogonal columns span the whole space of a diagonal
+        // Hamiltonian. The fourth row is padding.
+        let energies = [3., 1., 2.];
+        let pad = Z::from_real(7.);
+        let half = Z::from_real(0.5);
+        let psi = [
+            [ONE, half, ZERO, pad],
+            [ZERO, ONE, Z { re: 0., im: 0.25 }, pad],
+            [half, ZERO, ONE, pad],
+        ]
+        .concat();
+        let mut aux = psi.clone();
+        for column in aux.chunks_exact_mut(4) {
+            for (z, &e) in column.iter_mut().zip(&energies) {
+                *z = real_complex_product(e, *z);
+            }
+        }
+        let (evc, e) = rotate_wfc_k(4, 3, 3, 2, &psi, &aux).unwrap();
+        assert_eq!((evc.len(), e.len()), (8, 2));
+        for (band, (column, row)) in evc.chunks_exact(4).zip([1, 2]).enumerate() {
+            assert!((e[band] - energies[row]).abs() < 1.0e-12);
+            for (i, z) in column[..3].iter().enumerate() {
+                let expected = if i == row { 1. } else { 0. };
+                assert!((z.re.hypot(z.im) - expected).abs() < 1.0e-12);
+            }
+            assert_eq!(column[3], ZERO);
+        }
+        let (square, all) = rotate_wfc_k(4, 3, 3, 3, &psi, &aux).unwrap();
+        assert_eq!(square.len(), 12);
+        for (energy, expected) in all.iter().zip([1., 2., 3.]) {
+            assert!((energy - expected).abs() < 1.0e-12);
+        }
     }
 
     #[test]

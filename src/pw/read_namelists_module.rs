@@ -16,6 +16,15 @@ pub struct Smearing {
     pub degauss: f64,
 }
 
+/// startingwfc values that need no saved orbitals.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum StartingWfc {
+    Random,
+    Atomic,
+    #[default]
+    AtomicRandom,
+}
+
 /// Fixed-cell BFGS controls from CONTROL and IONS.
 #[derive(Clone, Copy, Debug)]
 pub struct RelaxControl {
@@ -39,6 +48,7 @@ pub struct Namelists {
     pub nbnd: usize,
     pub lnscf: bool,
     pub diago_full_acc: bool,
+    pub starting_wfc: StartingWfc,
     pub pseudo_dir: PathBuf,
     pub tprnfor: bool,
     pub tstress: bool,
@@ -336,7 +346,12 @@ pub fn read_namelists(text: &mut &str) -> Result<Namelists> {
     if bands.is_some() && !diago_full_acc {
         return Err("fixed-density calculations require diago_full_acc=.true.".into());
     }
-    elec.fixed("startingwfc", "random", true)?;
+    let starting_wfc = match elec.0.remove("startingwfc").as_deref() {
+        None | Some("atomic+random") => StartingWfc::AtomicRandom,
+        Some("atomic") => StartingWfc::Atomic,
+        Some("random") => StartingWfc::Random,
+        _ => return Err("expected atomic, atomic+random or random for startingwfc".into()),
+    };
     elec.fixed("diagonalization", "david", false)?;
     elec.fixed("mixing_mode", "plain", false)?;
     let control = ScfControl {
@@ -372,6 +387,7 @@ pub fn read_namelists(text: &mut &str) -> Result<Namelists> {
         smearing,
         starting_magnetization,
         diago_full_acc,
+        starting_wfc,
         nat,
         ibrav,
         celldm,
