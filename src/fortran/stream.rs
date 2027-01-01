@@ -223,3 +223,64 @@ pub(crate) fn read_bytes(name: &[u8]) -> Result<Vec<u8>> {
 pub(crate) fn open(name: &[u8]) -> Result<BufWriter<File>> {
     Ok(BufWriter::new(File::create(filename_path(name)?)?))
 }
+
+/// Sequential output with STATUS='unknown'. Create the file at OPEN and
+/// keep any existing records until the first nonempty write.
+pub(crate) fn open_unknown(filename: &[u8]) -> Result<UnknownOutput> {
+    let file = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(filename_path(filename)?)?;
+    Ok(UnknownOutput {
+        file: BufWriter::new(file),
+        first: true,
+    })
+}
+
+pub(crate) struct UnknownOutput {
+    file: BufWriter<File>,
+    first: bool,
+}
+
+impl Write for UnknownOutput {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.first && !buf.is_empty() {
+            self.file.get_ref().set_len(0)?;
+            self.first = false;
+        }
+        self.file.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ph::io_dyn_mat::tests::Scratch;
+
+    #[test]
+    fn unknown_preserves_records_until_the_first_nonempty_write() -> Result<()> {
+        let scratch = Scratch::new("unknown");
+        let path = scratch.file("records");
+        std::fs::write(&path, b"old records\n")?;
+        let filename = path.as_os_str().as_encoded_bytes();
+        let mut file = open_unknown(filename)?;
+        assert_eq!(file.write(b"")?, 0);
+        file.flush()?;
+        drop(file);
+        assert_eq!(read_bytes(filename)?, b"old records\n");
+
+        let mut file = open_unknown(filename)?;
+        file.write_all(b"a\n")?;
+        file.flush()?;
+        assert_eq!(read_bytes(filename)?, b"a\n");
+        file.write_all(b"b\n")?;
+        file.flush()?;
+        assert_eq!(read_bytes(filename)?, b"a\nb\n");
+        Ok(())
+    }
+}

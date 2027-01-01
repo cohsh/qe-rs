@@ -11,6 +11,7 @@ pub mod formatted_write;
 pub mod list_read;
 mod pointer;
 pub(crate) mod stream;
+pub(crate) mod unformatted;
 
 pub use array::{ArrayError, FArray};
 pub use chars::FChar;

@@ -8,11 +8,7 @@ from unittest.mock import patch
 
 import oracle
 import validate_crystal as pw
-
-
-def framed(data):
-    size = struct.pack("<I", len(data))
-    return size + data + size
+from standalone import framed
 
 
 class CrystalChecks(unittest.TestCase):

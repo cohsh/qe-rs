@@ -16,6 +16,7 @@ import sys
 import tempfile
 
 from port2rust_pin import PIN, core
+from port_status import LINKED_UTILITIES
 from reference_inventory import COMMIT as REFERENCE_COMMIT, PROJECT, pinned_blob as pinned_blob, pinned_blobs, pinned_commits
 
 
@@ -32,7 +33,9 @@ BUILT_PROBES = "QE_RS_BUILT_PROBES"
 DEFAULT_JOBS = 1
 
 # One registry for suite selection, grouped Cargo builds and standalone probes.
+UTILITIES = {target.removesuffix(".x"): target for target in LINKED_UTILITIES}
 PROBES = {
+    **{name: (name,) for name in UTILITIES},
     "epw_bridge": ("epw-bridge-probe",),
     "epw_kernels": ("epw-kernels-probe",),
     "rz_panels": ("rz-panels-probe",),

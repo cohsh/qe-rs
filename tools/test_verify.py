@@ -320,3 +320,34 @@ class ComparisonEvidence(unittest.TestCase):
     def test_every_comparison_driver_is_registered(self):
         paths = {file.stem.removeprefix("validate_") for file in Path(__file__).parent.glob("validate_*.py")}
         self.assertCountEqual(paths, verify.DRIVERS)
+
+    def test_linked_utilities_require_both_builds_and_all_session_outputs(self):
+        from pw_reference import configuration
+        from standalone import Session
+
+        for name in verify.UTILITIES:
+            with self.subTest(name=name), patch.object(verify, "import_module") as load:
+                load.return_value.corpus.return_value = [
+                    ("default", Session(outputs=("data", "info"))),
+                    ("custom", Session(outputs=("out",))),
+                    ("error", Session(exit_code=1)),
+                ]
+                builds = {key: {name: "a" * 64, "configure": configuration(key)} for key in ("O0", "O3")}
+                data = dict(self.report, reference_builds=builds, case_names=["default", "custom", "error"])
+                for row in self.rows:
+                    flag = row["fortran_flags"][0]
+                    row.update(output_files=3, output_rows=6, fortran_flags=[flag, *configuration(flag[1:])],
+                               output_sha256={case: dict.fromkeys(item.outputs, "b" * 64)
+                                              for case, item in load.return_value.corpus.return_value})
+                self.assertEqual(verify.report_counts(name, data)["inputs"], 3)
+                for value in (True, "unknown", ""):
+                    builds["O3"][name] = value
+                    with self.assertRaisesRegex(ValueError, "reference executable"):
+                        verify.report_counts(name, data)
+                builds["O3"][name] = "a" * 64
+                self.rows[-1]["output_sha256"]["custom"]["out"] = "missing"
+                with self.assertRaisesRegex(ValueError, "output for custom"):
+                    verify.report_counts(name, data)
+                self.rows[-1]["output_files"] = 2
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    verify.report_counts(name, data)

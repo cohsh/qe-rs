@@ -6,17 +6,19 @@ from importlib import import_module
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from time import monotonic
 
-from oracle import (BUILT_PROBES, COMPILERS, DEFAULT_JOBS, PROBES, PROJECT, REFERENCE_COMMIT,
+from oracle import (BUILT_PROBES, COMPILERS, DEFAULT_JOBS, PROBES, PROJECT, REFERENCE_COMMIT, UTILITIES,
                     THREAD_COUNTS, VECTOR_WIDTHS, WORKERS, add_compiler, add_workers, build_group, job_count,
                     build_pair, build_pairs, complete_matrix, pinned_commits, sha, source_hashes)
 from port2rust_pin import core
 
 DRIVERS = tuple(PROBES)
 FILE_PROGRAMS = (
+    *UTILITIES,
     "fqha", "plotproj", "abcoeff_to_eps", "memory_pw4gww", "jdos_gaus", "rotate",
     "kpoints_band_str_unfold", "create_qlist", "lambda", "cell2ibrav", "ibrav2cell", "pwi2xsf", "sumpdos",
 )
@@ -52,6 +54,31 @@ DEPENDENCIES = {
 
 def language(name):
     return "c" if name == "pbecor" else "fortran"
+
+
+def check_utility(name, builds, sessions, rows):
+    """Require the exact source build, case list and files for every linked utility."""
+    from pw_reference import configuration
+
+    def digest(value):
+        return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value)
+
+    if set(builds) != {"O0", "O3"} or any(
+            not digest(build.get(name)) or build.get("configure") != configuration(opt)
+            for opt, build in builds.items()):
+        raise ValueError(f"missing or inconsistent {name} reference executable")
+    count = sum(len(session.outputs) for _, session in sessions)
+    for row in rows:
+        outputs = row["output_sha256"]
+        flags = row["fortran_flags"]
+        if (flags[1:] != configuration(flags[0][1:]) or not count or row["output_files"] != count
+                or row["output_rows"] <= 0 or len(outputs) != len(sessions)):
+            raise ValueError(f"incomplete {name} output")
+        for case, session in sessions:
+            files = outputs.get(case)
+            if (not isinstance(files, dict) or set(files) != set(session.outputs)
+                    or not all(map(digest, files.values()))):
+                raise ValueError(f"incomplete {name} output for {case}")
 
 
 def check_counts(required, counts, total, label):
@@ -105,10 +132,12 @@ def report_counts(name, report, *, details=None, require_pass=True):
                     or any(row.get("real_values") != REAL_VALUES or row.get("explicit_skip_lines", 0) != 0 for row in rows)):
                 raise ValueError("incomplete defined UPF sections")
         if name in FILE_PROGRAMS:
-            driver = import_module("validate_" + name)
-            expected = [case[0] for case in driver.corpus()]
+            sessions = import_module("validate_" + name).corpus()
+            expected = [case[0] for case in sessions]
             if report["cases"] != len(expected) or not core.case_coverage(expected, report["case_names"])["complete"]:
                 raise ValueError(f"incomplete {name} input selection")
+            if name in UTILITIES:
+                check_utility(name, report["reference_builds"], sessions, rows)
         if name == "fqha":
             if any(row["output_files"] <= 0 or row["free_energy_rows"] <= 0
                            or (row["output_files"], row["free_energy_rows"])

@@ -261,7 +261,7 @@ fn are_k_equivalent(k1: [f64; 3], k2: [f64; 3]) -> Result<bool> {
 /// The no-determinant real inverse uses the same DGETRF and DGETRI
 /// sequence as the existing upflib invmat implementation.
 #[allow(clippy::excessive_precision, reason = "Retain the QE sin3 constant")]
-fn set_sym_bl(at: &Lattice) -> Result<Vec<Rotation>> {
+pub(crate) fn set_sym_bl(at: &Lattice) -> Result<Vec<Rotation>> {
     const S0: [[i32; 3]; 24] = [
         [1, 2, 3],
         [-1, -2, 3],
@@ -334,7 +334,7 @@ fn set_sym_bl(at: &Lattice) -> Result<Vec<Rotation>> {
     Ok(rotations)
 }
 
-pub(super) fn rotate_index(s: &Rotation, n: [i32; 3]) -> [i32; 3] {
+pub(crate) fn rotate_index(s: &Rotation, n: [i32; 3]) -> [i32; 3] {
     std::array::from_fn(|i| s[0][i] * n[0] + s[1][i] * n[1] + s[2][i] * n[2])
 }
 

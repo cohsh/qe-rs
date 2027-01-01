@@ -8,12 +8,12 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**1,775 / 9,988 source files (17.77%)** have Rust mappings covering 2,605 routines.
+**1,777 / 9,988 source files (17.79%)** have Rust mappings covering 2,607 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `█████▌··············` | 90 / 325 | 27.69% | 48 | 40 | 2 |
-| `PHonon` | `█████▋··············` | 73 / 260 | 28.08% | 21 | 52 | 0 |
+| `PW` | `█████▋··············` | 91 / 325 | 28.00% | 49 | 40 | 2 |
+| `PHonon` | `█████▊··············` | 74 / 260 | 28.46% | 22 | 52 | 0 |
 | `PP` | `▌···················` | 4 / 150 | 2.67% | 4 | 0 | 0 |
 | `EPW` | `██▋·················` | 19 / 142 | 13.38% | 17 | 2 | 0 |
 | `external/wannier90` | `█▊··················` | 11 / 129 | 8.53% | 9 | 2 | 0 |
@@ -30,6 +30,8 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
 | --- | --- | --- | --- |
+| `kpoints.x` | `PW/tools/kpoints.f90` | Yes | Yes |
+| `epa.x` | `PHonon/PH/epa.f90` | Yes | Yes |
 | `plotproj.x` | `PP/src/plotproj.f90` | Yes | Yes |
 | `abcoeff_to_eps.x` | `GWW/util/abcoeff_to_eps.f90` | Yes | Yes |
 | `memory_pw4gww.x` | `GWW/util/memory_pw4gww.f90` | Yes | Yes |
@@ -62,7 +64,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 1505 have numerical comparisons for the mapped scope, 213 have partial checks and 57 have implementation records only.
+Of the mapped files, 1507 have numerical comparisons for the mapped scope, 213 have partial checks and 57 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -274,6 +276,8 @@ Build these commands with `cargo build --release --locked --offline --bins`. Eac
 
 | Rust command | Tested input and observable |
 | --- | --- |
+| `kpoints` | Generate a shifted or unshifted Bravais mesh and report its weights and symmetry folding. |
+| `epa` | Compute electron–phonon averages by band pair or energy bin, or write a histogram of squared couplings. |
 | `create_qlist` | Generate a time-reversal q-point list for a uniform mesh. |
 | `kpoints_band_str_unfold` | Map a band path into a supercell and optionally interpolate its points. |
 | `rotate` | Rotate a structure-factor file through the selected angular sectors. |
@@ -295,6 +299,20 @@ Build these commands with `cargo build --release --locked --offline --bins`. Eac
 | `fqha` | Calculate vibrational free energies from the phonon DOS. |
 
 The program table marks a verified workflow for the stated input domain. Other branches, including the historical nonzero-`ibrav` call in the XSF converter, remain outside the claim.
+
+### Meshes and electron–phonon averages
+
+Build both utilities with `cargo build --release --locked --offline --bin kpoints --bin epa`. Run them in a fresh working directory. For example, generate the symmetry-reduced points of a shifted cubic mesh with
+
+```sh
+project=$PWD
+mkdir mesh
+(cd mesh && printf '1\n\n4 4 4\n1 1 1\nf\n' | "$project/target/release/kpoints")
+```
+
+`mesh_k` lists reciprocal coordinates in units of 2π/a and integer weights. The `info` file contains the cell, rotations and folding indices. Answer `y` to the last question to include every point. The original reads no cell vectors for `ibrav=0` and omits the required `celldm(5)` for the unique-b monoclinic settings. Use a supported Bravais index and positive mesh dimensions.
+
+`epa` reads the serial, little-endian sequential binary records of the phonon calculation with `electron_phonon='epa'`. Supply the input and output names, the mode (`bpair`, `egrid` or `ghist`), the valence and conduction grids and the histogram settings. See the [comparison inputs](tools/validate_epa.py) and [verification scope](VERIFY.md#linked-utilities). The binary input must already exist. The comparison exercises its reader independently of the phonon calculation that produces it.
 
 ## Numerical libraries
 

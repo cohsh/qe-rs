@@ -184,6 +184,30 @@ With GNU Fortran 10.3.0 and Rust 1.98.1, all 44 inputs passed against both build
 
 An independent Si relaxation starts with one displaced site. Check every fixed-cell BFGS evaluation against the ordered XML step records. Require matching SCF counts, total energy within 2e-9 Ry, positions within 2e-6 bohr and forces within 2e-6 Ry/bohr. In the regression case the two programs use 12, 10, 10 and 9 electronic iterations. The displaced GaAs cell with PAW data sets relaxes under the same criteria, without the stress. There both programs use 15, 14, 15 and 12 electronic iterations, and the largest differences are 5.2e-13 Ry in the energies, 6.0e-14 bohr in the positions and 3.1e-14 Ry/bohr in the forces.
 
+## Linked utilities
+
+Build `kpoints.x` and `epa.x` with the original Makefiles. Use new directories for the prepared builds. The `--utilities` option links both programs with the same libraries as the serial QE build. Add `--phonon --atomic` to both build commands if the same trees will also serve the complete suite.
+
+```sh
+export QE_RS_PW_O0="$BUILD_ROOT/tools-O0"
+export QE_RS_PW_O3="$BUILD_ROOT/tools-O3"
+python3 -IB tools/pw_reference.py --source "$QE_REFERENCE" --output "$QE_RS_PW_O0" --optimization O0 --jobs 8 --utilities
+python3 -IB tools/pw_reference.py --source "$QE_REFERENCE" --output "$QE_RS_PW_O3" --optimization O3 --jobs 8 --utilities
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
+  --case kpoints --case epa --batch-build --jobs 3 --workers-per-case 4
+```
+
+The [session runner](tools/standalone.py) uses a fresh directory for each program and input. Each build pair must agree on the expected exit status, both standard streams, the set of generated files and every byte of those files. The reports retain the executable hashes, build settings, input identities and per-session output digests.
+
+| Driver | Input and output checks |
+| --- | --- |
+| [kpoints](tools/validate_kpoints.py) | Bravais settings, all eight shifts on an anisotropic mesh, folded and full meshes, the point limit and the diagnostic file. |
+| [epa](tools/validate_epa.py) | Synthetic phonon records with one or two atoms, one or two spins and up to three q points. Check frequencies in cm⁻¹, squared couplings in eV², bin populations, histogram records and the invalid mode stop. |
+
+The mesh comparison omits `ibrav=0,-12,-13` because the original program lacks required cell data. For EPA, record markers are four bytes, integers are signed 32-bit words and each complex element contains two binary64 components. In histogram mode the distribution includes transitions outside the histogram range. Rust rejects a store beyond `ngmax`.
+
+With GNU Fortran 10.3.0 and Rust 1.98.1 all 35 `kpoints` sessions and all 16 `epa` sessions matched at both optimization levels and both Rust profiles. Together they produced 86 files per build pair. In separate checks, both Rust profiles stopped on the missing `celldm(5)` for `ibrav=-12,-13` and on an EPA distribution exceeding its capacity. These checks exercise Rust's response to undefined accesses and receive no numerical agreement credit.
+
 ## Phonon comparison
 
 Six drivers run the original phonon programs and the Rust programs in separate fresh directories. Each driver states its inputs, its rules and their derivation at its head and repeats the limits in its report.

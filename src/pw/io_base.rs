@@ -9,12 +9,11 @@
 
 use super::electrons::{Density, Result, StationaryIons};
 use crate::constants::tpi;
-use crate::fortran::Complex64;
+use crate::fortran::{
+    Complex64,
+    unformatted::{Records, record_size},
+};
 use std::io::{Read, Write};
-
-fn record_size(count: usize, bytes: usize) -> Result<[u8; 4]> {
-    Ok(i32::try_from(count.checked_mul(bytes).ok_or("record too large")?)?.to_le_bytes())
-}
 
 fn record(out: &mut impl Write, size: [u8; 4], data: impl Iterator<Item = u8>) -> Result<()> {
     let data: Vec<_> = data.collect();
@@ -25,22 +24,6 @@ fn record(out: &mut impl Write, size: [u8; 4], data: impl Iterator<Item = u8>) -
     out.write_all(&data)?;
     out.write_all(&size)?;
     Ok(())
-}
-
-fn read_record(input: &mut impl Read, size: [u8; 4]) -> Result<Vec<u8>> {
-    let mut data = Vec::new();
-    let mut marker = [0; 4];
-    for end in [false, true] {
-        input.read_exact(&mut marker)?;
-        if marker != size {
-            return Err("wrong density record length".into());
-        }
-        if !end {
-            data.resize(i32::from_le_bytes(size) as usize, 0);
-            input.read_exact(&mut data)?;
-        }
-    }
-    Ok(data)
 }
 
 impl StationaryIons {
@@ -118,37 +101,25 @@ impl StationaryIons {
             return Err("the density file holds no occupations of the PAW projectors".into());
         }
         let ngm = self.basis.gg().len();
-        let header = read_record(input, record_size(3, 4)?)?;
-        if !header.into_iter().eq(self
-            .density_header()?
-            .into_iter()
-            .flat_map(i32::to_le_bytes))
-        {
+        let mut records = Records::exact(&mut *input, "wrong density record length");
+        let header: [i32; 3] = records.read()?;
+        if header != self.density_header()? {
             return Err("incompatible basis, spin count or Gamma representation".into());
         }
-        let vectors = read_record(input, record_size(9, 8)?)?;
-        for (raw, b) in vectors.chunks_exact(8).zip(self.reciprocal_vectors()) {
-            let got = f64::from_le_bytes(raw.try_into()?);
+        let vectors: [f64; 9] = records.read()?;
+        for (got, b) in vectors.into_iter().zip(self.reciprocal_vectors()) {
             if !got.is_finite() || (got - b).abs() > 64.0 * f64::EPSILON * (1.0 + b.abs()) {
                 return Err("incompatible reciprocal lattice".into());
             }
         }
         let mill = self.basis.mill().as_defined_slice()?;
-        let indices = read_record(input, record_size(ngm, 12)?)?;
-        if !indices
-            .into_iter()
-            .eq(mill.iter().copied().flat_map(i32::to_le_bytes))
-        {
+        let indices = records.read_record::<[i32; 3]>(ngm)?;
+        if indices.as_flattened() != mill {
             return Err("incompatible Miller indices".into());
         }
         let mut of_g = Vec::with_capacity(super::nonlocal::product(ngm, self.nspin)?);
         for _ in 0..self.nspin {
-            let data = read_record(input, record_size(ngm, 16)?)?;
-            for pair in data.chunks_exact(16) {
-                let re = f64::from_le_bytes(pair[..8].try_into()?);
-                let im = f64::from_le_bytes(pair[8..].try_into()?);
-                of_g.push(Complex64 { re, im });
-            }
+            of_g.extend(records.read_record::<Complex64>(ngm)?);
         }
         if input.read(&mut [0])? != 0 {
             return Err("trailing density records".into());

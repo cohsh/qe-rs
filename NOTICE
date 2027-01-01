@@ -541,3 +541,12 @@ Atomic calculations and pseudopotential conversion (2026-12-31, 2027-01-01):
   Ferretti and virtual_v2 credits Jingyang Wang. Santanu Saha wrote
   hgh2qe at the University of Basel under the supervision of S. Goedecker,
   using parts of a conversion program from the QE Group.
+
+Special points and electron-phonon averaging (2027-01-01):
+  src/tools/kpoints.rs translates PW/tools/kpoints.f90, Copyright (C)
+  2010 Quantum ESPRESSO group.
+
+  src/ph/epa.rs translates PHonon/PH/epa.f90, Copyright (C) 2018
+  Quantum ESPRESSO group. See G. Samsonidze and B. Kozinsky, Adv. Energy
+  Mater. 2018, 1800246. The synthetic inputs follow the records written
+  by PHonon/PH/elphon.f90. See licenses/QE-GPL-2.0.txt.

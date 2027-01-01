@@ -1,4 +1,4 @@
-"""Build the pinned serial PWscf, DOS and optional PHonon and atomic executables."""
+"""Build the pinned serial PWscf, DOS and optional PHonon, atomic and utility programs."""
 
 import argparse
 import json
@@ -13,6 +13,7 @@ if __name__ == "__main__" and sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import oracle
+from port_status import TARGETS
 from reference_inventory import pinned_repositories
 
 
@@ -21,6 +22,7 @@ PROGRAMS = {"executable": "pw.x", "dos": "dos.x"}
 # A phonon build links and records these programs too.
 PHONON = {"ph": "ph.x", "dynmat": "dynmat.x", "q2r": "q2r.x", "matdyn": "matdyn.x"}
 ATOMIC = {"ld1": "ld1.x"}
+UTILITIES = oracle.UTILITIES
 
 
 def extract(repo, revision, destination):
@@ -39,7 +41,21 @@ def extract(repo, revision, destination):
             raise RuntimeError("could not export the pinned reference")
 
 
-def build(source, output, jobs, optimization, phonon=False, atomic=False):
+def configuration(optimization):
+    return [
+        "--disable-parallel",
+        "--disable-openmp",
+        "--with-scalapack=no",
+        "F90=gfortran",
+        "MPIF90=gfortran",
+        "CC=gcc",
+        "BLAS_LIBS=-lopenblas",
+        "LAPACK_LIBS=-lopenblas",
+        f"FFLAGS=-{optimization} -g -fallow-argument-mismatch " + " ".join(oracle.FP_FLAGS),
+    ]
+
+
+def build(source, output, jobs, optimization, phonon=False, atomic=False, utilities=()):
     repos = pinned_repositories(source)
     commits = oracle.pinned_commits()
     output = output.resolve()
@@ -49,29 +65,24 @@ def build(source, output, jobs, optimization, phonon=False, atomic=False):
     for path in (".", "external/devxlib", "external/mbd"):
         extract(repos[path], commits[path], output / path)
     env = dict(os.environ, **dict.fromkeys(oracle.THREAD_COUNTS, "1"))
-    flags = [
-        "--disable-parallel",
-        "--disable-openmp",
-        "--with-scalapack=no",
-        "F90=gfortran",
-        "MPIF90=gfortran",
-        "CC=gcc",
-        "BLAS_LIBS=-lopenblas",
-        "LAPACK_LIBS=-lopenblas",
-        f"FFLAGS=-{optimization} -g -fallow-argument-mismatch -ffp-contract=off -fno-fast-math",
-    ]
+    flags = configuration(optimization)
     subprocess.run(["./configure", *flags], cwd=output, env=env, check=True)
     # The two required submodules are already materialized from the lock.
     steps = [("pw",), ("-C", "PP/src", "dos.x")]
     linked = PROGRAMS.copy()
-    if phonon:
+    if phonon or "epa" in utilities:
         # The top-level target prepares the PW and linear-response libraries
         # and libph.a.
-        steps += [("phlibs",), ("-C", "PHonon/PH", *PHONON.values())]
+        steps.append(("phlibs",))
+    if phonon:
+        steps.append(("-C", "PHonon/PH", *PHONON.values()))
         linked.update(PHONON)
     if atomic:
         steps.append(("ld1",))
         linked.update(ATOMIC)
+    for key in utilities:
+        target = linked[key] = UTILITIES[key]
+        steps.append(("-C", str(Path(TARGETS[target]).parent), target))
     for step in steps:
         subprocess.run(["make", "-j", str(jobs), "update_submodule=:", *step], cwd=output, env=env, check=True)
     record = dict(
@@ -84,32 +95,45 @@ def build(source, output, jobs, optimization, phonon=False, atomic=False):
     (output / "pw-reference.json").write_text(json.dumps(record, indent=2) + "\n")
 
 
-def prepared(source, root, env, optimization, *, phonon=(), atomic=()):
+def prepared(source, root, env, optimization, *, phonon=(), atomic=(), utilities=()):
     """Return pw.x and the record of a named or freshly built tree after checking its identity.
 
-    `phonon` and `atomic` name the optional programs that the comparison runs.
+    The keyword arguments name the optional programs that the comparison runs.
     """
     path = env.get("QE_RS_PW_" + optimization)
     tree = Path(path).resolve() if path else root / optimization
     if not path:
-        build(source, tree, oracle.job_count(env[oracle.WORKERS]), optimization, bool(phonon), bool(atomic))
+        build(source, tree, oracle.job_count(env[oracle.WORKERS]), optimization, bool(phonon), bool(atomic), utilities)
     exe = tree / "bin/pw.x"
     record = json.loads((tree / "pw-reference.json").read_bytes())
     # Check every recorded program, even those outside the current comparison.
-    wanted = PROGRAMS | {key: name for key, name in (PHONON | ATOMIC).items()
-                         if key in phonon or key in atomic or key in record}
+    wanted = PROGRAMS | {key: name for key, name in (PHONON | ATOMIC | UTILITIES).items()
+                         if key in phonon or key in atomic or key in utilities or key in record}
     for key, name in wanted.items():
         if key not in record:
-            hint = " with --phonon" if key in PHONON else " with --atomic" if key in ATOMIC else ""
+            hint = next((f" with --{flag}" for flag, targets in (
+                ("phonon", PHONON), ("atomic", ATOMIC), ("utilities", UTILITIES)) if key in targets), "")
             raise ValueError(f"the prepared reference has no {name} record, rebuild it{hint}")
     if (
         record["commits"] != oracle.pinned_commits()
         or any(record[key] != oracle.sha(exe.with_name(name).read_bytes()) for key, name in wanted.items())
         or record["make_inc"] != oracle.sha((tree / "make.inc").read_bytes())
-        or not any(x.startswith("FFLAGS=-" + optimization + " ") for x in record["configure"])
+        or record["configure"] != configuration(optimization)
     ):
         raise ValueError("invalid reference identity or build flags")
     return exe, record
+
+
+def reference_pair(report, prepare):
+    """Bind each executable to its recorded flags and reference identity."""
+    builds = report["reference_builds"] = {}
+    compiled = {}
+    for opt in ("O0", "O3"):
+        exe, record = prepare(opt)
+        builds[opt] = record
+        key = "-" + opt
+        compiled[key] = exe, [key, *record["configure"]]
+    return compiled
 
 
 class Diagnostic(NamedTuple):
@@ -234,25 +258,25 @@ def compare_programs(validator, description, *, tools, inputs, acceptance, drive
         variants = diagnostics if diagnostics and args.diagnose else ()
 
         def compare_set(target, variant=None):
-            compiled = {}
-            expected = {}
             if variant is None:
                 action, judge = execute, compare
             else:
                 action, judge = variant.execute, variant.compare
                 directory = Path(tempfile.mkdtemp(dir=root))
-            for opt in ("O0", "O3"):
-                if variant is None:
-                    if builder:
-                        exe, record = builder(compiler, source, root, env, opt, report, programs=names)
-                    else:
-                        exe, record = prepared(source, root, env, opt, phonon=phonon, atomic=atomic)
-                    originals[opt] = exe, record
+
+            def prepare(opt):
+                if variant is not None:
+                    return variant.build(compiler, source, directory, env, opt, target, *originals[opt])
+                if builder:
+                    result = builder(compiler, source, root, env, opt, report, programs=names)
                 else:
-                    exe, record = variant.build(compiler, source, directory, env, opt, target, *originals[opt])
-                target["reference_builds"][opt] = record
-                key = "-" + opt
-                compiled[key] = (exe, [key, *record["configure"]])
+                    result = prepared(source, root, env, opt, phonon=phonon, atomic=atomic)
+                originals[opt] = result
+                return result
+
+            compiled = reference_pair(target, prepare)
+            expected = {}
+            for key, (exe, _) in compiled.items():
                 expected[key] = oracle.map_cases(lambda name: run(name, exe, True, action), samples, env)
 
             for profile in args.profiles:
@@ -298,9 +322,12 @@ def main():
                         help="also build and record " + ", ".join(PHONON.values()))
     parser.add_argument("--atomic", action="store_true",
                         help="also build and record " + ", ".join(ATOMIC.values()))
+    parser.add_argument("--utilities", action="store_true",
+                        help="also build and record " + ", ".join(UTILITIES.values()))
     args = parser.parse_args()
     os.umask(0o077)
-    build(args.source, args.output, args.jobs, args.optimization, args.phonon, args.atomic)
+    build(args.source, args.output, args.jobs, args.optimization, args.phonon, args.atomic,
+          tuple(UTILITIES) if args.utilities else ())
 
 
 if __name__ == "__main__":

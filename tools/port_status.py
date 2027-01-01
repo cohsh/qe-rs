@@ -22,7 +22,12 @@ STATES = {
     "implemented": "Mapped only",
 }
 COLUMNS = tuple(dict.fromkeys(STATES.values()))
+LINKED_UTILITIES = {
+    "kpoints.x": "PW/tools/kpoints.f90",
+    "epa.x": "PHonon/PH/epa.f90",
+}
 TARGETS = {
+    **LINKED_UTILITIES,
     "plotproj.x": "PP/src/plotproj.f90",
     "abcoeff_to_eps.x": "GWW/util/abcoeff_to_eps.f90",
     "memory_pw4gww.x": "GWW/util/memory_pw4gww.f90",

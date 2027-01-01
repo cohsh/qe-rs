@@ -19,6 +19,7 @@ pub mod dynamics;
 mod dynmat0;
 pub mod dynmatrix;
 mod efermi_shift;
+pub mod epa;
 pub mod find_mode_sym;
 pub mod fqha;
 pub mod geometry;

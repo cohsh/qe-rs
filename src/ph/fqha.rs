@@ -14,10 +14,10 @@ use crate::blas::DDOT;
 use crate::fortran::format::Format;
 use crate::fortran::formatted_write::write_formatted;
 use crate::fortran::list_read::ListValue;
-use crate::fortran::stream::{Result, filename_record, prompt, read_reals};
+use crate::fortran::stream::{Result, filename_record, open_unknown, prompt, read_reals};
 use crate::upf::{read_ps::filename_path, xmltools::list_field};
-use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::fs::File;
+use std::io::{BufRead, BufReader, Write};
 
 const ndivx: usize = 10000;
 struct Spectrum {
@@ -130,15 +130,9 @@ pub fn fqha(
         output.write_all(filename.trimmed_bytes())?;
         output.write_all(b"\n")?;
     }
-    let file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(filename_path(filename.trimmed_bytes())?)?;
-    let mut file = BufWriter::new(file);
+    let mut file = open_unknown(filename.trimmed_bytes())?;
     let format = Format::parse(b"('T=',f8.2,'K,  F(T)= ',f15.8,' Ry')")?;
     let mut temperature = None;
-    let mut first = true;
     loop {
         prompt(output, b"Temperature (K) >>> ")?;
         let (status, [next]) = read_reals(input, [temperature])?;
@@ -156,10 +150,6 @@ pub fn fqha(
             &format,
             &[T, Ftot].map(|value| ListValue::Real(Some(value))),
         )?)?;
-        if first {
-            file.get_mut().set_len(0)?;
-            first = false;
-        }
         for value in [T, Ftot] {
             file.write_all(&list_field(value))?;
         }

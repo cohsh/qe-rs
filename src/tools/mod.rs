@@ -4,6 +4,7 @@ pub mod create_qlist;
 pub mod date_and_tim;
 pub mod inpfile;
 pub mod jdos_gaus;
+pub mod kpoints;
 pub mod kpoints_band_str_unfold;
 pub mod memory_pw4gww;
 pub mod open_close_input_file;

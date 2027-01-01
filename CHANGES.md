@@ -1,5 +1,16 @@
 # Changes from Quantum ESPRESSO
 
+## 2027-01-01 — Special points and electron–phonon averages
+
+Added the serial `kpoints` and `epa` programs. The mesh tool uses the
+existing lattice rotations. Its output and the free-energy table in
+`fqha` share the same handling of files opened with unknown status.
+
+The EPA reader shares sequential record decoding with charge-density
+restart input. The latter still requires exact record lengths. The
+comparison tools support building both original executables with
+the pinned QE libraries and reusing them after identity checks.
+
 ## 2026-12-30
 
 - Added serial PW input, multiple ions and k points, automatic FFT sizing, cubic symmetry, random initial orbitals, atomic density superposition, PZ and PBE potentials, Broyden history, forces and a second band calculation. A shared numerical path serves the one-atom diagnostic and the crystal command.

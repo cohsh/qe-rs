@@ -1,7 +1,9 @@
 """Compare pinned serial command-line programs with the same inputs and fresh directories."""
 from dataclasses import dataclass
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
+import struct
 import tempfile
 
 import oracle as harness
@@ -15,6 +17,12 @@ COMMON = ("src/bin/driver/mod.rs", "src/diagnostics.rs", "src/fortran/mod.rs",
           "src/fortran/list_read.rs")
 FLAGS = ("-cpp", "-std=legacy", "-ffree-line-length-none", "-fcheck=bounds",
          *harness.FP_FLAGS, *harness.SECTION_FLAGS)
+
+
+def framed(data):
+    """One little-endian sequential record with matching four-byte markers."""
+    size = struct.pack("<i", len(data))
+    return size + data + size
 
 
 @dataclass(frozen=True)
@@ -59,12 +67,15 @@ def observe(executable, root, env, name, session):
         return process.stdout, process.stderr, files
 
 
-def compare(cases, expected, actual):
+def compare(cases, expected, actual, *, record_outputs=False):
     examples = []
+    digests = {}
     file_count = rows = 0
     for case, (out, err, files), (got, diag, written) in zip(cases, expected, actual, strict=True):
         file_count += len(files)
         rows += sum(len(data.splitlines()) for data in files.values())
+        if record_outputs:
+            digests[case[0]] = {name: harness.sha(data) for name, data in written.items()}
         differences = []
         channels = [("stdout", out, got), ("stderr", err, diag)]
         channels.extend(("file/" + key, files[key], written[key]) for key in files if key in written)
@@ -79,12 +90,15 @@ def compare(cases, expected, actual):
                                     rust={k: harness.sha(v) for k, v in written.items()}))
         if differences:
             examples.append(dict(case=case[0], differences=differences))
-    return dict(cases=len(cases), failed_cases=len(examples), output_files=file_count,
-                output_rows=rows, failure_examples=examples)
+    result = dict(cases=len(cases), failed_cases=len(examples), output_files=file_count,
+                  output_rows=rows, failure_examples=examples)
+    if record_outputs:
+        result["output_sha256"] = digests
+    return result
 
 
 def check(doc, validator, sources, rust, cases, scope, *, session=lambda case: case[1],
-          contract=None, flags=FLAGS, helpers=(), old_digest=False):
+          contract=None, flags=FLAGS, helpers=(), old_digest=False, linked=False):
     args, source, compiler, env = harness.prepare(harness.comparison_parser(doc), serial=True, c_locale=True)
     name = harness.probe_name(validator)
     report = harness.metadata(compiler, env, validator, (*COMMON, f"src/bin/{name}.rs", *rust))
@@ -104,9 +118,25 @@ def check(doc, validator, sources, rust, cases, scope, *, session=lambda case: c
         units = harness.stage_sources(source, root, sources, report)
         report.update(cases=len(cases), comparisons=[], case_names=names, corpus_sha256=digest.hexdigest(),
                       oracle_driver_sha256=report["source_sha256"][sources[-1]],
-                      acceptance="Identical standard streams, successful exits, output filenames and complete file bytes",
+                      acceptance="Identical standard streams, expected exits, output filenames and complete file bytes",
                       scope=scope)
-        compiled = harness.compile_oracles(compiler, root, units, env, flags)
+        if linked:
+            import pw_reference
+            target = harness.UTILITIES[name]
+            if sources != (pw_reference.TARGETS[target],) or flags != FLAGS:
+                raise ValueError("expected the registered program and prepared reference flags")
+            report["comparison_tools_sha256"].update(harness.source_hashes(
+                ("tools/pw_reference.py", "tools/port_status.py")))
+
+            def prepare(opt):
+                pw, build = pw_reference.prepared(source, root, env, opt, utilities=(name,))
+                if build["compiler"] != report["fortran_compiler"]:
+                    raise ValueError("different compiler for the prepared utility")
+                return pw.with_name(target), build
+
+            compiled = pw_reference.reference_pair(report, prepare)
+        else:
+            compiled = harness.compile_oracles(compiler, root, units, env, flags)
 
         def run_all(executable):
             return harness.map_cases(lambda pair: observe(executable, root, env, *pair), batch, env)
@@ -115,5 +145,5 @@ def check(doc, validator, sources, rust, cases, scope, *, session=lambda case: c
         for profile in args.profiles:
             executable = harness.build_rust(harness.PROJECT, profile, name, env)
             harness.compare_profile(report, profile, compiled, cases, expected, run_all(executable),
-                                    contract or compare)
+                                    contract or partial(compare, record_outputs=linked))
     return harness.finish(args, report)
