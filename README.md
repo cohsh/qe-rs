@@ -8,7 +8,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**1,704 / 9,988 source files (17.06%)** have Rust mappings covering 2,452 routines.
+**1,705 / 9,988 source files (17.07%)** have Rust mappings covering 2,454 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -19,7 +19,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `external/wannier90` | `█▊··················` | 11 / 129 | 8.53% | 9 | 2 | 0 |
 | `CPV` | `██··················` | 12 / 122 | 9.84% | 12 | 0 | 0 |
 | `NEB` | `██████▍·············` | 12 / 38 | 31.58% | 12 | 0 | 0 |
-| `Modules` | `███▊················` | 38 / 205 | 18.54% | 23 | 12 | 3 |
+| `Modules` | `███▊················` | 39 / 205 | 19.02% | 23 | 12 | 4 |
 | `FFTXlib` | `███▉················` | 9 / 47 | 19.15% | 4 | 2 | 3 |
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 1 | 4 | 0 |
 | `upflib` | `████████████▏·······` | 37 / 61 | 60.66% | 16 | 20 | 1 |
@@ -56,7 +56,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 1505 have numerical comparisons for the mapped scope, 184 have partial checks and 15 have implementation records only.
+Of the mapped files, 1505 have numerical comparisons for the mapped scope, 184 have partial checks and 16 have implementation records only.
 
 <!-- port-status:end -->
 

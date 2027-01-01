@@ -21235,11 +21235,24 @@
         "fft_interpolate_real"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/upf/radial_gradients.rs"
+      ],
+      "source_blob": "c166507b26009079029aa2c242b7465b383a69cd",
+      "source_path": "Modules/radial_gradients.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "radial_gradient",
+        "fit_pol"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 2452,
+  "standalone_translated_routine_count": 2454,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",

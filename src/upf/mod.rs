@@ -14,6 +14,7 @@ pub mod m_gth;
 #[path = "types.rs"]
 pub mod pseudo_types;
 pub mod quadrature;
+pub mod radial_gradients;
 #[path = "radial.rs"]
 pub mod radial_grids;
 pub mod read_ncpp;
