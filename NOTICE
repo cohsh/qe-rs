@@ -496,3 +496,17 @@ Phonon dispersion and interpolation (2026-12-31):
   asr='all' matdyn prints the original request to cite C. Lin, S. Poncé
   and N. Marzari, npj Comput. Mater. 8, 236 (2022). See
   licenses/QE-GPL-2.0.txt.
+
+Ultrasoft potentials and spin-polarized gradient corrections (2026-12-31,
+2027-01-01):
+  Rust translations of the augmentation charges with their tables and
+  Fourier transforms, the screened coefficients of the nonlocal potential,
+  the reading of pseudopotentials for PWscf, the interpolation between two
+  FFT grids and the gradient corrections for two spin densities from the
+  pinned upflib, PW/src, Modules, FFTXlib and XClib sources. Source paths,
+  definitions and original Git objects appear in reference/port-map.json.
+  The PWSCF group, Quantum ESPRESSO group and Quantum ESPRESSO Foundation
+  notices of the corresponding source files apply. See
+  licenses/QE-GPL-2.0.txt.
+  tests/pw/{h2o,sio2,rh,au,ni,ni2}.in are inputs of this project. The
+  comparison reads their potentials from the pinned QE checkout.

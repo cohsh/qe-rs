@@ -12,17 +12,17 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `█████▏··············` | 84 / 325 | 25.85% | 48 | 28 | 8 |
+| `PW` | `█████▏··············` | 84 / 325 | 25.85% | 48 | 34 | 2 |
 | `PHonon` | `█████▋··············` | 73 / 260 | 28.08% | 21 | 52 | 0 |
 | `PP` | `▌···················` | 4 / 150 | 2.67% | 4 | 0 | 0 |
 | `EPW` | `██▋·················` | 19 / 142 | 13.38% | 17 | 2 | 0 |
 | `external/wannier90` | `█▊··················` | 11 / 129 | 8.53% | 9 | 2 | 0 |
 | `CPV` | `██··················` | 12 / 122 | 9.84% | 12 | 0 | 0 |
 | `NEB` | `██████▍·············` | 12 / 38 | 31.58% | 12 | 0 | 0 |
-| `Modules` | `███▊················` | 38 / 205 | 18.54% | 23 | 11 | 4 |
-| `FFTXlib` | `███▉················` | 9 / 47 | 19.15% | 4 | 1 | 4 |
+| `Modules` | `███▊················` | 38 / 205 | 18.54% | 23 | 12 | 3 |
+| `FFTXlib` | `███▉················` | 9 / 47 | 19.15% | 4 | 2 | 3 |
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 1 | 4 | 0 |
-| `upflib` | `████████████▏·······` | 37 / 61 | 60.66% | 16 | 16 | 5 |
+| `upflib` | `████████████▏·······` | 37 / 61 | 60.66% | 16 | 20 | 1 |
 | `XClib` | `██████████████▉·····` | 23 / 31 | 74.19% | 8 | 11 | 4 |
 | `external/lapack` | `████▎···············` | 1,334 / 6,249 | 21.35% | 1314 | 18 | 2 |
 | `Other sources` | `▍···················` | 43 / 2,143 | 2.01% | 16 | 27 | 0 |
@@ -56,7 +56,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 1505 have numerical comparisons for the mapped scope, 172 have partial checks and 27 have implementation records only.
+Of the mapped files, 1505 have numerical comparisons for the mapped scope, 184 have partial checks and 15 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -81,7 +81,7 @@ project=$PWD
   "$project/target/release/qe-pw" -in "$project/tests/pw/si.in" --bands "$project/tests/pw/si-bands.in")
 ```
 
-The scalar solver supports neutral systems, norm-conserving UPFs with or without nonlinear core corrections, a common smooth and dense grid and Davidson diagonalization. The [input examples](tests/pw) explicitly select the functional, initial state, thresholds and mixing parameters. Both Ar and Si examples use PZ LDA with PBE-generated potentials. Select `input_dft='PBE'` in both inputs for PBE. The small cutoffs and meshes serve numerical regression. Check convergence separately for material predictions.
+The scalar solver supports neutral systems, norm-conserving and ultrasoft potentials with or without nonlinear core corrections, and Davidson diagonalization. Besides UPF it reads the older Vanderbilt, RRKJ3 and norm-conserving formats. PAW data sets, spin–orbit coupling and analytic GTH potentials are refused. When `ecutrho` exceeds four times `ecutwfc`, the orbitals use a coarser FFT grid than the density. The [input examples](tests/pw) explicitly select the functional, initial state, thresholds and mixing parameters. Both Ar and Si examples use PZ LDA with PBE-generated potentials. Select `input_dft='PBE'` in both inputs for PBE. The small cutoffs and meshes serve numerical regression. Check convergence separately for material predictions.
 
 For a compound, [mgo.in](tests/pw/mgo.in) reads the two potentials from the pinned D3Q submodule. For a metal, [al.in](tests/pw/al.in) uses six bands and Gaussian smearing. Other supported values for `smearing` include `mp`, `mv` and `fd`. To reproduce the SCF, NSCF and DOS calculation in a fresh directory, use an absolute `QE_REFERENCE` path to the pinned checkout, including its submodules.
 
@@ -99,11 +99,17 @@ mkdir al-run && (
 
 The second process reads the saved density and solves on a shifted 3×3×3 grid. Its `al.dos` file contains energy in eV, DOS in states per eV and the integrated number of states. The density records use the serial little-endian unformatted layout with four-byte markers. Reuse them only for the same crystal, potentials, functional and ordered G basis. The file does not describe atom positions or potentials. Output files must be new.
 
+For ultrasoft potentials, [h2o.in](tests/pw/h2o.in) places a water molecule in a cubic cell. It reads two potentials in the Vanderbilt format from the pinned checkout and sets the density cutoff to six times the orbital cutoff.
+
+```sh
+(cd "$QE_REFERENCE/pseudo" && "$solver" -in "$project/tests/pw/h2o.in")
+```
+
 - Supply `ibrav` and indexed `celldm` values or `ibrav=0` with `CELL_PARAMETERS alat`. Use `ATOMIC_POSITIONS` in crystal, alat or bohr units and `K_POINTS` in crystal, tpiba or automatic form. The solver sizes the grid and plane-wave basis from the cutoff.
 - With `nosym=.true.`, supply k points explicitly or use an automatic mesh with the requested time-reversal setting. Automatic grids can use species-preserving crystal symmetry, including compatible fractional translations. The tests cover face-centred cells, diamond Si and a body-centred basis.
 - Output includes SCF iterations, energies in Ry, k-point weights, band energies, occupations, electron count and complex density coefficients by Miller triplet. With `tprnfor=.true.` it also reports Cartesian forces and their components in Ry/bohr. Use `tstress=.true.` to print the Cartesian stress in Ry/bohr³. It does not create QE save directories.
 
-For a collinear spin calculation, add `nspin=2, starting_magnetization(1)=0.3,` to the SYSTEM section of [al.in](tests/pw/al.in). This branch uses PZ LSDA, smearing and a common Fermi energy. It prints the total and absolute magnetization and the second density column. The example tests a spin-dependent initial state without imposing a final magnetic moment.
+For a collinear spin calculation, add `nspin=2, starting_magnetization(1)=0.3,` to the SYSTEM section of [al.in](tests/pw/al.in). This branch uses smearing and a common Fermi energy with the PZ or PBE functional. It prints the total and absolute magnetization and the second density column. The example tests a spin-dependent initial state without imposing a final magnetic moment. The same addition to [ni.in](tests/pw/ni.in) gives ferromagnetic Ni with an ultrasoft potential in the RRKJ3 format and a nonlinear core correction.
 
 For a fixed-cell relaxation, use the Si input with `calculation='relax'`, an `&IONS ion_dynamics='bfgs' /` group after ELECTRONS and a displaced second site (`Si 0.24 0.25 0.25` in alat units). Each evaluation prints the SCF iteration count, energy in Ry, positions in bohr and forces in Ry/bohr. This mode uses an unconstrained fixed lattice, one BFGS history and no ionic restart file.
 
@@ -123,8 +129,18 @@ The [direct comparison](VERIFY.md#direct-pwscf-comparison) uses the unmodified Q
 | Al, Methfessel–Paxton | PZ | 8 | 8 | −4.1579105949 |
 | Al, Marzari–Vanderbilt | PZ | 8 | 8 | −4.1577817378 |
 | Al, Fermi–Dirac | PZ | 8 | 8 | −4.1887029559 |
+| Si, displaced, ultrasoft | PBE | 8 | 19 | −15.6637158642 |
+| MgO, displaced, ultrasoft O | PBE | 8 | 35 | −123.6391049845 |
+| SiO₂, six atoms, ultrasoft | PBE | 2 | 20 | −137.1957689602 |
+| H₂O in a cubic cell, ultrasoft | PZ | 3 expanded from 1 | 25 | −32.9961075949 |
+| Rh, Gaussian, ultrasoft | PBE | 2 | 9 | −43.4577500003 |
+| Au, Marzari–Vanderbilt, ultrasoft | PZ | 2 | 10 | −66.3663348318 |
+| Al, collinear spin | PBE | 8 per spin | 18 | −4.1658054481 |
+| Ni, collinear spin, ultrasoft | PZ | 2 per spin | 15 | −85.3866644999 |
+| Ni, collinear spin, ultrasoft | PBE | 2 per spin | 12 | −85.9480611861 |
+| Ni pair, displaced, collinear spin, ultrasoft | PBE | 2 per spin | 20 | −171.9669557796 |
 
-The equivalent explicit-cell Ar input reproduces the first row. The general `pw.x` entry remains marked unavailable in the program table. The `qe-pw` command implements only the modes described here.
+The equivalent explicit-cell Ar input reproduces the first row. The three Ni cells end with total magnetizations of 0.494, 0.498 and 1.849 Bohr magnetons per cell. The general `pw.x` entry remains marked unavailable in the program table. The `qe-pw` command implements only the modes described here.
 
 ## Phonons
 

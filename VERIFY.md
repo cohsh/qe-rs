@@ -168,6 +168,12 @@ Four more inputs extend the matrix to 24: Si with the nonlinear core correction 
 
 Three inputs start from atomic orbitals or list their k points (`si-atomic`, `mgo-default`, `si-list-sym`) and extend the matrix to 27.
 
+Ten inputs with ultrasoft potentials or the gradient corrections for two spin densities extend the matrix to 37. Four use fixed occupations: displaced Si, MgO with an ultrasoft oxygen potential, a six-atom SiO₂ cell and a water molecule (`si-us`, `mgo-us`, `sio2`, `h2o`). Rh with Gaussian and Au with Marzari–Vanderbilt smearing add d electrons (`rh`, `au`). The collinear runs are Al with PBE, Ni with PZ and PBE and a displaced Ni pair with PBE (`al-lsda-pbe`, `ni-lsda`, `ni-lsda-pbe`, `ni2-lsda-pbe`). The potentials come from `XSpectra/examples/pseudo`, `pseudo` and `atomic/examples/pseudo-test` of the pinned checkout. Those of water are in the Vanderbilt format and that of Ni, which has a nonlinear core correction, in the RRKJ3 format. Every input with an ultrasoft potential sets `ecutrho` above four times `ecutwfc`. Both programs must then report the same two FFT grids, and no other input may have a second grid. No criterion changed.
+
+The first versions of the Rh and Ni inputs used `mixing_beta=0.3`, and those of Ni a smearing width of 0.04 Ry. With them the O0 and O3 builds of the original did not reproduce each other within the limits. Their fractional occupations differed by 3.4e-8 in Rh and by 1.2e-5 in Ni with PZ, where the two builds also stopped after 26 and 27 iterations. At that time the Rust program had failed the comparison of the same inputs against at least one of the builds in the same quantities. Several settings were then compared between the two builds of the original alone, and the inputs now use `mixing_beta=0.7` and a width of 0.02 Ry for Ni. With `mixing_beta=0.3` and the new width, the residuals of the PBE run of Ni stay near 5e-11 Ry for five iterations. There the two builds of the original differ in the second digit and end at their common 29th iteration with 3.6e-13 and 1.0e-13 Ry, and the Rust program needs a 30th iteration. With `mixing_beta=0.7` the three programs stop at the 12th iteration with the same printed residual of 5.2e-13 Ry.
+
+With GNU Fortran 10.3.0 and Rust 1.98.1, all 37 inputs passed against both builds of the original. In the ten new inputs the absolute differences were below 1.7e-10 Ry in the final total energy, 7.6e-11 Ry in the eigenvalues, 1.2e-11 Ry in the Fermi energy, 1.5e-10 in the fractional occupations, 3.3e-12 electrons per cubic bohr in the two density columns, 9.5e-11 Ry/bohr in the forces, 1.9e-11 Ry/bohr³ in the stress and 5.2e-10 Bohr magnetons in the magnetization measures.
+
 An independent Si relaxation starts with one displaced site. Check every fixed-cell BFGS evaluation against the ordered XML step records. Require matching SCF counts, total energy within 2e-9 Ry, positions within 2e-6 bohr and forces within 2e-6 Ry/bohr. In the regression case the two programs use 12, 10, 10 and 9 electronic iterations.
 
 ## Phonon comparison
@@ -329,7 +335,7 @@ In the interpolation driver each side runs its programs one after the other with
 
 ### Results
 
-With GNU Fortran 10.3.0 and Rust 1.98.1, all inputs of the six drivers passed against both builds of the original. In the crystals without degenerate bands both programs take the same SCF and DFPT iterations at every q point. These are the largest differences there.
+With GNU Fortran 10.3.0 and Rust 1.98.1, all inputs of the six drivers passed against both builds of the original. The complete verification with GNU Fortran 11.4.1 and Rust 1.98.0 passed them in all four build pairs. In the crystals without degenerate bands both programs take the same SCF and DFPT iterations at every q point. These are the largest differences there.
 
 | Observable | Largest difference |
 | --- | ---: |

@@ -21087,7 +21087,7 @@
       ],
       "source_blob": "a5802256c671e7684c99a27f3445334034df4123",
       "source_path": "upflib/uspp.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "aainit",
         "gen_rndm_r",
@@ -21101,7 +21101,7 @@
       ],
       "source_blob": "8cc07fc441977475e4d82c9d06a05ba295ee6ec8",
       "source_path": "upflib/qrad_mod.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "init_tab_qrad",
         "scale_tab_qrad",
@@ -21115,7 +21115,7 @@
       ],
       "source_blob": "ee623a6ba68eb85008c92f0c5b8fa7f6f9b06671",
       "source_path": "upflib/qvan2.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "qvan2",
         "compute_qqr",
@@ -21129,7 +21129,7 @@
       ],
       "source_blob": "dd09997dd8a9a398cf4e4caea18460d0b7540531",
       "source_path": "upflib/dqvan2.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "dqvan2"
       ],
@@ -21141,7 +21141,7 @@
       ],
       "source_blob": "19a20e4f325357259d9c0621f4b71901f3ce5865",
       "source_path": "PW/src/compute_becsum.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "sum_bec"
       ],
@@ -21153,7 +21153,7 @@
       ],
       "source_blob": "fb3fbe23f285f67f11068b8089bd546425146a3c",
       "source_path": "PW/src/addusdens.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "addusdens",
         "addusdens_g"
@@ -21166,7 +21166,7 @@
       ],
       "source_blob": "396cec70efeecb8070f6c2f437754f548aa48d21",
       "source_path": "PW/src/addusforce.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "addusforce",
         "addusforce_g"
@@ -21179,7 +21179,7 @@
       ],
       "source_blob": "439d7b93dc61d9480970e6fac1b9470ca95ac4f2",
       "source_path": "PW/src/addusstress.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "addusstress",
         "addusstress_g"
@@ -21192,7 +21192,7 @@
       ],
       "source_blob": "3d1511767915992bea502fe87c8c2a016bd54291",
       "source_path": "PW/src/compute_deff.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "compute_deff"
       ],
@@ -21204,7 +21204,7 @@
       ],
       "source_blob": "bfdf54953f9398700fe144806d361d40c74fdb9b",
       "source_path": "Modules/read_pseudo.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "readpp",
         "upf_bcast"
@@ -21217,7 +21217,7 @@
       ],
       "source_blob": "9623f227ebb995c2269546c26172050229ce2fab",
       "source_path": "PW/src/data_structure.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "data_structure"
       ],
@@ -21229,7 +21229,7 @@
       ],
       "source_blob": "db972080bd75defc0b984632f6c8e8ada72e20ca",
       "source_path": "FFTXlib/src/fft_interpolate.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "fft_interpolate_real"
       ],

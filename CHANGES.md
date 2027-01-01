@@ -137,6 +137,29 @@ Added comparisons of each program with the original on the matrices and force
 constants of the public examples, and of whole calculations from the ground
 state to the interpolated frequencies.
 
+## 2027-01-01 — Ultrasoft potentials and spin-polarized gradient corrections
+
+Extended the ground state to ultrasoft potentials: the augmentation charges
+of the density, the overlap matrix in the eigenvalue problem, the screened
+coefficients of the nonlocal potential and the augmentation terms of the
+forces and of the stress. With a density cutoff above four times the orbital
+cutoff, the orbitals and the local potential use a coarser FFT grid than the
+density. The potentials can be UPF files or files in the older Vanderbilt and
+RRKJ3 formats.
+
+Translated the gradient corrections for two spin densities. Collinear spin
+calculations now run with PBE as well as with PZ.
+
+The legacy pseudopotential readers keep the items of a failed READ as the
+compiled original does. Files whose projector records have no cutoff radii
+are read by the translated routine alone, and the separate recovery reader
+is gone. The comparison with the original covers the complete state of these
+files.
+
+Added ten inputs to the comparison of whole ground-state calculations with
+`pw.x`: Si, MgO, SiO2, a water molecule, Rh, Au and Ni with ultrasoft
+potentials, and Al and Ni with spin-polarized PBE.
+
 ## 2026-12-30 — Experimental Wannier90 localization and EPW transfer
 
 Added the serial isolated-band minimizer, EPW rotation-file reader and
