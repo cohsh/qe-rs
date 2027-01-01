@@ -1,20 +1,20 @@
 //! QE 7.6 upflib/virtual_v2.f90, Copyright (C) 2020 Quantum ESPRESSO
 //! Foundation. Author of the original: Jingyang Wang. GPL-2.0-or-later.
-//! Rust translation, 2026-12-31.
+//! Rust translation, 2026-12-31, updated 2027-01-01.
 //!
 //! Generate a pseudopotential in the Virtual Crystal Approximation. The
 //! local potential is x V(1) + (1-x) V(2), and the nonlocal part has the
 //! projectors of both potentials with the matrices x D(1) and (1-x) D(2).
 //!
-//! The original has no result for ultrasoft data: with the type USPP it
-//! allocates the augmentation functions twice, and with US in the first file
+//! For USPP the original can compare undefined inner radii before attempting
+//! to allocate the augmentation functions twice. With US in the first file
 //! it writes functions that it has not set. It also writes wavefunctions that
 //! it has not set if their numbers differ, and goes on after a reader has
 //! failed. These cases end here with an error. The date is that of UTC, and
 //! the list of the angular momenta is empty without projectors.
 
 use super::converters::{Projectors, ask, output_upf, read_pseudo};
-use super::storage::{add, array, column, element, need};
+use super::storage::{add, allocated, array, column, element, need, opt};
 use super::{error::upf_error, read_ps::filename_path, upf_utils::matches};
 use super::{pseudo_types::pseudo_upf, splinelib::dosplineint_1D};
 use crate::fortran::formatted_write::{formatted, list_integer, list_number};
@@ -340,19 +340,24 @@ fn compute_virtual(
 
 /// Check the input before the unsupported augmentation calculation.
 fn augmentation([first, second]: &[pseudo_upf; 2]) -> Result<()> {
-    if first.nqf != second.nqf {
+    let upf_nqf = need(first.nqf, "nqf")?;
+    if upf_nqf != need(second.nqf, "nqf")? {
         upf_error(b"Virtual", b"different nqf are not implemented (yet)", 1)?;
     }
-    if first.nqlc != second.nqlc {
+    let upf_nqlc = need(first.nqlc, "nqlc")?;
+    if upf_nqlc != need(second.nqlc, "nqlc")? {
         upf_error(b"Virtual", b"different nqlc are not implemented (yet)", 1)?;
     }
-    // The reader leaves rinner undefined without a polynomial expansion.
-    if need(first.nqf, "nqf")? > 0 {
-        for i in 1..=need(first.nqlc, "nqlc")? {
-            if element(&first.rinner, [i])? != element(&second.rinner, [i])? {
-                let message = b"different rinner are not implemented (yet)";
-                upf_error(b"Virtual", message, i)?;
-            }
+    // The UPF v.2 reader leaves rinner undefined when nqf is zero. Other
+    // readers can set it. Only two defined radii can establish a mismatch.
+    let rinner = |upf: &pseudo_upf, i| -> Result<f64> {
+        let value = opt(allocated(&upf.rinner)?, [i])?;
+        value.ok_or_else(|| format!("rinner({i}) is undefined (nqf={upf_nqf})").into())
+    };
+    for i in 1..=upf_nqlc {
+        if rinner(first, i)? != rinner(second, i)? {
+            let message = b"different rinner are not implemented (yet)";
+            upf_error(b"Virtual", message, i)?;
         }
     }
     let q_with_l = need(first.q_with_l, "q_with_l")?;
@@ -438,6 +443,35 @@ mod tests {
         assert!(mixed(0.5, &upf).is_err());
         upf.swap(0, 1);
         assert!(mixed(0.5, &upf).is_err());
+    }
+
+    #[test]
+    fn undefined_inner_radii_stop_the_mixture_at_the_first_comparison() {
+        let uspp = pseudo_upf {
+            typ: Some("USPP".into()),
+            tvanp: Some(true),
+            nqf: Some(0),
+            nqlc: Some(1),
+            rinner: Some(FArray::uninitialized([1], [1]).unwrap()),
+            ..potential([0.25, 0.5, 1.0])
+        };
+        let error = mixed(0.5, &[uspp.clone(), uspp]).unwrap_err();
+        assert_eq!(error.to_string(), "rinner(1) is undefined (nqf=0)");
+    }
+
+    #[test]
+    fn a_defined_radius_mismatch_precedes_a_later_undefined_radius() {
+        let mut first = hydrogen();
+        first.nqlc = Some(3);
+        first.rinner = array([3], vec![0.25, 0.5, 0.75]).unwrap();
+        let mut second = first.clone();
+        let rinner = second.rinner.as_mut().unwrap();
+        rinner.set([2], 0.625).unwrap();
+        rinner.set_undefined([3]).unwrap();
+        let error = augmentation(&[first, second]).unwrap_err();
+        let stop = error.downcast_ref::<UpfStop>().unwrap();
+        assert_eq!(stop.code, 2);
+        assert_eq!(stop.message, b"different rinner are not implemented (yet)");
     }
 
     #[test]

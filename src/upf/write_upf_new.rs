@@ -113,6 +113,16 @@ fn valence(upf: &pseudo_upf) -> Result<Vec<[i32; 1]>> {
     Ok(states)
 }
 
+fn expansion_values<'a, const R: usize>(
+    values: &'a Option<FArray<f64, R>>,
+    name: &str,
+) -> Result<&'a [f64]> {
+    allocated(values)
+        .map_err(|_| format!("write_upf: missing {name} for UPF v.2"))?
+        .as_defined_slice()
+        .map_err(|_| format!("write_upf: undefined {name} for UPF v.2").into())
+}
+
 /// The module variables: the file that xmltools keeps open, and whether it
 /// is a UPF v.2 file rather than one with the xml schema.
 struct WriteUpfNew {
@@ -138,11 +148,16 @@ pub fn write_upf(
         b"V2" | b"v2" | b"upf" | b"UPF" => true,
         _ => return Err(format!("write_upf: unknown schema {schema_}").into()),
     };
-    // The XML schema carries nqf but omits the expansion coefficients.
-    // Reject a lossy round trip before opening or truncating the destination.
-    if v2 && upf.nqf.is_some_and(|n| n > 0) && upf.qfcoef.is_none() {
-        return Err("write_upf: missing augmentation coefficients for UPF v.2".into());
-    }
+    // The schema carries nqf but omits both arrays. Resolve the full lists
+    // for UPF v.2 before opening the destination.
+    let expansion = if v2 && need(upf.nqf, "nqf")? > 0 {
+        Some((
+            expansion_values(&upf.qfcoef, "augmentation coefficients")?,
+            expansion_values(&upf.rinner, "inner radii")?,
+        ))
+    } else {
+        None
+    };
     let xml = XmlTools::new();
     let mut file = WriteUpfNew { xml, v2 };
     if file.xml.xml_open_file(&filename_path(trim(filename))?) == -1 {
@@ -177,7 +192,7 @@ pub fn write_upf(
         file.vector("pp_local", column(&upf.vloc, mesh, [1])?)?;
     }
     file.write_pp_semilocal(upf)?;
-    file.write_pp_nonlocal(upf)?;
+    file.write_pp_nonlocal(upf, expansion)?;
     file.write_pp_pswfc(upf)?;
     file.write_pp_full_wfc(upf)?;
     file.attr("size", mesh);
@@ -532,7 +547,11 @@ impl WriteUpfNew {
         self.close()
     }
 
-    fn write_pp_nonlocal(&mut self, upf: &pseudo_upf) -> Result<()> {
+    fn write_pp_nonlocal(
+        &mut self,
+        upf: &pseudo_upf,
+        expansion: Option<(&[f64], &[f64])>,
+    ) -> Result<()> {
         let nbeta = need(upf.nbeta, "nbeta")?;
         let mesh = need(upf.mesh, "mesh")?;
         self.open("pp_nonlocal")?;
@@ -610,15 +629,14 @@ impl WriteUpfNew {
             }
         }
         // Polynomial coefficients of the expansion of Q_ij at small radius
-        if self.v2 && need(upf.nqf, "nqf")? > 0 {
+        if let Some((qfcoef, rinner)) = expansion {
             let comment = b"<!--polinomial expansion of Q_ij at small radius-->\n";
             self.xml.write_records(comment)?;
-            self.open("PP_QFCOEF")?;
-            self.list(allocated(&upf.qfcoef)?.as_defined_slice()?)?;
-            self.close()?;
-            self.open("PP_RINNER")?;
-            self.list(allocated(&upf.rinner)?.as_defined_slice()?)?;
-            self.close()?;
+            for (tag, values) in [("PP_QFCOEF", qfcoef), ("PP_RINNER", rinner)] {
+                self.open(tag)?;
+                self.list(values)?;
+                self.close()?;
+            }
         }
         if augmentation {
             // Augmentation charge Q_ij
@@ -1099,8 +1117,7 @@ title='H'
         assert_eq!(stop.message, b"cannot open file");
     }
 
-    #[test]
-    fn coefficients_of_ultrasoft_data_are_in_v2_files_only() {
+    fn ultrasoft() -> pseudo_upf {
         let mut upf = hydrogen();
         upf.typ = Some("US".into());
         upf.tvanp = Some(true);
@@ -1110,6 +1127,12 @@ title='H'
         upf.qfcoef = array([1; 4], vec![2.0]).unwrap();
         upf.rinner = array([1], vec![0.25]).unwrap();
         upf.qfunc = array([2, 1], vec![1.0, 2.0]).unwrap();
+        upf
+    }
+
+    #[test]
+    fn coefficients_of_ultrasoft_data_are_in_v2_files_only() {
+        let mut upf = ultrasoft();
         let text = write(&upf, Some(b"V2"), None, None).unwrap();
         let expected = r#"    <PP_AUGMENTATION q_with_l="false" nqf="1" nqlc="1">
       <PP_Q size="1">
@@ -1132,8 +1155,42 @@ title='H'
         assert!(text.contains("      <nqlc>1</nqlc>\n      <pp_q size=\"1\">\n"));
         assert!(!text.to_lowercase().contains("qfcoef"));
         upf.qfcoef = None;
-        let error = write(&upf, Some(b"V2"), None, None).unwrap_err();
-        assert!(error.to_string().contains("missing augmentation coefficients"));
+        upf.rinner = None;
+        assert_eq!(write(&upf, None, None, None).unwrap(), text);
+        upf.nqf = Some(0);
+        let text = write(&upf, Some(b"V2"), None, None).unwrap();
+        assert!(!text.contains("PP_QFCOEF") && !text.contains("PP_RINNER"));
+    }
+
+    #[test]
+    fn incomplete_expansions_leave_v2_destinations_untouched() {
+        let scratch = Scratch::new("write-upf-expansion");
+        let existing = scratch.file("existing.UPF");
+        let absent = scratch.file("absent.UPF");
+        let saved = write(&hydrogen(), Some(b"V2"), None, None).unwrap();
+        std::fs::write(&existing, &saved).unwrap();
+        let reject = |upf: &pseudo_upf, reason: &str| {
+            let expected = format!("write_upf: {reason} for UPF v.2");
+            for path in [&existing, &absent] {
+                let name = path.as_os_str().as_encoded_bytes();
+                let result = write_upf(name, upf, Some(b"V2"), None, None, &mut Vec::new());
+                assert_eq!(result.unwrap_err().to_string(), expected);
+            }
+            assert_eq!(std::fs::read(&existing).unwrap(), saved.as_bytes());
+            assert!(!absent.exists());
+        };
+
+        let mut upf = ultrasoft();
+        upf.qfcoef.as_mut().unwrap().set_undefined([1; 4]).unwrap();
+        reject(&upf, "undefined augmentation coefficients");
+        upf.qfcoef = None;
+        reject(&upf, "missing augmentation coefficients");
+
+        let mut upf = ultrasoft();
+        upf.rinner.as_mut().unwrap().set_undefined([1]).unwrap();
+        reject(&upf, "undefined inner radii");
+        upf.rinner = None;
+        reject(&upf, "missing inner radii");
     }
 
     #[test]
