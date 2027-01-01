@@ -84,7 +84,7 @@ mod tests {
     fn bands_at_equivalent_points_agree_with_those_of_the_ground_state() -> Result<()> {
         let mut ions = argon("automatic\n2 2 2 1 1 1")?;
         let rho = ions.potinit()?;
-        let potential = ions.set_vrs(&ions.v_of_rho(&rho)?.v)?;
+        let potential = ions.set_vrs(&ions.v_of_rho(&rho)?)?;
         let nbnd = ions.nbnd;
         let expected = ions.bands_from_density(&rho, nbnd, 1.0e-12)?.e;
         let mut random = RandomNumbers::default();

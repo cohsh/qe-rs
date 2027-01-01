@@ -41,7 +41,7 @@ ROUTINE_BATCHES = (
     "tridiagonal", "davidson", "projectors", "electrons", "scf", "factor_ops", "ph_symmetry",
     "cholesky", "w90_interpolation", "norms", "storage_norms", "other_norms", "division",
     "structured_blas", "complex_vector", "real_matrix", "orthogonal", "ph_dynamics",
-    "epw_interpolation",
+    "epw_interpolation", "paw",
 )
 DEPENDENCIES = {
     "lapack": (*ROUTINE_BATCHES, "blas_vector", "rgen", "rotations", "aux_matrix", "ph_geometry",
@@ -219,7 +219,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
                 if not core.case_coverage(range(report["cases"]), reached)["complete"]:
                     raise ValueError("missing SCF convergence record")
         if name in ("cholesky", "lu_panel", "inverse_panels", "w90_localisation", "phonon", "dispersion", "dynmat",
-                    "q2r", "matdyn", "interpolation"):
+                    "q2r", "matdyn", "interpolation", "paw"):
             if not import_module("validate_"+name).coverage(report):
                 raise ValueError(f"incomplete {name} shapes or output")
         if name == "fermi":

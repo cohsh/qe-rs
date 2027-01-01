@@ -4,9 +4,9 @@
 //! Sums over the bands of the products of two projections, for collinear
 //! spin at complex k points.
 
-use super::electrons::{Result, StationaryIons};
+use super::electrons::{KPoint, Result, StationaryIons};
 use super::fft_scalar_FFTW::storage;
-use super::nonlocal::{dimension, product};
+use super::nonlocal::{dimension, nhm, product};
 use crate::blas::DGEMM;
 use crate::fortran::Complex64 as Z;
 use crate::precision::real_complex_product;
@@ -53,15 +53,40 @@ pub(super) fn real_parts(values: impl IntoIterator<Item = Z>) -> Vec<f64> {
 }
 
 impl StationaryIons {
+    /// The sums becsum for the orbitals evc(npwx,nbnd,nks) with the weights
+    /// wg(nbnd,nks) and the projectors at the present positions, followed
+    /// by their symmetrized copy rho%bec for the PAW method. sum_band uses
+    /// the same sums. The weights are those of the caller: the original
+    /// computes them again from the same energies when iflag=1.
+    pub(super) fn compute_becsum(
+        &self,
+        evc: &[Z],
+        wg: &[f64],
+        nbnd: usize,
+    ) -> Result<(Becsum, Becsum)> {
+        let mut becsum = Becsum::default();
+        if self.okvan() {
+            let nhm = nhm(self.species.iter().map(|sp| &sp.atom));
+            becsum = Becsum::new(nhm, self.cell.tau.len(), self.nspin);
+            let lda = self.basis.npwx() as usize;
+            let nks = self.points.len();
+            storage(evc.len(), product(product(lda, nbnd)?, nks)?)?;
+            storage(wg.len(), product(nbnd, nks)?)?;
+            let points = evc.chunks_exact(lda * nbnd).zip(wg.chunks_exact(nbnd));
+            for (i, (evc, weights)) in points.enumerate() {
+                let KPoint { projectors, npw } = &*self.points[i];
+                let spin = self.current_spin(dimension(i + 1)?)?;
+                let becp = projectors.overlap_matrix(lda, *npw, nbnd, evc)?;
+                self.sum_bec(&becp, weights, spin, &mut becsum)?;
+            }
+        }
+        let bec = self.paw_bec(&becsum)?;
+        Ok((becsum, bec))
+    }
+
     /// Add the bands of one k point in the spin channel is, given by their
     /// projections becp(nkb,nbnd) and their weights.
-    pub(super) fn sum_bec(
-        &self,
-        becp: &[Z],
-        wg: &[f64],
-        is: usize,
-        becsum: &mut Becsum,
-    ) -> Result<()> {
+    fn sum_bec(&self, becp: &[Z], wg: &[f64], is: usize, becsum: &mut Becsum) -> Result<()> {
         let nbnd = wg.len();
         let nkb = self.points[0].projectors.nkb;
         storage(becp.len(), product(nkb, nbnd)?)?;

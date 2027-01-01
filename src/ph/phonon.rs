@@ -605,7 +605,7 @@ pub fn do_phonon(
         // read_file and init_run evaluate the potential of the saved
         // density. Below the thresholds that setup_dgc has lowered at an
         // earlier q point it has other gradient corrections.
-        let potential = ions.set_vrs(&ions.v_of_rho(&scf.state.rho)?.v)?;
+        let potential = ions.set_vrs(&ions.v_of_rho(&scf.state.rho)?)?;
         let mut nscf = None;
         if setup_pw {
             nscf = Some(run_nscf(ions, &potential, newgrid, input.xq, &mut random)?);

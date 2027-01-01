@@ -3,6 +3,7 @@
 //! This Rust organization namespace is not an upstream Fortran module.
 //! These routines are not yet connected to a complete `pw.x` executable.
 
+pub mod add_paw_to_deeq;
 mod addusdens;
 mod allocate_wfc;
 pub mod atomic_wfc;
@@ -16,6 +17,7 @@ mod cdiagh;
 mod commutator_Hx_psi;
 pub mod compute_becsum;
 mod compute_deff;
+pub mod d_matrix;
 pub mod davidson;
 pub mod dfunct;
 pub mod divide_class;
@@ -52,6 +54,10 @@ pub mod mix;
 pub mod move_ions;
 pub mod nonlocal;
 pub mod parameters;
+pub mod paw_init;
+pub mod paw_onecenter;
+pub mod paw_symmetry;
+pub mod paw_variables;
 pub mod qrad_mod;
 mod qvan2;
 pub mod random_numbers;

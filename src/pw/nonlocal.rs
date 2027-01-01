@@ -399,8 +399,8 @@ fn s_psi_k(
 }
 
 /// One scalar-relativistic species with a norm-conserving or ultrasoft
-/// potential. Radial data and the angular-channel expansion can be reused
-/// across k points.
+/// potential or with PAW data. Radial data and the angular-channel
+/// expansion can be reused across k points.
 pub struct AtomicProjectors {
     pub upf: pseudo_upf,
     pub rgrid: radial_grid_type,
@@ -416,6 +416,13 @@ pub struct AtomicProjectors {
     pub dvan: Vec<f64>,
     /// Integrals of the augmentation functions (nh,nh), zero without them.
     pub qq_nt: Vec<f64>,
+}
+
+/// nhm of the original: the largest number of projectors of a species,
+/// the leading dimension of the arrays over pairs of projectors.
+pub(super) fn nhm<'a>(species: impl IntoIterator<Item = &'a AtomicProjectors>) -> usize {
+    let projectors = species.into_iter().map(|atom| atom.indv.len());
+    projectors.max().unwrap_or(0)
 }
 
 impl AtomicProjectors {
@@ -478,13 +485,12 @@ impl AtomicProjectors {
 /// Scalar branch of init_us_1 for one species, whose first atom starts at
 /// ofsbeta=0. No spinor coefficients are required.
 pub fn init_us_1(upf: pseudo_upf) -> Result<AtomicProjectors, ProjectorSetupError> {
-    if need(upf.tpawp, "tpawp")?
-        || need(upf.has_so, "has_so")?
+    if need(upf.has_so, "has_so")?
         || need(upf.tcoulombp, "tcoulombp")?
         || need(upf.is_gth, "is_gth")?
     {
         return Err(ProjectorError::Input(
-            "expected a scalar numerical norm-conserving or ultrasoft potential",
+            "expected a scalar numerical norm-conserving, ultrasoft or PAW potential",
         )
         .into());
     }

@@ -8,21 +8,21 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**1,705 / 9,988 source files (17.07%)** have Rust mappings covering 2,454 routines.
+**1,712 / 9,988 source files (17.14%)** have Rust mappings covering 2,485 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `█████▏··············` | 84 / 325 | 25.85% | 48 | 34 | 2 |
+| `PW` | `█████▌··············` | 90 / 325 | 27.69% | 48 | 39 | 3 |
 | `PHonon` | `█████▋··············` | 73 / 260 | 28.08% | 21 | 52 | 0 |
 | `PP` | `▌···················` | 4 / 150 | 2.67% | 4 | 0 | 0 |
 | `EPW` | `██▋·················` | 19 / 142 | 13.38% | 17 | 2 | 0 |
 | `external/wannier90` | `█▊··················` | 11 / 129 | 8.53% | 9 | 2 | 0 |
 | `CPV` | `██··················` | 12 / 122 | 9.84% | 12 | 0 | 0 |
 | `NEB` | `██████▍·············` | 12 / 38 | 31.58% | 12 | 0 | 0 |
-| `Modules` | `███▊················` | 39 / 205 | 19.02% | 23 | 12 | 4 |
+| `Modules` | `███▊················` | 39 / 205 | 19.02% | 23 | 13 | 3 |
 | `FFTXlib` | `███▉················` | 9 / 47 | 19.15% | 4 | 2 | 3 |
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 1 | 4 | 0 |
-| `upflib` | `████████████▏·······` | 37 / 61 | 60.66% | 16 | 20 | 1 |
+| `upflib` | `████████████▌·······` | 38 / 61 | 62.30% | 16 | 20 | 2 |
 | `XClib` | `██████████████▉·····` | 23 / 31 | 74.19% | 8 | 11 | 4 |
 | `external/lapack` | `████▎···············` | 1,334 / 6,249 | 21.35% | 1314 | 18 | 2 |
 | `Other sources` | `▍···················` | 43 / 2,143 | 2.01% | 16 | 27 | 0 |
@@ -56,7 +56,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 1505 have numerical comparisons for the mapped scope, 184 have partial checks and 16 have implementation records only.
+Of the mapped files, 1505 have numerical comparisons for the mapped scope, 190 have partial checks and 17 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -81,7 +81,7 @@ project=$PWD
   "$project/target/release/qe-pw" -in "$project/tests/pw/si.in" --bands "$project/tests/pw/si-bands.in")
 ```
 
-The scalar solver supports neutral systems, norm-conserving and ultrasoft potentials with or without nonlinear core corrections, and Davidson diagonalization. Besides UPF it reads the older Vanderbilt, RRKJ3 and norm-conserving formats. PAW data sets, spin–orbit coupling and analytic GTH potentials are refused. When `ecutrho` exceeds four times `ecutwfc`, the orbitals use a coarser FFT grid than the density. The [input examples](tests/pw) explicitly select the functional, initial state, thresholds and mixing parameters. Both Ar and Si examples use PZ LDA with PBE-generated potentials. Select `input_dft='PBE'` in both inputs for PBE. The small cutoffs and meshes serve numerical regression. Check convergence separately for material predictions.
+The scalar solver supports neutral systems, norm-conserving and ultrasoft potentials and PAW data sets with or without nonlinear core corrections, and Davidson diagonalization. Besides UPF it reads the older Vanderbilt, RRKJ3 and norm-conserving formats. Spin–orbit coupling and analytic GTH potentials are refused. When `ecutrho` exceeds four times `ecutwfc`, the orbitals use a coarser FFT grid than the density. The [input examples](tests/pw) explicitly select the functional, initial state, thresholds and mixing parameters. Both Ar and Si examples use PZ LDA with PBE-generated potentials. Select `input_dft='PBE'` in both inputs for PBE. The small cutoffs and meshes serve numerical regression. Check convergence separately for material predictions.
 
 For a compound, [mgo.in](tests/pw/mgo.in) reads the two potentials from the pinned D3Q submodule. For a metal, [al.in](tests/pw/al.in) uses six bands and Gaussian smearing. Other supported values for `smearing` include `mp`, `mv` and `fd`. To reproduce the SCF, NSCF and DOS calculation in a fresh directory, use an absolute `QE_REFERENCE` path to the pinned checkout, including its submodules.
 

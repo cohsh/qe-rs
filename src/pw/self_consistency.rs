@@ -4,11 +4,14 @@
 //! Foundation. PW/src/ewald.f90, Copyright (C) 2001 PWSCF group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-30 and 2026-12-31.
 
+use super::compute_becsum::Becsum;
 use super::electrons::{Density, ElectronicState, Result, StationaryIons, Subspace};
 use super::fft_interpolate::fft_interpolate_real;
 use super::fft_scalar_FFTW::storage;
 use super::mix::Mixer;
 use super::nonlocal::{dimension, product};
+use super::paw_onecenter::PawPotential;
+use super::paw_symmetry::PAW_symmetrize_ddd;
 use crate::constants::{e2, fpi, tpi};
 use crate::fortran::Complex64 as Z;
 use crate::math::erfc;
@@ -21,6 +24,9 @@ pub struct Potential {
     pub etxc: f64,
     pub vtxc: f64,
     pub charge: f64,
+    /// The one-center coefficients ddd_paw and the energy epaw of the PAW
+    /// method for the occupations of the same density.
+    pub paw: Option<PawPotential>,
 }
 
 /// What acts on the orbitals besides the kinetic energy: the local potential
@@ -180,6 +186,9 @@ impl StationaryIons {
         Ok((vx, etxc, vtxc))
     }
 
+    /// The potential of a density. With PAW the one-center potential of its
+    /// occupations follows, as PAW_potential follows v_of_rho in the
+    /// original. Its coefficients are not symmetrized here.
     pub fn v_of_rho(&self, rho: &Density) -> Result<Potential> {
         let (mut v, etxc, vtxc) = self.xc_field(&rho.of_r, Some(&rho.of_g))?;
         let ngm = self.basis.gg().len();
@@ -190,23 +199,41 @@ impl StationaryIons {
                 *a += b;
             }
         }
+        let paw = self.with_paw(|paw, atoms, _| paw.PAW_potential(atoms, &self.dft, &rho.bec))?;
         Ok(Potential {
             v,
             ehart,
             etxc,
             vtxc,
             charge,
+            paw,
         })
+    }
+
+    /// Symmetrize the one-center coefficients of a potential, as
+    /// electrons_scf and hinit1 do after PAW_potential.
+    pub(super) fn symmetrize_ddd(&self, potential: &mut Potential) -> Result<()> {
+        if let Some(one_center) = &mut potential.paw {
+            self.with_paw(|_, atoms, symmetry| {
+                PAW_symmetrize_ddd(atoms, symmetry, &mut one_center.d)
+            })?;
+        }
+        Ok(())
     }
 
     /// The potential of the ions without the electrons.
     pub fn bare_potential(&self) -> Result<EffectivePotential> {
-        self.set_vrs(&vec![0.; product(self.vltot.len(), self.nspin)?])
+        self.effective(&vec![0.; product(self.vltot.len(), self.nspin)?], None)
     }
 
     /// Add the local potential of the ions to that of the electrons, on the
     /// grid of the orbitals, and screen the nonlocal coefficients as newd.
-    pub fn set_vrs(&self, vr: &[f64]) -> Result<EffectivePotential> {
+    pub fn set_vrs(&self, potential: &Potential) -> Result<EffectivePotential> {
+        let ddd_paw = potential.paw.as_ref().map(|one_center| &one_center.d);
+        self.effective(&potential.v, ddd_paw)
+    }
+
+    fn effective(&self, vr: &[f64], ddd_paw: Option<&Becsum>) -> Result<EffectivePotential> {
         storage(vr.len(), product(self.vltot.len(), self.nspin)?)?;
         let ions = self.vltot.iter().cycle();
         let mut vrs: Vec<f64> = ions.zip(vr).map(|(a, b)| a + b).collect();
@@ -218,16 +245,38 @@ impl StationaryIons {
             }
             vrs = smooth;
         }
-        let deeq = self.newd(vr)?;
+        let deeq = self.newd(vr, ddd_paw)?;
         Ok(EffectivePotential { vrs, deeq })
     }
 
-    fn delta_e(&self, rho: &[f64], v: &[f64]) -> f64 {
-        self.negative_integral(|i| rho[i], v)
+    /// Minus the integral of the density with the Hartree and xc potential,
+    /// and minus the sum of the occupations with the one-center coefficients.
+    fn delta_e(&self, rho: &Density, potential: &Potential) -> f64 {
+        let delta_e = self.negative_integral(|i| rho.of_r[i], &potential.v);
+        match &potential.paw {
+            Some(one_center) => {
+                let terms = one_center.d.values.iter().zip(&rho.bec.values);
+                delta_e - terms.fold(0., |sum, (ddd_paw, bec)| sum + ddd_paw * bec)
+            }
+            None => delta_e,
+        }
     }
 
-    fn delta_escf(&self, rhoin: &[f64], rho: &[f64], v: &[f64]) -> f64 {
-        self.negative_integral(|i| rhoin[i] - rho[i], v)
+    /// The same for the difference between the input and the output
+    /// density of an iteration.
+    fn delta_escf(&self, rhoin: &Density, rho: &Density, potential: &Potential) -> f64 {
+        let delta_escf = self.negative_integral(|i| rhoin.of_r[i] - rho.of_r[i], &potential.v);
+        match &potential.paw {
+            Some(one_center) => {
+                let bec = rhoin.bec.values.iter().zip(&rho.bec.values);
+                let terms = one_center.d.values.iter().zip(bec);
+                delta_escf
+                    - terms.fold(0., |sum, (ddd_paw, (rhoin, rho))| {
+                        sum + ddd_paw * (rhoin - rho)
+                    })
+            }
+            None => delta_escf,
+        }
     }
 
     fn negative_integral(&self, rho: impl Fn(usize) -> f64, v: &[f64]) -> f64 {
@@ -271,11 +320,13 @@ impl StationaryIons {
         let rhoin = Density {
             of_g: self.basis.density_grid()?.rho_r2g_1spin(&of_r)?,
             of_r,
+            bec: Becsum::default(),
         };
+        let potential = self.v_of_rho(&rhoin)?;
         self.iterate(
             evc,
             control,
-            rhoin,
+            (rhoin, potential),
             Mixer::default(),
             Subspace::Diagonalize,
             Vec::new(),
@@ -286,24 +337,29 @@ impl StationaryIons {
     /// exhausted iteration limit the returned orbitals describe the last
     /// output density.
     pub fn crystal_scf(&self, control: ScfControl, mixing_ndim: usize) -> Result<ScfResult> {
-        let rho = self.potinit()?;
-        let potential = self.set_vrs(&self.v_of_rho(&rho)?.v)?;
-        let evc = self.wfcinit(self.nbnd, &potential, &mut self.random.clone())?;
+        // The noise of the PAW occupations precedes the starting orbitals
+        // in the random sequence of the run.
+        let mut random = self.random.clone();
+        let rho = self.starting_density(&mut random)?;
+        let potential = self.v_of_rho(&rho)?;
+        let evc = self.wfcinit(self.nbnd, &self.set_vrs(&potential)?, &mut random)?;
         self.iterate(
             evc,
             control,
-            rho,
+            (rho, potential),
             Mixer::new(mixing_ndim)?,
             Subspace::Retained,
             Vec::new(),
         )
     }
 
+    /// The self-consistency from an input density with its potential, in
+    /// which the first diagonalization runs.
     pub(super) fn iterate(
         &self,
         mut evc: Vec<Z>,
         control: ScfControl,
-        mut rhoin: Density,
+        (mut rhoin, mut potential): (Density, Potential),
         mut mixer: Mixer,
         start: Subspace,
         mut btype: Vec<i32>,
@@ -311,9 +367,7 @@ impl StationaryIons {
         if control.electron_maxstep == 0 {
             return Err("empty SCF iteration range".into());
         }
-        let grid = self.basis.density_grid()?;
-        let mut potential = self.v_of_rho(&rhoin)?;
-        let mut effective = self.set_vrs(&potential.v)?;
+        let mut effective = self.set_vrs(&potential)?;
         let ewld = self.ewald()?;
         let mut iterations: Vec<Energy> = Vec::new();
         let lscf = start != Subspace::Diagonalize;
@@ -339,11 +393,11 @@ impl StationaryIons {
                 };
                 let state = self.bands(evc, &effective, ethr, subspace, lscf, &btype)?;
                 btype = self.band_types(&state.wg)?;
-                let deband = self.delta_e(&state.rho.of_r, &potential.v);
+                let deband = self.delta_e(&state.rho, &potential);
                 let mixed = mixer.mix_rho(
                     self,
-                    &rhoin.of_g,
-                    &state.rho.of_g,
+                    &rhoin,
+                    &state.rho,
                     control.alphamix,
                     control.tr2,
                     tr2_min,
@@ -359,27 +413,29 @@ impl StationaryIons {
             let converged = mixed.next.is_none();
             let mut vnew = Vec::new();
             let descf = if let Some(next) = mixed.next {
-                rhoin = Density {
-                    of_r: grid.rho_g2r_Nspin(&next, self.nspin)?,
-                    of_g: next,
-                };
+                rhoin = next;
                 potential = self.v_of_rho(&rhoin)?;
-                self.delta_escf(&rhoin.of_r, &state.rho.of_r, &potential.v)
+                self.symmetrize_ddd(&mut potential)?;
+                self.delta_escf(&rhoin, &state.rho, &potential)
             } else {
-                let output = self.v_of_rho(&state.rho)?;
+                let mut output = self.v_of_rho(&state.rho)?;
                 vnew = output
                     .v
                     .iter()
                     .zip(&potential.v)
                     .map(|(a, b)| a - b)
                     .collect();
+                self.symmetrize_ddd(&mut output)?;
                 potential = output;
                 0.
             };
-            effective = self.set_vrs(&potential.v)?;
+            effective = self.set_vrs(&potential)?;
             let eband = state.eband;
             let Potential { etxc, ehart, .. } = potential;
-            let etot = eband + etxc + ewld + ehart + deband + state.demet + descf;
+            let mut etot = eband + etxc + ewld + ehart + deband + state.demet + descf;
+            if let Some(one_center) = &potential.paw {
+                etot += one_center.energy;
+            }
             if !etot.is_finite() {
                 return Err("nonfinite total energy".into());
             }

@@ -16,6 +16,7 @@
 
 use super::addusdens::Augmentation;
 use super::compute_becsum::Becsum;
+use super::d_matrix::{DMatrices, d_matrix};
 use super::davidson::{DavidsonOutput, cegterg};
 use super::fft_scalar_FFTW::storage;
 use super::gk_sort::k_plus_g_squared;
@@ -25,6 +26,8 @@ use super::nonlocal::{
     AtomicProjectors, AugmentationOverlap, Projectors, SiteBlock, dimension, product, s_psi,
     struc_fact,
 };
+use super::paw_symmetry::{PAW_symmetrize, PawSymmetry};
+use super::paw_variables::{Paw, PawAtoms};
 use super::random_numbers::RandomNumbers;
 use super::read_namelists_module::{Smearing, StartingWfc};
 use super::self_consistency::EffectivePotential;
@@ -322,8 +325,10 @@ impl Crystal {
             vltot: Vec::new(),
             v_of_0: 0.,
             amass: Vec::new(),
+            paw: None,
         };
         ions.hinit1()?;
+        ions.paw_init()?;
         Ok(ions)
     }
 }
@@ -422,6 +427,10 @@ pub struct StationaryIons {
     /// Atomic masses in amu from ATOMIC_SPECIES, one per species. Empty
     /// when the cell was not built from input cards.
     pub amass: Vec<f64>,
+    /// The one-center integration of the PAW method and the matrices that
+    /// rotate the harmonics, when a species is PAW. The coefficients
+    /// ddd_paw belong to each potential.
+    pub(super) paw: Option<(Paw, DMatrices)>,
 }
 
 /// In QE the convention is set once for the entire species array.
@@ -495,9 +504,13 @@ fn usnldiag_k(
 /// Active charge and longitudinal magnetization columns from
 /// PW/src/scf_mod.f90, Copyright (C) 2001-2025 Quantum ESPRESSO Foundation.
 #[allow(non_camel_case_types, reason = "Preserve the Fortran type name")]
+#[derive(Default)]
 pub struct scf_type {
     pub of_r: Vec<f64>,
     pub of_g: Vec<Z>,
+    /// Occupations of the projectors for the one-center terms of the PAW
+    /// method: becsum, symmetrized. Empty without PAW.
+    pub bec: Becsum,
 }
 
 pub use scf_type as Density;
@@ -603,6 +616,78 @@ impl StationaryIons {
     /// Whether a species has augmentation charges, okvan of the original.
     pub fn okvan(&self) -> bool {
         self.augmentation.is_some()
+    }
+
+    /// Whether a species is PAW, okpaw of the original.
+    pub fn okpaw(&self) -> bool {
+        self.paw.is_some()
+    }
+
+    /// The sum of the core energies when every atom is PAW. The original
+    /// then prints the total energy with it as the all-electron energy.
+    pub fn total_core_energy(&self) -> Option<f64> {
+        let (paw, _) = self.paw.as_ref()?;
+        paw.only_paw.then_some(paw.total_core_energy)
+    }
+
+    /// What the PAW routines read from the species and the atoms.
+    fn paw_atoms<T>(&self, run: impl FnOnce(PawAtoms<'_>) -> Result<T>) -> Result<T> {
+        let species: Vec<_> = self.species.iter().map(|sp| &sp.atom).collect();
+        let us = self.augmentation.as_ref();
+        let us = us.ok_or("PAW data without augmentation charges")?;
+        run(PawAtoms {
+            species: &species,
+            ityp: &self.cell.ityp,
+            aa: &us.aa,
+            nspin: self.nspin,
+        })
+    }
+
+    /// The part of setup and init_run for the PAW method. d_matrix takes
+    /// its directions from the random sequence of the run, before the
+    /// starting occupations and orbitals.
+    fn paw_init(&mut self) -> Result<()> {
+        if !self
+            .species
+            .iter()
+            .any(|sp| sp.atom.upf.tpawp == Some(true))
+        {
+            return Ok(());
+        }
+        let d = d_matrix(&self.symmetry, &mut self.random)?;
+        let mut paw = Paw::default();
+        self.paw_atoms(|atoms| paw.PAW_init_onecenter(atoms, &self.dft))?;
+        self.paw = Some((paw, d));
+        Ok(())
+    }
+
+    /// Run with the one-center data, the atoms and the operations of the
+    /// crystal. Nothing happens without PAW.
+    pub(super) fn with_paw<T>(
+        &self,
+        run: impl FnOnce(&Paw, PawAtoms<'_>, PawSymmetry<'_>) -> Result<T>,
+    ) -> Result<Option<T>> {
+        let Some((paw, d)) = &self.paw else {
+            return Ok(None);
+        };
+        // The collinear magnetic symmetry is not analysed: colin_mag=-1.
+        let symmetry = PawSymmetry {
+            symm: &self.symmetry,
+            d,
+            colin_mag: -1,
+        };
+        self.paw_atoms(|atoms| run(paw, atoms, symmetry)).map(Some)
+    }
+
+    /// The occupations rho%bec of the PAW method: becsum symmetrized, so
+    /// that they reflect the whole Brillouin zone. Empty without PAW.
+    pub(super) fn paw_bec(&self, becsum: &Becsum) -> Result<Becsum> {
+        let symmetrized = self.with_paw(|_, atoms, symmetry| {
+            let mut bec = becsum.clone();
+            PAW_symmetrize(atoms, symmetry, &mut bec)?;
+            Ok(bec)
+        })?;
+        Ok(symmetrized.unwrap_or_default())
     }
 
     /// Integrals of the augmentation charges between the projectors, None
@@ -809,7 +894,7 @@ impl StationaryIons {
         nbnd: usize,
         ethr: f64,
     ) -> Result<DavidsonOutput> {
-        let potential = self.set_vrs(&self.v_of_rho(rho)?.v)?;
+        let potential = self.set_vrs(&self.v_of_rho(rho)?)?;
         Ok(self
             .c_bands_nscf(nbnd, &potential, ethr, &mut self.random.clone())?
             .1)
@@ -1060,7 +1145,8 @@ impl StationaryIons {
     /// The density of the bands with the augmentation charges, and the
     /// occupations of the projectors.
     fn sum_band(&self, evc: &[Z], wg: &[f64], nbnd: usize) -> Result<(Density, Becsum)> {
-        let (rho, becsum) = self.sum_band_k(evc, wg, nbnd)?;
+        let rho = self.sum_band_k(evc, wg, nbnd)?;
+        let (becsum, bec) = self.compute_becsum(evc, wg, nbnd)?;
         let ngm = self.basis.gg().len();
         let smooth = self.basis.smooth_grid()?;
         let mut of_g = Vec::with_capacity(product(self.nspin, ngm)?);
@@ -1079,41 +1165,33 @@ impl StationaryIons {
             .basis
             .density_grid()?
             .rho_g2r_Nspin(&of_g, self.nspin)?;
-        let mut result = Density { of_r, of_g };
+        let mut result = Density { of_r, of_g, bec };
         if self.nspin == 2 {
             result.rhoz_or_updw();
         }
         Ok((result, becsum))
     }
 
-    /// The density (nnrs,nspin) of the orbitals on their own grid.
-    fn sum_band_k(&self, evc: &[Z], wg: &[f64], nbnd: usize) -> Result<(Vec<f64>, Becsum)> {
+    /// The density (nnrs,nspin) of the orbitals on their own grid. The
+    /// occupations of the projectors follow in compute_becsum.
+    fn sum_band_k(&self, evc: &[Z], wg: &[f64], nbnd: usize) -> Result<Vec<f64>> {
         let nnrs = self.basis.nnrs();
         let mut rho = vec![0.; product(self.nspin, nnrs)?];
         let mut psic = vec![Z::default(); nnrs];
-        let mut becsum = Becsum::default();
-        if self.okvan() {
-            let nhm = self.blocks.iter().map(|site| site.nh).max().unwrap_or(0);
-            becsum = Becsum::new(nhm, self.cell.tau.len(), self.nspin);
-        }
         let lda = self.basis.npwx() as usize;
         for (i, weights) in wg.chunks_exact(nbnd).enumerate() {
             let ik = dimension(i + 1)?;
             let h = self.basis.at_k(ik, self.tpiba2)?;
-            let KPoint { projectors, npw } = &*self.points[i];
+            let npw = self.points[i].npw;
             let spin = self.current_spin(ik)?;
             let evc = &evc[lda * nbnd * i..lda * nbnd * (i + 1)];
             let channel = &mut rho[spin * nnrs..(spin + 1) * nnrs];
             for (column, &weight) in evc.chunks_exact(lda).zip(weights) {
-                h.wave().wave_g2r(&column[..*npw], &mut psic)?;
+                h.wave().wave_g2r(&column[..npw], &mut psic)?;
                 get_rho_k(channel, weight / self.omega, &psic);
             }
-            if self.okvan() {
-                let becp = projectors.overlap_matrix(lda, *npw, nbnd, evc)?;
-                self.sum_bec(&becp, weights, spin, &mut becsum)?;
-            }
         }
-        Ok((rho, becsum))
+        Ok(rho)
     }
 }
 

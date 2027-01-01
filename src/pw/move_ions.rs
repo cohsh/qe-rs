@@ -91,12 +91,21 @@ impl StationaryIons {
                 control.tr2 = (starting_scf_threshold / params.upscale).max(control.tr2);
             }
             let btype = self.band_types(&scf.state.wg)?;
-            let rho = self.extrapolate_charge(pos, scf.state.rho, params.atomic_extrapolation)?;
+            let state = scf.state;
+            let mut rho = self.extrapolate_charge(pos, state.rho, params.atomic_extrapolation)?;
+            // hinit1: the orbitals of the last step give the occupations of
+            // the PAW projectors at the new positions, and these the
+            // one-center coefficients, which are symmetrized.
+            if self.okpaw() {
+                rho.bec = self.compute_becsum(&state.evc, &state.wg, self.nbnd)?.1;
+            }
+            let mut potential = self.v_of_rho(&rho)?;
+            self.symmetrize_ddd(&mut potential)?;
             control.ethr = 1.0e-6;
             scf = self.iterate(
-                scf.state.evc,
+                state.evc,
                 control,
-                rho,
+                (rho, potential),
                 Mixer::new(mixing_ndim)?,
                 Subspace::Retained,
                 btype,

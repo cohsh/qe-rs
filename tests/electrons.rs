@@ -1,7 +1,7 @@
 //! Invariants of the restricted PW calculation, independent of the QE comparison.
 use qe_rs::constants::{e2, fpi};
 use qe_rs::fortran::Complex64 as Z;
-use qe_rs::pw::electrons::{CubicCell, StationaryIons};
+use qe_rs::pw::electrons::{CubicCell, Density, StationaryIons};
 use qe_rs::pw::mix::Mixer;
 use qe_rs::pw::self_consistency::ScfControl;
 use std::path::Path;
@@ -39,8 +39,13 @@ fn one_history_mixing_uses_the_unmixed_pair_and_resets_after_convergence() {
     g[0].re = ions.nelec / ions.omega;
     let mut out = g.clone();
     out[1].im = 0.125;
+    let density = |of_g: &[Z]| Density {
+        of_g: of_g.to_vec(),
+        ..Default::default()
+    };
     let step = |mix: &mut Mixer, input: &[Z], output: &[Z], minimum: f64| {
-        mix.mix_rho(&ions, input, output, 0.25, 1.0e-12, minimum)
+        let (input, output) = (density(input), density(output));
+        mix.mix_rho(&ions, &input, &output, 0.25, 1.0e-12, minimum)
             .unwrap()
     };
     let retry = step(&mut mix, &g, &out, 1.0e6);
@@ -50,14 +55,14 @@ fn one_history_mixing_uses_the_unmixed_pair_and_resets_after_convergence() {
         first.dr2,
         0.125f64.powi(2) * e2 * fpi / ions.tpiba2 * ions.omega * 0.5
     );
-    let next = first.next.unwrap();
+    let next = first.next.unwrap().of_g;
     assert_eq!(next[1].im, 0.03125);
     let second = step(&mut mix, &next, &out, 0.);
-    assert!((second.next.unwrap()[1].im - 0.125).abs() < 1.0e-14);
+    assert!((second.next.unwrap().of_g[1].im - 0.125).abs() < 1.0e-14);
     let last = step(&mut mix, &out, &out, 0.);
     assert!(last.next.is_none());
     assert_eq!(last.dr2, 0.);
-    assert_eq!(step(&mut mix, &g, &out, 0.).next.unwrap(), next);
+    assert_eq!(step(&mut mix, &g, &out, 0.).next.unwrap().of_g, next);
 }
 
 #[test]

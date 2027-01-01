@@ -710,3 +710,8 @@ required-features = ["oracle-probe"]
 name = "epw-bridge-probe"
 path = "tools/epw_bridge_probe.rs"
 required-features = ["oracle-probe"]
+
+[[bin]]
+name = "paw-probe"
+path = "tools/paw_probe.rs"
+required-features = ["oracle-probe"]

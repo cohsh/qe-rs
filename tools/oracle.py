@@ -102,6 +102,7 @@ PROBES = {
     "equilibration": ("equilibration-probe",),
     "davidson": ("davidson-probe",),
     "projectors": ("projectors-probe",),
+    "paw": ("paw-probe",),
     "tridiagonal": ("tridiagonal-probe",),
     "factor_ops": ("factor-ops-probe",),
     "electrons": ("electrons-probe",),

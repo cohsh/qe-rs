@@ -114,6 +114,9 @@ impl StationaryIons {
     /// Accept a complete density for the existing basis. Use the caller's
     /// dimensions to bound all reads, including for a truncated input.
     pub fn read_rhog(&self, input: &mut impl Read) -> Result<Density> {
+        if self.okpaw() {
+            return Err("the density file holds no occupations of the PAW projectors".into());
+        }
         let ngm = self.basis.gg().len();
         let header = read_record(input, record_size(3, 4)?)?;
         if !header.into_iter().eq(self
@@ -155,6 +158,8 @@ impl StationaryIons {
             .basis
             .density_grid()?
             .rho_g2r_Nspin(&of_g, self.nspin)?;
-        Ok(Density { of_r, of_g })
+        // The file holds no occupations of PAW projectors.
+        let bec = super::compute_becsum::Becsum::default();
+        Ok(Density { of_r, of_g, bec })
     }
 }

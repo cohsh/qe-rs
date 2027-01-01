@@ -21144,7 +21144,8 @@
       "source_path": "PW/src/compute_becsum.f90",
       "status": "partially_numerically_validated",
       "translated_routines": [
-        "sum_bec"
+        "sum_bec",
+        "compute_becsum"
       ],
       "whole_source_implemented": false
     },
@@ -21238,21 +21239,127 @@
     },
     {
       "rust_paths": [
+        "src/pw/paw_onecenter.rs"
+      ],
+      "source_blob": "bbb07e6cb6c6df4450286a9c0d72696f346013bc",
+      "source_path": "PW/src/paw_onecenter.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "PAW_potential",
+        "PAW_ddot",
+        "PAW_xc_potential",
+        "PAW_gcxc_potential",
+        "PAW_divergence",
+        "PAW_gradient",
+        "PAW_h_potential",
+        "PAW_rho_lm",
+        "PAW_lm2rad",
+        "PAW_rad2lm",
+        "PAW_rad2lm3",
+        "PAW_dpotential",
+        "PAW_dxc_potential",
+        "PAW_dgcxc_potential"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/paw_init.rs"
+      ],
+      "source_blob": "222d08e106a128a1d7f6572c0e05ac38f1a81551",
+      "source_path": "PW/src/paw_init.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "allocate_paw_internals",
+        "deallocate_paw_internals",
+        "PAW_post_init",
+        "PAW_atomic_becsum",
+        "PAW_init_onecenter",
+        "PAW_increase_lm",
+        "PAW_rad_init",
+        "gauss_weights"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/paw_symmetry.rs"
+      ],
+      "source_blob": "54c83a0fc8bf0146841a2626f8e463cce4095a61",
+      "source_path": "PW/src/paw_symmetry.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "PAW_symmetrize",
+        "PAW_symmetrize_ddd",
+        "PAW_desymmetrize",
+        "PAW_dusymmetrize",
+        "PAW_dumqsymmetrize"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/d_matrix.rs"
+      ],
+      "source_blob": "606e10f463efa6689673f9036d54cb2d46389f76",
+      "source_path": "PW/src/d_matrix.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "d_matrix"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/add_paw_to_deeq.rs"
+      ],
+      "source_blob": "601c5063b2c45768abcd4f11f23f7058e49ccdba",
+      "source_path": "PW/src/add_paw_to_deeq.f90",
+      "status": "partially_numerically_validated",
+      "translated_routines": [
+        "add_paw_to_deeq"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/dfunct.rs"
+      ],
+      "source_blob": "2e0154359c1be464a6f2cd4ed45328b696a4c1fd",
+      "source_path": "PW/src/add_paw_to_deeq_acc.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "add_paw_to_deeq_acc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
         "src/upf/radial_gradients.rs"
       ],
       "source_blob": "c166507b26009079029aa2c242b7465b383a69cd",
       "source_path": "Modules/radial_gradients.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "radial_gradient",
         "fit_pol"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/paw_variables.rs"
+      ],
+      "source_blob": "c3600ef836da4437adf375a092b120d8e727a821",
+      "source_path": "upflib/paw_variables.f90",
+      "status": "implemented",
+      "translated_routines": [],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 2454,
+  "standalone_translated_routine_count": 2485,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",

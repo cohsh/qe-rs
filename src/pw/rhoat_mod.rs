@@ -5,9 +5,12 @@
 //! Quantum ESPRESSO group. GPL-2.0-or-later. Rust translation, 2026-12-30.
 
 use super::beta_mod::RadialTable;
+use super::compute_becsum::Becsum;
 use super::electrons::{Density, Result, Species, StationaryIons, superpose};
 use super::hamiltonian::PlaneWaveBasis;
 use super::nonlocal::{AtomicProjectors, ProjectorError, dimension};
+use super::paw_init::PAW_atomic_becsum;
+use super::random_numbers::RandomNumbers;
 use super::rhoc_mod::{init_tab_rhc, interp_drhc, interp_rhc};
 use super::vloc_mod::{interpolate_shells, radial_extent};
 use crate::constants::eps8;
@@ -100,7 +103,8 @@ pub(super) fn set_rhoc(basis: &PlaneWaveBasis, species: &[Species]) -> Result<Op
         sp.rhocg.as_ref().map(|core| core.rhocg.as_slice())
     });
     let of_r = basis.density_grid()?.rho_g2r_1spin(&of_g)?;
-    Ok(Some(Density { of_r, of_g }))
+    let bec = Becsum::default();
+    Ok(Some(Density { of_r, of_g, bec }))
 }
 
 impl StationaryIons {
@@ -112,9 +116,23 @@ impl StationaryIons {
         of_g
     }
 
-    /// Neutral initial atomic superposition.
+    /// Neutral initial atomic superposition, with the atomic occupations of
+    /// the PAW projectors. Their noise starts from the random sequence of
+    /// the run.
     pub fn potinit(&self) -> Result<Density> {
+        self.starting_density(&mut self.random.clone())
+    }
+
+    /// potinit with the random sequence of the caller, which the noise of
+    /// the PAW occupations advances before the starting orbitals.
+    pub(super) fn starting_density(&self, random: &mut RandomNumbers) -> Result<Density> {
         let mut of_g = self.atomic_rho_g();
+        let mut bec = Becsum::default();
+        let magnetization = self.starting_magnetization.as_deref().unwrap_or(&[]);
+        self.with_paw(|_, atoms, symmetry| {
+            let wfc = self.starting_wfc;
+            PAW_atomic_becsum(atoms, symmetry, wfc, magnetization, random, &mut bec)
+        })?;
         let charge = self.omega * of_g[0].re;
         if !charge.is_finite() {
             return Err("nonfinite atomic charge".into());
@@ -134,6 +152,6 @@ impl StationaryIons {
             .basis
             .density_grid()?
             .rho_g2r_Nspin(&of_g, self.nspin)?;
-        Ok(Density { of_r, of_g })
+        Ok(Density { of_r, of_g, bec })
     }
 }

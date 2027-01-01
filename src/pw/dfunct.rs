@@ -5,12 +5,16 @@
 //! Coefficients deeq of the nonlocal potential for collinear spin. Without
 //! augmentation charges they are the matrices dvan of the species. The
 //! blocks of the atoms have the order of the projectors, and the spin
-//! channels follow each other.
+//! channels follow each other. PW/src/add_paw_to_deeq_acc.f90, Copyright
+//! (C) 2010-2025 Quantum ESPRESSO Foundation, adds the one-center
+//! coefficients of the PAW method to these blocks.
 
+use super::add_paw_to_deeq::add_paw_to_block;
 use super::addusdens::{Augmentation, pairs};
-use super::compute_becsum::real_parts;
+use super::compute_becsum::{Becsum, real_parts};
 use super::electrons::{Result, Species, StationaryIons};
-use super::nonlocal::{SiteBlock, dimension, product};
+use super::fft_scalar_FFTW::storage;
+use super::nonlocal::{SiteBlock, dimension, nhm, product};
 use crate::blas::DGEMM;
 use crate::precision::complex_product;
 
@@ -24,10 +28,11 @@ pub(super) fn newd_nous(species: &[Species], ityp: &[usize], blocks: &[SiteBlock
 }
 
 impl StationaryIons {
-    /// The coefficients in the potential vr(nnr,nspin) of the electrons.
-    pub(super) fn newd(&self, vr: &[f64]) -> Result<Vec<f64>> {
+    /// The coefficients in the potential vr(nnr,nspin) of the electrons,
+    /// with the one-center coefficients ddd_paw of the PAW method.
+    pub(super) fn newd(&self, vr: &[f64], ddd_paw: Option<&Becsum>) -> Result<Vec<f64>> {
         match &self.augmentation {
-            Some(us) if !self.dvan.is_empty() => self.newd_us(us, vr),
+            Some(us) if !self.dvan.is_empty() => self.newd_us(us, vr, ddd_paw),
             _ => Ok(self.dvan.repeat(self.nspin)),
         }
     }
@@ -79,8 +84,29 @@ impl StationaryIons {
         Ok(deeq)
     }
 
-    fn newd_us(&self, us: &Augmentation, vr: &[f64]) -> Result<Vec<f64>> {
+    /// Add the coefficients ddd_paw(ijh,na,is) to the blocks of the PAW
+    /// atoms, which stay symmetric.
+    fn add_paw_to_deeq_acc(&self, ddd_paw: &Becsum, deeq: &mut [f64]) -> Result<()> {
+        let nhm = nhm(self.species.iter().map(|sp| &sp.atom));
+        let columns = product(self.cell.tau.len(), self.nspin)?;
+        storage(ddd_paw.values.len(), product(nhm * (nhm + 1) / 2, columns)?)?;
+        for (is, channel) in deeq.chunks_exact_mut(self.dvan.len()).enumerate() {
+            for site in &self.blocks {
+                if self.site(site.na).atom.upf.tpawp != Some(true) {
+                    continue;
+                }
+                let block = &mut channel[site.start..][..site.nh * site.nh];
+                add_paw_to_block(block, site.nh, site.nh, ddd_paw.atom(site.na, is));
+            }
+        }
+        Ok(())
+    }
+
+    fn newd_us(&self, us: &Augmentation, vr: &[f64], ddd_paw: Option<&Becsum>) -> Result<Vec<f64>> {
         let mut deeq = self.newq_acc(us, vr)?;
+        if let Some(ddd_paw) = ddd_paw {
+            self.add_paw_to_deeq_acc(ddd_paw, &mut deeq)?;
+        }
         for channel in deeq.chunks_exact_mut(self.dvan.len()) {
             for (deeq, dvan) in channel.iter_mut().zip(&self.dvan) {
                 *deeq += dvan;

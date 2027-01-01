@@ -1,5 +1,6 @@
 //! Restricted serial SCF from PW input. Energies are in Ry and rho(G) is
 //! the Fourier amplitude in electrons per cubic bohr, indexed by Miller triplet.
+//! With PAW data the line paw holds the one-center energy and its four parts.
 //! With --ph FILE the phonons of the ph.x input FILE follow the ground state.
 //! Dynamical matrices are in Ry / bohr^2 and squared frequencies in Ry^2.
 use qe_rs::ph::dfpt_kernels::Iteration;
@@ -103,6 +104,22 @@ fn main() -> Result<()> {
     }
     if !result.converged {
         return Err("SCF iteration limit reached".into());
+    }
+    if let Some(one_center) = &result.potential.paw {
+        // The one-center energy of the PAW method, then its Hartree and xc
+        // parts, each with the all-electron and the pseudized sum over atoms.
+        let sum = |i: usize, j: usize| one_center.e_cmp.iter().fold(0., |sum, e| sum + e[i][j]);
+        println!(
+            "paw {:.17e} {:.17e} {:.17e} {:.17e} {:.17e}",
+            one_center.energy,
+            sum(0, 0),
+            sum(0, 1),
+            sum(1, 0),
+            sum(1, 1)
+        );
+    }
+    if let (Some(core), Some(last)) = (ions.total_core_energy(), result.iterations.last()) {
+        println!("all_electron {:.17e}", last.etot + core);
     }
     if params.tprnfor {
         let contributions = ions.forces(&result)?;
