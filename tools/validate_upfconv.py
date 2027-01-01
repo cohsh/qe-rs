@@ -530,11 +530,8 @@ def judge(check, name, left, right):
 
 
 def programs_for(cases):
-    requested = {step.program for case in cases.values() for step in case.steps}
-    programs = tuple(name for name in oracle.PROBES["upfconv"] if name in requested)
-    if not programs or len(programs) != len(requested):
-        raise ValueError("unknown or missing conversion program")
-    return programs
+    steps = (step.program for case in cases.values() for step in case.steps)
+    return tuple(oracle.core.select_targets(oracle.PROBES["upfconv"], steps))
 
 
 def coverage(report, cases=CASES):

@@ -2,6 +2,6 @@
 
 from port2rust_runtime import require
 
-# https://github.com/cohsh/port2rust/tree/b676d154928b228cd0d6c0d6f138032b14b22faa
-PIN = "b88b17d54019bf343a03f154894724cd5addfc4a987846cc506d9bb73b80f3a0"
-core = require("0.3.3", PIN, contract=1)
+# https://github.com/cohsh/port2rust/tree/c0eb88ed9c642a490e67f93ada4bfaccef60f23f
+PIN = "509f7815d4c5e1627e885b31b4664a6923c6ebdd2ead9467d96c364f92eedda6"
+core = require("0.3.4", PIN, contract=1)

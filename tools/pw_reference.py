@@ -124,6 +124,7 @@ class Diagnostic(NamedTuple):
 
 def select_inputs(cases, args, report):
     """Select fresh runs by name. Previous verdicts supply names only."""
+    retry = None
     if args.failed_from is not None:
         if args.report is not None and args.report.exists() and args.report.samefile(args.failed_from):
             raise ValueError("choose a new output path to preserve the previous report")
@@ -136,35 +137,26 @@ def select_inputs(cases, args, report):
                 raise ValueError("invalid previous input list")
             rows = previous["comparisons"]
             profiles = previous.get("requested_profiles", {row["rust_profile"] for row in rows})
-            if (not set(profiles) <= {"debug", "release"}
-                    or not oracle.complete_matrix(rows, "fortran_flags", oracle.build_pairs(profiles))):
-                raise ValueError("incomplete previous build pairs")
-            failed = set()
+            if not set(profiles) <= {"debug", "release"}:
+                raise ValueError("invalid previous profile")
+            runs = []
             for row in rows:
                 results = row["results"]
-                if not oracle.core.case_coverage(previous["inputs"], (r["case"] for r in results))["complete"]:
-                    raise ValueError("incomplete previous input records")
                 if any(type(r["failed"]) is not bool for r in results):
                     raise ValueError("invalid previous input verdict")
                 names = [r["case"] for r in results if r["failed"]]
                 if row["failures"] != names or row["failed_cases"] != len(names):
                     raise ValueError("inconsistent previous failures")
-                failed.update(names)
+                observations = [(r["case"], "fail" if r["failed"] else "pass") for r in results]
+                runs.append((oracle.build_pair(row, "fortran_flags"), observations))
+            retry = dict(cases=list(previous["inputs"]), configurations=oracle.build_pairs(profiles), runs=runs)
         except (AttributeError, IndexError, KeyError, TypeError) as error:
             raise ValueError("invalid previous comparison report") from error
-        if not failed:
-            raise ValueError("no failed inputs in the previous comparison")
         report["previous_report_sha256"] = oracle.sha(raw)
-        requested = failed
-    elif args.input_case:
-        requested = set(args.input_case)
-        if len(requested) != len(args.input_case):
-            raise ValueError("duplicate input selection")
-    else:
+    selection = oracle.core.select_cases(list(cases), only=args.input_case, retry=retry)
+    if not selection["focused"]:
         return cases
-    if not requested <= cases.keys():
-        raise ValueError("unknown input in selection")
-    selected = {name: case for name, case in cases.items() if name in requested}
+    selected = {name: cases[name] for name in selection["cases"]}
     report["input_selection"] = dict(names=list(selected), available=len(cases))
     return selected
 
