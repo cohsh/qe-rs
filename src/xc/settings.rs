@@ -125,7 +125,7 @@ impl XcSettings {
         Ok(())
     }
 
-    fn ids(&self) -> [i32; 6] {
+    pub(super) fn ids(&self) -> [i32; 6] {
         let p = &self.params;
         [p.iexch, p.icorr, p.igcx, p.igcc, p.imeta, p.imetac]
     }

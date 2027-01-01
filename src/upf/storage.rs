@@ -1,19 +1,36 @@
-//! Checked storage and READ adapters shared by the UPF readers.
-//! These are Rust helpers. Each public reader retains its own error variants.
+//! Checked storage and READ adapters shared by the UPF readers, the writer
+//! and the converters. These are Rust helpers. Each public reader retains its
+//! own error variants; the converters end with the first message.
 
 use crate::fortran::list_read::{ListValue, RecordFile};
+use crate::fortran::stream;
 pub(super) use crate::fortran::workspace;
-use crate::fortran::{ArrayError, FArray, FChar};
+use crate::fortran::{ArrayError, FArray, FChar, extent};
 
+#[derive(Debug)]
 pub(super) struct UndefinedField(pub(super) &'static str);
+#[derive(Debug)]
 pub(super) struct IntegerOverflow;
 
+#[derive(Debug)]
 pub(super) enum AllocationError {
     AlreadyAllocated(&'static str),
     Array(ArrayError),
 }
 
 crate::diagnostics::wrap_errors!(AllocationError, Array(ArrayError));
+
+macro_rules! displayed {
+    ($($error:ty),+ $(,)?) => {$(
+        impl std::fmt::Display for $error {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "UPF data: {self:?}")
+            }
+        }
+        impl std::error::Error for $error {}
+    )+};
+}
+displayed!(UndefinedField, IntegerOverflow, AllocationError);
 
 // Keep diagnostics at the original reader boundary. The tests and callers
 // distinguish undefined inputs, duplicate allocation and INTEGER overflow.
@@ -76,6 +93,32 @@ pub(super) fn allocated_mut<T, const R: usize>(
     slot: &mut Option<FArray<T, R>>,
 ) -> Result<&mut FArray<T, R>, UndefinedField> {
     need(slot.as_mut(), "unallocated array")
+}
+
+/// One defined element of an allocated array.
+pub(super) fn element<T: Copy, const R: usize>(
+    slot: &Option<FArray<T, R>>,
+    index: [i32; R],
+) -> stream::Result<T> {
+    Ok(*allocated(slot)?.get(index)?)
+}
+
+/// The elements 1:mesh of a column of an allocated array. The first of them
+/// is `first`.
+pub(super) fn column<T, const R: usize>(
+    slot: &Option<FArray<T, R>>,
+    mesh: i32,
+    first: [i32; R],
+) -> stream::Result<&[T]> {
+    Ok(allocated(slot)?.section(first, extent(mesh))?)
+}
+
+/// An allocated array with the lower bounds one and the given elements.
+pub(super) fn array<T, const R: usize>(
+    shape: [i32; R],
+    values: Vec<T>,
+) -> Result<Option<FArray<T, R>>, ArrayError> {
+    FArray::from_vec(shape.map(extent), [1; R], values).map(Some)
 }
 
 pub(super) fn allocate<T: Default + Clone, const R: usize>(

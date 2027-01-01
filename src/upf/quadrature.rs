@@ -25,6 +25,12 @@ pub enum QuadratureError {
     },
     Qe(QeError),
 }
+impl std::fmt::Display for QuadratureError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "radial integration: {self:?}")
+    }
+}
+impl std::error::Error for QuadratureError {}
 
 fn check_lengths(
     routine: &'static str,

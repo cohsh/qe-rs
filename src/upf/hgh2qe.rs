@@ -1,0 +1,694 @@
+//! QE 7.6 upflib/hgh2qe.f90, written by Santanu Saha, University of Basel,
+//! 2014, under the supervision of S. Goedecker, with parts from the QE
+//! Group's conversion program. GPL-2.0-or-later. Rust translation, 2026-12-31.
+//!
+//! Convert a separable dual-space pseudopotential (GTH, HGH or HGH-K with a
+//! core correction) from the file psppar to unified pseudopotential format on
+//! standard output. The atomic charge comes from the file rhoatom.dat.
+//!
+//! The original does not define the number of local coefficients for the
+//! formats 2 and 3; here it is four, as many as it reads. Data that it reads
+//! or writes outside its arrays, a functional without a name, channels with
+//! a second radius and a missing file rhoatom.dat are errors here. The gamma
+//! function is that of read_cpmd for half-integers, as a comment of the
+//! original suggests, and the numbers k_ij are read, but have no use.
+
+use super::{
+    atomic_number::atom_name,
+    converters::{ANALYTICAL_GRID, analytical_grid, next_line, numbers, projector_end},
+    cpmd_module::mygamma,
+    storage::pair_index,
+    upf_const::pi,
+    upf_utils::l_to_spdf,
+};
+use crate::fortran::{
+    FChar, extent,
+    format::Format,
+    formatted_write::{formatted, list_integer, list_number},
+    list_read::{ListValue, RecordFile},
+    stream::{Result, record, record_integers, record_vector, vector_status},
+};
+use crate::{math::erf, precision::square};
+use std::{io::Write, path::Path};
+
+const lmx: i32 = 5;
+
+/// Four numbers in a line, for functions and for potentials.
+const FUNCTION: &str = "(4(1x,1pe22.15e3,1x))";
+const POTENTIAL: &str = "(4(1pe23.15e3,2x))";
+
+/// The places of h11, h12 and h13, of h22 and h23, and of h33 in psppar.
+const ROWS: [&[usize]; 3] = [&[0, 3, 4], &[1, 5], &[2]];
+
+/// The arguments of readpsp. `nloc` is the length of `gpot`, `nkbeta` that
+/// of `lproj`, and the first index of `psppar` is the channel l. Only the
+/// first element of gcore has a use.
+#[derive(Default)]
+struct Psppar {
+    lpx: i32,
+    r_l: [f64; 4],
+    gpot: Vec<f64>,
+    gcore: f64,
+    psppar: [[f64; 6]; 4],
+    rcore: f64,
+    rloc: f64,
+    znuc: f64,
+    zion: f64,
+    ixc: i32,
+    ipspcod: i32,
+    lproj: Vec<i32>,
+    nproj: [i32; 4],
+}
+
+/// The program hgh2qe. `directory` has the files psppar and rhoatom.dat, and
+/// receives those of the units without a name: the warnings in fort.2, and
+/// the atomic charge in fort.25.
+pub fn hgh2qe(directory: &Path, stdout: &mut impl Write, stderr: &mut impl Write) -> Result<()> {
+    let mut warnings = Vec::new();
+    let psp = readpsp(&directory.join("psppar"), &mut warnings)?;
+    if !warnings.is_empty() {
+        std::fs::write(directory.join("fort.2"), warnings)?;
+    }
+    let Some(psp) = psp else {
+        return Ok(());
+    };
+
+    // PSP INFO
+    let [authors, author, publication, time] = match psp.ipspcod {
+        2 | 3 => [
+            " Goedecker/Hartwigsen/Hutter/Teter",
+            "Goedecker/Hartwigsen/Hutter/Teter\"",
+            "Phys.Rev.B58, 3641 (1998); B54, 1703 (1996)",
+            "Phys.Rev.B58, 3641 (1998);B54, 1703 (1996)\"",
+        ],
+        10 => [
+            " Krack/Goedecker/Hartwigsen/Hutter/Teter",
+            "Krack/Goedecker/Hartwigsen/Hutter/Teter\"",
+            "Theor. Chem. Acc(2005) 114:145-152",
+            "Theor. Chem. Acc(2005) 114:145-152\"",
+        ],
+        // The original cuts the second of these after 50 characters.
+        _ => [
+            "Willand/Goedecker/Genovese/Deutsch/Sadeghi/Deb/ Mayagoitia/Kvashnin",
+            "Willand/Goedecker/Genovese/Deutsch/Sadeghi/Deb/May",
+            "J. Chem. Phys. 138, 104109 (2013)",
+            "J. Chem. Phys. 138, 104109 (2013)\"",
+        ],
+    };
+    write!(
+        stdout,
+        r#"<UPF version="2.0.1">
+  <PP_INFO>
+    Generated in analytical, separable form
+    Author:{authors}
+    Generation date: {publication}
+    Pseudopotential type: NC
+"#
+    )?;
+    if !(1..=94).contains(&(psp.znuc as i32)) {
+        writeln!(stderr, "STOP Wrong zatom value")?;
+        return Ok(());
+    }
+    let (symbol, _) = atom_name(psp.znuc as i32);
+    let functional = match psp.ixc {
+        -20 => "SLA-PZ-NOGX-NOGC",
+        -101130 => "SLA-PW-PBX-PBC",
+        ixc => return Err(format!("hgh2qe: no functional for ixc = {ixc}").into()),
+    };
+    write!(
+        stdout,
+        r#"    Element: {symbol}
+    Functional: {functional}
+
+    Suggested minimum cutoff for wavefunctions:   0. Ry
+    Suggested minimum cutoff for charge density:   0. Ry
+    The Pseudo was generated with a Non-Relativistic Calculation
+    Local Potential: unknown format, L component and cutoff radius: -3   0.0000
+
+    Valence configuration:
+    nl pn  l   occ       Rcut    Rcut US       E pseu
+
+    Generation configuration: not available.
+    Converted from CPMD format using cpmd2upf v.5.0.1 - PG 10Jul2012
+    Contains atomic orbitals generated by ld1.x - use with care
+  </PP_INFO>
+  <!--                               -->
+  <!-- END OF HUMAN READABLE SECTION -->
+  <!--                               -->
+"#
+    )?;
+
+    // The radial grid has between 929 and 1293 points for these elements.
+    let (z, [_, amesh, _]) = (psp.znuc, ANALYTICAL_GRID);
+    let rr = analytical_grid(z)?;
+    let rab: Vec<f64> = rr.iter().map(|r| r * amesh).collect();
+    let (mesh, rmax) = (rr.len(), rr[rr.len() - 1]);
+    let xmin = formatted("(1pe23.15e3)", &[], &[(z * rr[0]).ln()]);
+    let core_correction = if psp.ipspcod == 12 { "T" } else { "F" };
+    let functional = format!("{functional}\"");
+    write!(
+        stdout,
+        r#"  <PP_HEADER generated="Generated in analytical, separable form"
+             author="{author:100}
+             date="{time:100}
+             comment="Contains atomic orbitals generated by ld1.x - use with care"
+             element="{symbol}"
+             pseudo_type="NC"
+             relativistic="no"
+             is_ultrasoft="F"
+             is_paw="F"
+             is_coulomb="F"
+             has_so="F"
+             has_wfc="F"
+             has_gipaw="F"
+             paw_as_gipaw="F"
+             core_correction="{core_correction}"
+             functional="{functional:100}
+             z_valence="{}"
+             total_psenergy="0.000000000000000E+000"
+             wfc_cutoff="0.000000000000000E+000"
+             rho_cutoff="0.000000000000000E+000"
+             l_max="{}"
+             l_max_rho="0"
+             l_local="-3"
+             mesh_size="{mesh}"
+             number_of_wfc=" 0"
+             number_of_proj="{}"/>
+  <PP_MESH dx="{}" mesh="{mesh}" xmin="{}" rmax="{}"
+zmesh="{}">
+"#,
+        number(psp.zion),
+        psp.lpx - 1,
+        psp.lproj.len(),
+        number(amesh),
+        xmin.trim_end(),
+        number(rmax),
+        number(z),
+    )?;
+    let on_grid = size(mesh);
+    columns(stdout, "    <PP_R", &on_grid, FUNCTION, &rr)?;
+    columns(stdout, "    <PP_RAB", &on_grid, FUNCTION, &rab)?;
+    writeln!(stdout, "  </PP_MESH>")?;
+
+    vloc(&psp, &rr, stdout)?;
+    if psp.ipspcod == 12 {
+        vnlcc(&psp, &rr, stdout)?;
+    }
+    vnonloc(&psp, &rr, stdout)?;
+    writeln!(stdout, "  <PP_PSWFC>\n  </PP_PSWFC>")?;
+    let rhoatom = interpolate(directory, z, &rr)?;
+    columns(stdout, "  <PP_RHOATOM", &on_grid, FUNCTION, &rhoatom)?;
+    writeln!(stdout, "</UPF>")?;
+    Ok(())
+}
+
+/// A number in the format 1pe22.15e3.
+fn number(value: f64) -> String {
+    let field = formatted("(1pe22.15e3)", &[], &[value]);
+    field.trim_end().to_owned()
+}
+
+/// An integer in the format iw, which has asterisks if it is wider.
+fn digits(value: i32, w: usize) -> String {
+    let field = formatted(&format!("(i{w})"), &[value], &[]);
+    field.trim().to_owned()
+}
+
+fn size(size: impl std::fmt::Display) -> String {
+    format!(r#" type="real" size="{size}" columns="4""#)
+}
+
+/// Write an element with its values in four columns.
+fn columns(
+    stdout: &mut impl Write,
+    start: &str,
+    attributes: &str,
+    format: &str,
+    values: &[f64],
+) -> Result<()> {
+    writeln!(stdout, "{start}{attributes}>")?;
+    record(stdout, &Format::parse(format.as_bytes())?, values)?;
+    writeln!(stdout, "{}>", start.replace('<', "</"))?;
+    Ok(())
+}
+
+/// LOCAL PART of PSP
+fn vloc(psp: &Psppar, rr: &[f64], stdout: &mut impl Write) -> Result<()> {
+    let mut pot_loc = Vec::new();
+    for r in rr {
+        let a = r / psp.rloc;
+        let mut factor = 0.0;
+        for (j, gpot) in (1..).zip(&psp.gpot) {
+            factor += gpot * a.powf(2.0 * f64::from(j) - 2.0);
+        }
+        let coulomb = -psp.zion * erf(a / 2.0_f64.sqrt()) / r;
+        pot_loc.push((coulomb + factor * (-0.5 * a * a).exp()) * 2.0);
+    }
+    columns(stdout, "  <PP_LOCAL", &size(rr.len()), POTENTIAL, &pot_loc)
+}
+
+/// NLCC PART OF PSP
+fn vnlcc(psp: &Psppar, rr: &[f64], stdout: &mut impl Write) -> Result<()> {
+    let sqrt2pi = (2.0 * pi).sqrt();
+    let factor = psp.gcore / (sqrt2pi * psp.rcore).powf(3.0);
+    let gaussian = |r: &f64| factor * (-square(r / psp.rcore) * 0.5).exp();
+    let pot_nlcc: Vec<f64> = rr.iter().map(gaussian).collect();
+    columns(stdout, "  <PP_NLCC", "", FUNCTION, &pot_nlcc)
+}
+
+/// NONLOCAL PART OF PSP
+fn vnonloc(psp: &Psppar, rr: &[f64], stdout: &mut impl Write) -> Result<()> {
+    // Setting Up the Projectors
+    let nkbeta = psp.lproj.len();
+    let mut projectors = Vec::new();
+    let (mut lq, mut jproj) = (-1, 0);
+    for &lproj in &psp.lproj {
+        jproj = if lproj == lq { jproj + 1 } else { 1 };
+        lq = lproj;
+        let r_l = psp.r_l[extent(lq)];
+        let gamma = mygamma(lq + 2 * jproj, stdout)?;
+        let rnrm = 1.0 / (0.5 * gamma * r_l.powi(2 * lq + 3 + 4 * (jproj - 1))).sqrt();
+        let projector = |&r: &f64| {
+            let pr = rnrm * r.powi(lq + 2 * (jproj - 1)) * (-0.5 * square(r / r_l)).exp();
+            2.0 * pr * r
+        };
+        let proj: Vec<f64> = rr.iter().map(projector).collect();
+        let Some(icut) = projector_end(&proj) else {
+            writeln!(stdout, " Error in Rcut")?;
+            return Err("hgh2qe: a projector without values on the grid".into());
+        };
+        let label = [b'0' + jproj as u8, l_to_spdf(lq, None)];
+        projectors.push((FChar::<2>::from_bytes(&label), lq, icut, proj));
+    }
+
+    writeln!(stdout, "  <PP_NONLOCAL>")?;
+    for (ikbeta, (label, lproj, icut, proj)) in (1..).zip(&projectors) {
+        let ikbeta = digits(ikbeta, 1);
+        let attributes = format!(
+            "{} index=\"{ikbeta}\" label=\"{label}\" angular_momentum=\"{lproj}\" \
+             cutoff_radius_index=\"{icut:3}\"\ncutoff_radius=\"{}\" \
+             ultrasoft_cutoff_radius=\"0.000000000000000E+000\"",
+            size(rr.len()),
+            number(rr[extent(*icut) - 1]),
+        );
+        let start = format!("    <PP_BETA.{ikbeta}");
+        columns(stdout, &start, &attributes, FUNCTION, proj)?;
+    }
+
+    let mut pot_Dij = vec![0.0; nkbeta * nkbeta];
+    let mut start = 0;
+    for (l, (psppar, &nproj)) in psp.psppar.iter().zip(&psp.nproj).enumerate() {
+        let H = hsep(psp.ipspcod, l, psppar);
+        for jp in 1..=nproj {
+            for ip in 1..=jp {
+                let h = H[extent(pair_index(ip, jp)?) - 1];
+                let (ix, iy) = (start + extent(ip) - 1, start + extent(jp) - 1);
+                pot_Dij[ix + iy * nkbeta] = h / 2.0;
+                pot_Dij[iy + ix * nkbeta] = h / 2.0;
+            }
+        }
+        start += extent(nproj);
+    }
+    let elements = size(digits((nkbeta * nkbeta) as i32, 2));
+    columns(stdout, "    <PP_DIJ", &elements, POTENTIAL, &pot_Dij)?;
+    writeln!(stdout, "  </PP_NONLOCAL>")?;
+    Ok(())
+}
+
+/// The matrix elements h11, h12, h22, h13, h23 and h33 of a channel, which
+/// starts from zero.
+fn hsep(ipspcod: i32, l: usize, psppar: &[f64; 6]) -> [f64; 6] {
+    let [h11, h22, h33, h12, h13, h23] = *psppar;
+    match ipspcod {
+        // GTH case: offdiagonal elements are zero per definition.
+        2 => [h11, 0.0, h22, 0.0, 0.0, h33],
+        // HGH diagonal case: we need to compute the offdiagonal elements
+        // with the following coeffs for h12, h13 and h23.
+        3 => {
+            let ofdcoef = [
+                [
+                    -0.5 * (3.0_f64 / 5.0).sqrt(),
+                    0.5 * (5.0_f64 / 21.0).sqrt(),
+                    -0.5 * (100.0_f64 / 63.0).sqrt(),
+                ],
+                [
+                    -0.5 * (5.0_f64 / 7.0).sqrt(),
+                    1.0 / 6.0 * (35.0_f64 / 11.0).sqrt(),
+                    -7.0 / 3.0 * (1.0_f64 / 11.0).sqrt(),
+                ],
+                [
+                    -0.5 * (7.0_f64 / 9.0).sqrt(),
+                    0.5 * (63.0_f64 / 143.0).sqrt(),
+                    -9.0 * (1.0_f64 / 143.0).sqrt(),
+                ],
+                [0.0; 3],
+            ][l];
+            let [h12, h13, h23] = [h22 * ofdcoef[0], h33 * ofdcoef[1], h33 * ofdcoef[2]];
+            [h11, h12, h22, h13, h23, h33]
+        }
+        // HGH-K case: psppar holds hij in HGHK convention.
+        _ => [h11, h12, h22, h13, h23, h33],
+    }
+}
+
+/// Reading the psppar file of HGH pseudopotential. `warnings` receives the
+/// output on unit 2. There is no answer where the original stops.
+fn readpsp(psppar: &Path, warnings: &mut Vec<u8>) -> Result<Option<Psppar>> {
+    if !psppar.exists() {
+        writeln!(warnings, " No psppar file to convert")?;
+        return Ok(None);
+    }
+    let mut file = RecordFile::from_bytes(&std::fs::read(psppar)?);
+    // The first line is usually for comments only.
+    if file.read_record().is_none() {
+        writeln!(warnings, "\n                 NOTICE\n")?;
+        writeln!(warnings, " The first line of psppar is just comment")?;
+    }
+    let Ok(([znuc, zion], [])) = numbers::<f64, 2, f64, 0>(&mut file) else {
+        writeln!(warnings, "\n              WARNING")?;
+        writeln!(warnings, " Could not read nuclear and valence charges")?;
+        writeln!(warnings, " on the second line of psppar.")?;
+        return Ok(None);
+    };
+    let Ok(([ipspcod, ixc], [])) = numbers::<i32, 2, i32, 0>(&mut file) else {
+        writeln!(warnings, "\n              WARNING")?;
+        writeln!(warnings, " Could not read PSP format and iXC from")?;
+        writeln!(warnings, " the third line of psppar.")?;
+        return Ok(None);
+    };
+    let mut psp = Psppar {
+        rcore: -1.0,
+        znuc,
+        zion,
+        // convert LDA and PBE ixc from abinit to libxc
+        ixc: match ixc {
+            1 => -20,
+            11 => -101130,
+            ixc => ixc,
+        },
+        ipspcod,
+        ..Psppar::default()
+    };
+    match ipspcod {
+        10 | 12 => {
+            // HGH-K format: all projector elements given.
+            let mut first = [ListValue::Real(None), ListValue::Integer(None)];
+            let mut gpot = [Some(0.0); 4];
+            let status = file.read_counted_reals(&mut first, 1, &mut gpot)?;
+            let (0, [ListValue::Real(Some(rloc)), ListValue::Integer(Some(nloc))]) =
+                (status.iostat, first)
+            else {
+                return Err("hgh2qe: invalid local part in psppar".into());
+            };
+            psp.rloc = rloc;
+            psp.gpot = gpot.into_iter().flatten().take(extent(nloc)).collect();
+            [psp.lpx] = record_integers(&mut file)?;
+            if psp.lpx - 1 > lmx {
+                return Ok(None);
+            }
+            if psp.lpx > 4 {
+                return Err("hgh2qe: more than four channels in psppar".into());
+            }
+            for l in 0..extent(psp.lpx) {
+                psp.read_channel(&mut file, l)?;
+            }
+            if ipspcod == 12 {
+                // This psppar uses nlcc. Without these numbers it is zero.
+                let (status, core) = vector_status(&mut file, 2)?;
+                if status == 0 {
+                    psp.rcore = core[0];
+                    psp.gcore = (znuc - zion) * core[1];
+                }
+            }
+        }
+        3 => {
+            // HGH diagonal part case: technically, lpx is fixed at the max.
+            psp.lpx = 4;
+            psp.read_local(&mut file)?;
+            for l in 0..4 {
+                let line = record_vector(&mut file, 4)?;
+                psp.r_l[l] = line[0];
+                psp.psppar[l][..3].copy_from_slice(&line[1..]);
+                psp.count_projectors(l);
+                // There are no kij in the s-projector.
+                if l > 0 {
+                    record_vector(&mut file, 3)?;
+                }
+            }
+        }
+        2 => {
+            // GTH case: technically, lpx is fixed at s and p.
+            psp.read_local(&mut file)?;
+            let line = record_vector(&mut file, 3)?;
+            let [h11, h22] = [line[1], line[2]];
+            psp.r_l[0] = line[0];
+            psp.psppar[0][..2].copy_from_slice(&line[1..]);
+            psp.nproj[0] = match (line[0] == 0.0, h22 == 0.0, h11 == 0.0) {
+                (true, _, _) | (_, false, true) => 0,
+                (_, true, _) => 1,
+                _ => 2,
+            };
+            let line = record_vector(&mut file, 2)?;
+            (psp.r_l[1], psp.psppar[1][0]) = (line[0], line[1]);
+            // The original tests h22 of the s channel here.
+            psp.nproj[1] = i32::from(line[0] != 0.0 && h22 != 0.0);
+            // for convenience, if we have no p projector:
+            psp.lpx = if line[1] < 1.0e-5 { 1 } else { 2 };
+        }
+        _ => {
+            writeln!(warnings, "                WARNING")?;
+            writeln!(warnings, " pspcod (1st number of 3rd line) read from")?;
+            writeln!(warnings, " psppar is unknown or not supported.")?;
+            let ipspcod = list_integer(ipspcod as usize);
+            writeln!(warnings, " supported are 2,3, or 10,12 not {ipspcod}")?;
+            return Ok(None);
+        }
+    }
+    for (l, &nproj) in (0..psp.lpx).zip(&psp.nproj) {
+        psp.lproj.extend((0..nproj).map(|_| l));
+    }
+    if psp.lproj.len() != extent(psp.nproj.iter().sum()) {
+        return Err("hgh2qe: a p projector whose coefficient is not positive".into());
+    }
+    Ok(Some(psp))
+}
+
+impl Psppar {
+    /// The local part of the formats 2 and 3.
+    fn read_local(&mut self, file: &mut RecordFile) -> Result<()> {
+        let mut line = record_vector(file, 5)?;
+        self.gpot = line.split_off(1);
+        self.rloc = line[0];
+        Ok(())
+    }
+
+    /// The projectors with elements on the diagonal.
+    fn count_projectors(&mut self, l: usize) {
+        let diagonal = &self.psppar[l][..3];
+        self.nproj[l] = diagonal.iter().filter(|&&h| h != 0.0).count() as i32;
+    }
+
+    /// A channel of the HGH-K format.
+    fn read_channel(&mut self, file: &mut RecordFile, l: usize) -> Result<()> {
+        let string = FChar::<200>::from_bytes(next_line(file)?.as_bytes());
+        let mut string = RecordFile::from_internal_bytes(string.as_bytes());
+        let ([r_l], [nprl]) = numbers::<f64, 1, i32, 1>(&mut string)?;
+        self.r_l[l] = r_l;
+        if !(0..=3).contains(&nprl) {
+            return Err(format!("hgh2qe: {nprl} projectors in a channel").into());
+        }
+        let nprl = extent(nprl);
+        string.rewind();
+        let mut h = record_vector(&mut string, nprl + 2)?.split_off(2);
+        for (i, row) in ROWS[..nprl].iter().enumerate() {
+            if i > 0 {
+                h = record_vector(file, nprl - i)?;
+            }
+            for (&place, &h) in row.iter().zip(&h) {
+                self.psppar[l][place] = h;
+            }
+        }
+        self.count_projectors(l);
+        // there are no kij in the s-projector
+        if l > 0 {
+            for i in 0..nprl {
+                record_vector(file, nprl - i)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The atomic charge on the grid `rr2`. The charge in rhoatom.dat belongs to
+/// the default grid of the atom.
+fn interpolate(directory: &Path, znuc: f64, rr2: &[f64]) -> Result<Vec<f64>> {
+    let rr1 = analytical_grid(znuc)?;
+    let file = std::fs::read(directory.join("rhoatom.dat"))?;
+    let mut file = RecordFile::from_bytes(&file);
+    let mut rhoatom1 = Vec::new();
+    for line in rr1.chunks(4) {
+        rhoatom1.append(&mut record_vector(&mut file, line.len())?);
+    }
+    let points = rr1.iter().zip(&rhoatom1);
+    let points = points.map(|(&r, &rho)| list_number(r) + &list_number(rho) + "\n");
+    std::fs::write(directory.join("fort.25"), points.collect::<String>())?;
+
+    // SPLINE INTERPOLATION
+    let mut rhoatom2 = vec![0.0; rr2.len()];
+    for i1 in 1..rr1.len() {
+        let ([r1, r2], [rho1, rho2]) = ([rr1[i1 - 1], rr1[i1]], [rhoatom1[i1 - 1], rhoatom1[i1]]);
+        for (r, rhoatom2) in rr2.iter().zip(&mut rhoatom2) {
+            if (r1..=r2).contains(r) {
+                let s1 = if i1 == 1 {
+                    rho1 / r1
+                } else {
+                    (rho1 - rhoatom1[i1 - 2]) / (r1 - rr1[i1 - 2])
+                };
+                let (dx1, dy1) = (r2 - r1, rho2 - rho1);
+                let s2 = dy1 / dx1;
+                // The original takes the distance from the second point.
+                let t = (r - r2) / dx1;
+                let a = s1 * dx1 - dy1;
+                let b = -s2 * dx1 + dy1;
+                *rhoatom2 = (1.0 - t) * rho1 + t * rho2 + t * (1.0 - t) * (a * (1.0 - t) + b * t);
+            }
+        }
+    }
+    Ok(rhoatom2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::converters::read_pseudo;
+    use super::super::storage::array;
+    use super::*;
+    use crate::ph::io_dyn_mat::tests::Scratch;
+
+    /// The output for a potential of hydrogen and for an atomic charge that
+    /// is one at the 929 points.
+    fn output(psppar: &str) -> String {
+        let scratch = Scratch::new("hgh2qe");
+        std::fs::write(scratch.file("psppar"), psppar).unwrap();
+        let rhoatom = "1.0 1.0 1.0 1.0\n".repeat(232) + "1.0\n";
+        std::fs::write(scratch.file("rhoatom.dat"), rhoatom).unwrap();
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        hgh2qe(&scratch.file(""), &mut stdout, &mut stderr).unwrap();
+        assert!(stderr.is_empty());
+        let charge = std::fs::read_to_string(scratch.file("fort.25")).unwrap();
+        assert_eq!(charge.lines().count(), 929);
+        String::from_utf8(stdout).unwrap()
+    }
+
+    /// The numbers of an element in the output.
+    fn values(output: &str, name: &str) -> Vec<f64> {
+        let (_, element) = output.split_once(&format!("<{name}")).unwrap();
+        let (_, element) = element.split_once(">\n").unwrap();
+        let (element, _) = element.split_once("</").unwrap();
+        let numbers = element.split_whitespace();
+        numbers.map(|number| number.parse().unwrap()).collect()
+    }
+
+    #[test]
+    fn the_output_is_a_upf_file_with_normalized_projectors() {
+        let text = output("comment\n 1 1\n 10 11\n 0.25 0\n 1\n 0.5 2 4.0 1.0\n 2.0\n");
+        let scratch = Scratch::new("hgh2qe");
+        let name = scratch.file("H.UPF");
+        std::fs::write(&name, &text).unwrap();
+        let read = read_pseudo(name.as_os_str().as_encoded_bytes(), &mut Vec::new());
+        let (status, upf) = read.unwrap().expect("a complete file");
+        assert_eq!((status, upf.mesh, upf.zp), (-2, Some(929), Some(1.0)));
+        assert_eq!(upf.dion, array([2, 2], vec![2.0, 0.5, 0.5, 1.0]).unwrap());
+        assert_eq!(upf.lll, array([2], vec![0, 0]).unwrap());
+
+        // The projectors are 2*r*p(r), where p has the norm one.
+        let [r, rab] = ["PP_R ", "PP_RAB"].map(|name| values(&text, name));
+        for name in ["PP_BETA.1", "PP_BETA.2"] {
+            let beta = values(&text, name);
+            let squares = beta.iter().zip(&rab).map(|(beta, rab)| beta * beta * rab);
+            let norm = squares.sum::<f64>() / 4.0;
+            assert!((norm - 1.0).abs() < 1.0e-7, "{name}: {norm}");
+        }
+        // Far from the atom the local potential is -2/r.
+        let vloc = values(&text, "PP_LOCAL");
+        assert!((vloc[928] * r[928] / -2.0 - 1.0).abs() < 1.0e-14);
+        // A constant charge remains constant except at the first point.
+        let rhoatom = values(&text, "PP_RHOATOM");
+        assert!(rhoatom[1..].iter().all(|&rho| rho == 1.0));
+        let first = 1.0 - 4.0 * (0.0125_f64.exp() - 1.0);
+        assert!((rhoatom[0] - first).abs() < 1.0e-12);
+    }
+
+    #[test]
+    fn the_core_charge_has_the_given_number_of_electrons() {
+        let text = output("comment\n 1 0\n 12 11\n 0.25 0\n 0\n 1.0 0.5\n");
+        let r = values(&text, "PP_R ");
+        let points = r.iter().zip(values(&text, "PP_RAB"));
+        let mut charge = 0.0;
+        for ((r, rab), rho) in points.zip(values(&text, "PP_NLCC")) {
+            charge += 4.0 * pi * r * r * rho * rab;
+        }
+        assert!((charge - 0.5).abs() < 1.0e-7, "{charge}");
+        assert!(text.contains("\n             l_max=\"-1\"\n"));
+        assert!(text.contains("\n    <PP_DIJ type=\"real\" size=\"0\" columns=\"4\">\n\n"));
+    }
+
+    fn read(psppar: &str) -> Psppar {
+        let scratch = Scratch::new("readpsp");
+        let (name, mut warnings) = (scratch.file("psppar"), Vec::new());
+        std::fs::write(&name, psppar).unwrap();
+        let psp = readpsp(&name, &mut warnings).unwrap();
+        assert!(warnings.is_empty());
+        psp.expect("a known format")
+    }
+
+    #[test]
+    fn every_format_has_its_own_order_of_the_matrix_elements() {
+        let local = "comment\n 5 3\n";
+        let gth = " 2 1\n 0.5 -5.0 1.0 0.0 0.0\n 0.25 6.0 3.0\n 0.5 2.0\n";
+        let gth = read(&format!("{local}{gth}"));
+        assert_eq!((gth.lpx, gth.ixc, gth.nproj), (2, -20, [2, 1, 0, 0]));
+        assert_eq!(gth.lproj, [0, 0, 1]);
+        assert_eq!(gth.gpot, [-5.0, 1.0, 0.0, 0.0]);
+        let h = hsep(2, 0, &gth.psppar[0]);
+        assert_eq!(h, [6.0, 0.0, 3.0, 0.0, 0.0, 0.0]);
+
+        let empty = " 0.0 0.0 0.0 0.0\n 0.0 0.0 0.0\n";
+        let hgh = " 3 1\n 0.5 -5.0 1.0 0.0 0.0\n 0.25 6.0 1.0 1.0\n";
+        let hgh = read(&format!("{local}{hgh}{}", empty.repeat(3)));
+        assert_eq!((hgh.lpx, hgh.nproj), (4, [3, 0, 0, 0]));
+        let [h11, h12, h22, h13, h23, h33] = hsep(3, 0, &hgh.psppar[0]);
+        assert_eq!([h11, h22, h33], [6.0, 1.0, 1.0]);
+        let quarters = [(h12, 3.0 / 5.0), (h13, 5.0 / 21.0), (h23, 100.0 / 63.0)];
+        for (h, quarter) in quarters {
+            assert!((h * h - 0.25 * quarter).abs() < 1.0e-15);
+        }
+        assert!(h12 < 0.0 && h13 > 0.0 && h23 < 0.0);
+
+        let hghk = " 10 11\n 0.5 2 -5.0 1.0\n 2\n 0.25 3 1.0 2.0 3.0\n 4.0 5.0\n 6.0\n \
+                    0.5 1 7.0\n 8.0\n";
+        let hghk = read(&format!("{local}{hghk}"));
+        assert_eq!((hghk.ixc, hghk.nproj), (-101130, [3, 1, 0, 0]));
+        let h = hsep(10, 0, &hghk.psppar[0]);
+        assert_eq!(h, [1.0, 2.0, 4.0, 3.0, 5.0, 6.0]);
+        assert_eq!(hghk.psppar[1][0], 7.0);
+    }
+
+    #[test]
+    fn the_original_stops_with_exit_status_zero() {
+        let scratch = Scratch::new("hgh2qe");
+        let run = || {
+            let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+            hgh2qe(&scratch.file(""), &mut stdout, &mut stderr).unwrap();
+            let warnings = std::fs::read_to_string(scratch.file("fort.2")).unwrap();
+            [stdout, stderr].map(|text| String::from_utf8(text).unwrap() + "|" + &warnings)
+        };
+        assert_eq!(run(), ["| No psppar file to convert\n"; 2]);
+        std::fs::write(scratch.file("psppar"), "comment\n 1 1\n 5 1\n").unwrap();
+        let expected = format!(" supported are 2,3, or 10,12 not {:12}\n", 5);
+        assert!(run()[0].ends_with(&expected));
+        std::fs::write(scratch.file("psppar"), "\n 95 1\n 10 1\n 0.25 0\n 0\n").unwrap();
+        let [stdout, stderr] = run();
+        assert!(stdout.contains("    Pseudopotential type: NC\n|"));
+        assert!(stderr.starts_with("STOP Wrong zatom value\n|"));
+    }
+}

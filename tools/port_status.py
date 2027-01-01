@@ -35,6 +35,11 @@ TARGETS = {
     "dynmat.x": "PHonon/PH/dynmat.f90",
     "q2r.x": "PHonon/PH/q2r.f90",
     "matdyn.x": "PHonon/PH/matdyn.f90",
+    "upfconv.x": "upflib/upfconv.f90",
+    "virtual_v2.x": "upflib/virtual_v2.f90",
+    "casino2upf.x": "upflib/casino2upf.f90",
+    "hgh2qe.x": "upflib/hgh2qe.f90",
+    "ld1.x": "atomic/src/ld1.f90",
     "pwi2xsf.x": "PW/tools/pwi2xsf.f90",
     "ibrav2cell.x": "PW/tools/ibrav2cell.f90",
     "cell2ibrav.x": "PW/tools/cell2ibrav.f90",
@@ -51,7 +56,7 @@ TARGETS = {
     "neb.x": "NEB/src/neb.f90",
 }
 GROUPS = ("PW", "PHonon", "PP", "EPW", "external/wannier90", "CPV", "NEB",
-          "Modules", "FFTXlib", "UtilXlib", "upflib", "XClib", "external/lapack")
+          "Modules", "FFTXlib", "UtilXlib", "upflib", "atomic", "XClib", "external/lapack")
 SOURCE = {"source", "source_header", "source_template"}
 
 

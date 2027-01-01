@@ -42,15 +42,11 @@ impl From<SplineError> for PsmlError {
         Self::Spline(value)
     }
 }
-fn prefix(array: &FArray<f64, 1>, count: i32) -> Result<Vec<f64>, PsmlError> {
-    (1..=count).map(|i| Ok(*array.get([i])?)).collect()
-}
 fn interpolate(upf: &pseudo_upf, old: &FArray<f64, 1>) -> Result<Vec<f64>, PsmlError> {
-    let count = i32::try_from(old.len()).map_err(|_| PsmlError::IntegerOverflow)?;
-    let r = prefix(arr(&upf.r)?, count)?;
+    let r = arr(&upf.r)?.section([1], old.len())?;
     let new_r = arr(&upf.rab)?.as_defined_slice()?;
     let mut output = vec![0.0; extent(need(upf.mesh, "mesh")?)];
-    dosplineint_1D(&r, old.as_defined_slice()?, new_r, &mut output)?;
+    dosplineint_1D(r, old.as_defined_slice()?, new_r, &mut output)?;
     Ok(output)
 }
 

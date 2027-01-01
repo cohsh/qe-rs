@@ -4,6 +4,7 @@
 
 mod array;
 mod chars;
+mod date;
 pub mod format;
 pub mod formatted_read;
 pub mod formatted_write;
@@ -14,6 +15,7 @@ pub(crate) mod stream;
 pub use array::{ArrayError, FArray};
 pub use chars::FChar;
 pub(crate) use chars::{find, trim};
+pub(crate) use date::date_and_time;
 pub use pointer::{FPointer, PointerError};
 
 /// Serial QE communicator declarations shared by FFTXlib and XClib.

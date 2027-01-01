@@ -260,13 +260,11 @@ RULES = {
     **phonon_files.rules(LIMITS["matrices"], LIMITS["tensors"]),
     **{field: phonon_text.nearby(LIMITS[field]) for field in ("norms", "averages")},
 }
-ACCEPTANCE = dict(
-    before_printing=dict(w2="1.0e-13 of the largest |w2|", w2_with_written_constants="1.0e-11 of the largest |w2|",
-                         geometry=phonon_files.ACCEPTANCE["geometry"], energies="largest change s of a frequency",
-                         densities="s times the largest slope within two rows", **LIMITS, **q2r.NOISE),
-    after_printing="one unit of the last digit in addition",
+ACCEPTANCE = phonon_text.acceptance(
+    dict(w2="1.0e-13 of the largest |w2|", w2_with_written_constants="1.0e-11 of the largest |w2|",
+         geometry=phonon_files.ACCEPTANCE["geometry"], energies="largest change s of a frequency",
+         densities="s times the largest slope within two rows", **LIMITS, **q2r.NOISE),
     modes="invariants of each group of modes with relative gaps below 1.0e-6",
-    exact=["exit status", "names of the files", "text and integers", "columns and forms of the numbers"],
 )
 EDITS = dict.fromkeys(("alas_xml", "alas_xml_written"),
                       partial(changed, old=b"<DIELECTRIC_PROPERTIES>",

@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod atomic;
 pub mod basic_algebra_routines;
 pub mod blas;
 pub mod cell;

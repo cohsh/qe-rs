@@ -8,7 +8,15 @@
 )]
 
 pub mod atomic_number;
+pub mod casino2upf;
+pub mod casino_pp;
+mod converters;
+#[path = "read_cpmd.rs"]
+pub mod cpmd_module;
 pub mod error;
+#[path = "read_fhi.rs"]
+pub mod fhi;
+pub mod hgh2qe;
 #[path = "gth.rs"]
 pub mod m_gth;
 #[path = "types.rs"]
@@ -37,10 +45,14 @@ pub mod upf_auxtools;
 pub mod upf_const;
 #[path = "invmat.rs"]
 pub mod upf_invmat;
+pub mod upf_params;
 #[path = "internal.rs"]
 pub mod upf_to_internal;
 #[path = "utils.rs"]
 pub mod upf_utils;
+pub mod upfconv;
 pub mod uspp_param;
+pub mod virtual_v2;
+pub mod write_upf_new;
 #[path = "xml.rs"]
 pub mod xmltools;

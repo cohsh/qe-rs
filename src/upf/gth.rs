@@ -9,12 +9,15 @@
 //! `gth_p`. `GthState` and checked storage/read helpers are Rust additions;
 //! entries() is an additional observation accessor, not an old-name type alias.
 use super::atomic_number::atom_name;
+use super::converters::local_channel;
 use super::error::{UpfStop, upf_error};
 use super::pseudo_types::{pseudo_upf, reset_upf};
+use super::radial_grids::{ANALYTICAL_GRID, analytical_mesh};
 use super::storage::{
     Destination, add, allocate_one_based as alloc, allocated as ar, allocated_mut as am, linear,
     mul, need, opt, put, read_destinations, read_real_list, sub,
 };
+use super::upf_params::lmaxx;
 use super::upf_utils::l_to_spdf;
 use crate::fortran::extent;
 use crate::fortran::format::{Format, FormatError};
@@ -225,12 +228,11 @@ impl GthState {
             upf.author = Some(FChar::from_bytes(&author));
         }
         let lmax = need(lmax, "lmax")?;
-        if sub(lmax, 1)? > 4 {
+        if sub(lmax, 1)? > lmaxx {
             upf_error(b"readgth", b"strange lmax", sub(lmax, 1)?)?
         }
         let lloc = need(lloc, "lloc")?;
-        upf.lmax = Some(if lmax == lloc { sub(lmax, 1)? } else { lmax });
-        upf.lloc = Some(lloc);
+        local_channel(upf, lmax, lloc)?;
         let p = &mut self.gth_p.as_mut().unwrap()[entry];
         p.lloc = Some(lloc);
         p.lmax = Some(lmax);
@@ -854,19 +856,15 @@ pub fn atmlength(densty: f64, zion: f64, znucl: f64) -> Result<f64, GthError> {
 }
 
 pub fn gth_grid_for_rho(upf: &mut pseudo_upf, znucl: f64) -> Result<(), GthError> {
-    let xmin = -7.0;
-    let amesh = 0.0125;
-    let rmax = 100.0;
-    let mesh = integer_conversion(1.0 + ((znucl * rmax).ln() - xmin) / amesh, false)?;
-    let mesh = add(mul(mesh / 2, 2)?, 1)?;
+    let [xmin, amesh, rmax] = ANALYTICAL_GRID;
+    let (mesh, points) = analytical_mesh(znucl).ok_or(GthError::UndefinedIntegerConversion)?;
     let length = atmlength(0.0, need(upf.zp, "zp")?, znucl)?;
     let two_l2 = 2.0 * length.powi(2);
     let znorml = fpi * need(upf.zp, "zp")? / (pi * two_l2).powf(1.5);
     alloc(&mut upf.r, [extent(mesh)], "r")?;
     alloc(&mut upf.rab, [extent(mesh)], "rab")?;
     alloc(&mut upf.rho_at, [extent(mesh)], "rho_at")?;
-    for i in 1..=mesh {
-        let rr = (xmin + f64::from(i - 1) * amesh).exp() / znucl;
+    for (i, rr) in points {
         let rab = rr * amesh;
         am(&mut upf.r)?.set([i], rr)?;
         am(&mut upf.rab)?.set([i], rab)?;

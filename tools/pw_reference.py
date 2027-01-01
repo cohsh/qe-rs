@@ -1,4 +1,4 @@
-"""Build the pinned serial PWscf, DOS and optional PHonon executables in a fresh private tree."""
+"""Build the pinned serial PWscf, DOS and optional PHonon and atomic executables."""
 
 import argparse
 import json
@@ -19,6 +19,7 @@ from reference_inventory import pinned_repositories
 PROGRAMS = {"executable": "pw.x", "dos": "dos.x"}
 # A phonon build links and records these programs too.
 PHONON = {"ph": "ph.x", "dynmat": "dynmat.x", "q2r": "q2r.x", "matdyn": "matdyn.x"}
+ATOMIC = {"ld1": "ld1.x"}
 
 
 def extract(repo, revision, destination):
@@ -37,7 +38,7 @@ def extract(repo, revision, destination):
             raise RuntimeError("could not export the pinned reference")
 
 
-def build(source, output, jobs, optimization, phonon=False):
+def build(source, output, jobs, optimization, phonon=False, atomic=False):
     repos = pinned_repositories(source)
     commits = oracle.pinned_commits()
     output = output.resolve()
@@ -61,13 +62,17 @@ def build(source, output, jobs, optimization, phonon=False):
     subprocess.run(["./configure", *flags], cwd=output, env=env, check=True)
     # The two required submodules are already materialized from the lock.
     steps = [("pw",), ("-C", "PP/src", "dos.x")]
+    linked = PROGRAMS.copy()
     if phonon:
         # The top-level target prepares the PW and linear-response libraries
         # and libph.a.
         steps += [("phlibs",), ("-C", "PHonon/PH", *PHONON.values())]
+        linked.update(PHONON)
+    if atomic:
+        steps.append(("ld1",))
+        linked.update(ATOMIC)
     for step in steps:
         subprocess.run(["make", "-j", str(jobs), "update_submodule=:", *step], cwd=output, env=env, check=True)
-    linked = PROGRAMS | PHONON if phonon else PROGRAMS
     record = dict(
         commits=commits,
         configure=flags,
@@ -78,22 +83,23 @@ def build(source, output, jobs, optimization, phonon=False):
     (output / "pw-reference.json").write_text(json.dumps(record, indent=2) + "\n")
 
 
-def prepared(source, root, env, optimization, *, phonon=()):
+def prepared(source, root, env, optimization, *, phonon=(), atomic=()):
     """Return pw.x and the record of a named or freshly built tree after checking its identity.
 
-    `phonon` names the PHonon programs that the comparison runs.
+    `phonon` and `atomic` name the optional programs that the comparison runs.
     """
     path = env.get("QE_RS_PW_" + optimization)
     tree = Path(path).resolve() if path else root / optimization
     if not path:
-        build(source, tree, oracle.job_count(env[oracle.WORKERS]), optimization, bool(phonon))
+        build(source, tree, oracle.job_count(env[oracle.WORKERS]), optimization, bool(phonon), bool(atomic))
     exe = tree / "bin/pw.x"
     record = json.loads((tree / "pw-reference.json").read_bytes())
-    # A recorded PHonon program is checked even when the comparison does not run it.
-    wanted = PROGRAMS | {key: name for key, name in PHONON.items() if key in phonon or key in record}
+    # Check every recorded program, even those outside the current comparison.
+    wanted = PROGRAMS | {key: name for key, name in (PHONON | ATOMIC).items()
+                         if key in phonon or key in atomic or key in record}
     for key, name in wanted.items():
         if key not in record:
-            hint = " with --phonon" if key in PHONON else ""
+            hint = " with --phonon" if key in PHONON else " with --atomic" if key in ATOMIC else ""
             raise ValueError(f"the prepared reference has no {name} record, rebuild it{hint}")
     if (
         record["commits"] != oracle.pinned_commits()
@@ -106,13 +112,17 @@ def prepared(source, root, env, optimization, *, phonon=()):
 
 
 def compare_programs(validator, description, *, tools, inputs, acceptance, driver, execute, compare,
-                     phonon=()):
+                     phonon=(), atomic=(), builder=None):
     """Run every input through both reference builds and the selected Rust profiles.
 
     `inputs(source, report)` returns the files of each case by name. Each run starts in a
     fresh directory that holds only those files. `execute(name, exe, reference, work, files,
     env)` returns the observations of one program and `compare(cases, expected, actual)` the
     comparison record of one build pair. The inputs must be unchanged after every run.
+
+    Programs that need no complete tree have their own `builder(compiler, source, root, env, opt,
+    report)`. It returns the first executable and a record with the flags as `configure` and the
+    digest of each program.
     """
     parser = oracle.comparison_parser(description)
     args, source, compiler, env = oracle.prepare(parser, serial=True, c_locale=True)
@@ -146,7 +156,10 @@ def compare_programs(validator, description, *, tools, inputs, acceptance, drive
         compiled = {}
         expected = {}
         for opt in ("O0", "O3"):
-            exe, record = prepared(source, root, env, opt, phonon=phonon)
+            if builder:
+                exe, record = builder(compiler, source, root, env, opt, report)
+            else:
+                exe, record = prepared(source, root, env, opt, phonon=phonon, atomic=atomic)
             report["reference_builds"][opt] = record
             key = "-" + opt
             compiled[key] = (exe, [key, *record["configure"]])
@@ -168,9 +181,11 @@ def main():
     parser.add_argument("--optimization", choices=("O0", "O2", "O3"), default="O2")
     parser.add_argument("--phonon", action="store_true",
                         help="also build and record " + ", ".join(PHONON.values()))
+    parser.add_argument("--atomic", action="store_true",
+                        help="also build and record " + ", ".join(ATOMIC.values()))
     args = parser.parse_args()
     os.umask(0o077)
-    build(args.source, args.output, args.jobs, args.optimization, args.phonon)
+    build(args.source, args.output, args.jobs, args.optimization, args.phonon, args.atomic)
 
 
 if __name__ == "__main__":

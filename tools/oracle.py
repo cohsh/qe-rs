@@ -130,6 +130,8 @@ PROBES = {
     "general_refine": ("general-refine-probe",),
     "unitary_panels": ("unitary-panels-probe",),
     "upf": ("upf-probe", "upf-v1-probe"),
+    "upfconv": ("upfconv", "virtual_v2", "casino2upf", "hgh2qe", "cpmd-fhi-probe"),
+    "ld1": ("ld1",),
     "smearing": ("smearing-probe",),
     "fermi": ("fermi-probe",),
     "w90_utility": ("w90-utility-probe",),

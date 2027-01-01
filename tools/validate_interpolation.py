@@ -104,12 +104,10 @@ CASES = {
     # A metal has neither a dielectric tensor nor charges.
     "al2_sym": Case("al2-sym", 26.98, grid=(1, 2, 2), metal=True, xml=True),
 }
-ACCEPTANCE = dict(
-    before_printing={name: dict(force_constants=case.constant, tensors=phonon.TENSOR, charges=2.0 * phonon.TENSOR,
-                                w2=f"{case.square} / (smallest mass * AMU_RY)") for name, case in CASES.items()},
-    after_printing="one unit of the last digit in addition",
+ACCEPTANCE = phonon_text.acceptance(
+    {name: dict(force_constants=case.constant, tensors=phonon.TENSOR, charges=2.0 * phonon.TENSOR,
+                w2=f"{case.square} / (smallest mass * AMU_RY)") for name, case in CASES.items()},
     geometry=phonon_files.ACCEPTANCE["geometry"],
-    exact=["exit status", "names of the files", "text and integers", "columns and forms of the numbers"],
 )
 TENSOR = re.compile(r"( *-?\d+\.\d{12}){3}")
 TAGS = {"IFC": "file_matrices", "EPSILON": "file_tensors", "Z_AT_": "charges"}

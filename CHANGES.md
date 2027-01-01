@@ -185,6 +185,19 @@ Added a comparison of the one-center routines with the original ones, and
 seven inputs with PAW data sets to the comparison of whole ground-state
 calculations with `pw.x`: GaAs, Ga and an As atom.
 
+## 2027-01-01 — Atomic calculations and pseudopotential conversion
+
+Added the serial all-electron path of `ld1`, including nonrelativistic,
+scalar-relativistic and Dirac equations, and the UPF output of a bare
+nucleus. The atomic and PAW calculations borrow the same checked radial
+arrays. The native functional selector uses the existing XClib state.
+
+Translated the UPF writer, `upfconv`, `virtual_v2`, `casino2upf`, `hgh2qe`
+and the CPMD and FHI readers. The converters share the grid generation,
+channel selection and charge accumulation with the existing readers.
+The original occupation predicates and order of accumulation are retained.
+The comparison tools share the file and stream checks of the phonon programs.
+
 ## 2026-12-30 — Experimental Wannier90 localization and EPW transfer
 
 Added the serial isolated-band minimizer, EPW rotation-file reader and

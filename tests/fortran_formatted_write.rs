@@ -152,6 +152,20 @@ fn complex_items_consume_two_real_edits_without_defined_value_fabrication() {
 }
 
 #[test]
+fn exponents_have_the_stated_width() {
+    let values = [0.0, -1.25e-7, -1.25e-7].map(|x| ListValue::Real(Some(x)));
+    assert_eq!(
+        write(b"(1pe22.15e3,'|',1pe23.15e3,'|',1pe22.15e3)", &values),
+        b"0.000000000000000E+000|-1.250000000000000E-007|**********************\n"
+    );
+    let values = [1.5e100; 2].map(|x| ListValue::Real(Some(x)));
+    assert_eq!(
+        write(b"(es9.1e2,'|',e10.2e3)", &values),
+        b"*********| 0.15E+101\n"
+    );
+}
+
+#[test]
 fn extreme_precision_reports_overflow_without_signed_negation_panic() {
     let Ok(precision) = usize::try_from(i64::MAX) else {
         return;

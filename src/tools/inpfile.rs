@@ -24,7 +24,7 @@ pub fn input_from_file<'a>(
     if name.is_empty() {
         return Ok(Box::new(input));
     }
-    if let Ok(bytes) = std::fs::read(filename_path(name)?) {
+    if let Ok(bytes) = stream::read_bytes(name) {
         return Ok(Box::new(Cursor::new(bytes)));
     }
     output.write_all(b" *** Fatal error: input file ")?;

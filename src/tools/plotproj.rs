@@ -4,26 +4,14 @@
 use super::inpfile::get_file;
 use crate::fortran::{
     format::Format,
-    list_read::{
-        ListValue::{Integer, Real},
-        RecordFile,
-    },
-    stream::{self, Result, fields},
+    list_read::ListValue::{Integer, Real},
+    stream::{self, Result, fields, skip_records},
 };
-use crate::upf::read_ps::filename_path;
 use crate::w90_ws_distance::squared;
 use std::{
     ffi::OsString,
-    fs::File,
-    io::{BufRead, BufWriter, Write},
+    io::{BufRead, Write},
 };
-
-fn skip(file: &mut RecordFile, n: usize) -> Result<()> {
-    for _ in 0..n {
-        stream::skip_record(file)?;
-    }
-    Ok(())
-}
 
 /// Write the selected band energies along a path for a scalar projwfc
 /// projection file. Overlapping inclusive orbital ranges count repeatedly.
@@ -54,7 +42,7 @@ pub fn plotproj(
     let mut last = [0.; 3];
     let mut distance = 0.;
     for _ in 0..nks {
-        skip(&mut bands, 1)?;
+        skip_records(&mut bands, 1)?;
         let [Real(Some(x)), Real(Some(y)), Real(Some(z))] = fields(
             &mut bands,
             Some(&kformat),
@@ -64,7 +52,7 @@ pub fn plotproj(
             return Err("missing wave vector".into());
         };
         let k = [x, y, z];
-        skip(&mut bands, 1)?;
+        skip_records(&mut bands, 1)?;
         let mut row = vec![Real(None); nbnd];
         if bands.read_formatted(&eformat, &mut row)?.iostat != 0 {
             return Err("missing energies".into());
@@ -81,7 +69,7 @@ pub fn plotproj(
     }
     let filename1 = get_file(args, input, output)?;
     let mut records = stream::read_file(filename1.trimmed_bytes())?;
-    skip(&mut records, 1)?;
+    skip_records(&mut records, 1)?;
     let [.., Integer(Some(nat)), Integer(Some(ntyp))] = fields(
         &mut records,
         Some(&Format::parse(b"(8i8)")?),
@@ -90,7 +78,7 @@ pub fn plotproj(
     else {
         return Err("invalid atom counts".into());
     };
-    skip(
+    skip_records(
         &mut records,
         2 + usize::try_from(nat)? + usize::try_from(ntyp)?,
     )?;
@@ -105,11 +93,11 @@ pub fn plotproj(
     if usize::try_from(n)? != nks || usize::try_from(m)? != nbnd || natomwfc < 1 {
         return Err("inconsistent projection dimensions".into());
     }
-    skip(&mut records, 1)?;
+    skip_records(&mut records, 1)?;
     let fmt = Format::parse(b"(2i8,f20.10)")?;
     let mut proj = Vec::new();
     for _ in 0..natomwfc {
-        skip(&mut records, 1)?;
+        skip_records(&mut records, 1)?;
         for _ in 0..count {
             let [_, _, Real(Some(p))] = fields(
                 &mut records,
@@ -131,7 +119,7 @@ pub fn plotproj(
         writeln!(output, "skipping ...")?;
         return Ok(());
     }
-    let mut out = BufWriter::new(File::create(filename_path(name.trimmed_bytes())?)?);
+    let mut out = stream::open(name.trimmed_bytes())?;
     let [threshold] = stream::reals(input)?;
     let [ncri] = stream::integers(input)?;
     if ncri < 1 {

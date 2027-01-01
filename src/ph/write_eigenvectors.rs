@@ -10,10 +10,10 @@ use super::io_dyn_mat::DynMatHeader;
 use crate::constants::{AMU_RY, BOHR_RADIUS_ANGS, RY_TO_CMM1, RY_TO_THZ};
 use crate::fortran::format::Format;
 use crate::fortran::formatted_write::formatted;
+pub(super) use crate::fortran::stream::open;
 use crate::fortran::stream::{Result, record};
 use crate::fortran::{Complex64 as Z, FChar};
 use crate::precision::{complex_quotient, complex_real_product, square};
-use crate::upf::read_ps::filename_path;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
@@ -91,11 +91,6 @@ pub fn writemodes(q: &Cartesian, w2: &[f64], z: &[Z], iout: &mut impl Write) -> 
         })
         .collect();
     modes(q, b"(1x,'q = ',3f15.8)", w2, &z_, iout)
-}
-
-/// Create an output file or replace the existing one.
-pub(super) fn open(name: &[u8]) -> Result<BufWriter<File>> {
-    Ok(BufWriter::new(File::create(filename_path(name)?)?))
 }
 
 /// Open an output file unless its name is blank. The original passes the

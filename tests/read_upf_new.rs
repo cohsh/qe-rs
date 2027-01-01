@@ -1,6 +1,6 @@
 use qe_rs::fortran::FArray;
 use qe_rs::upf::pseudo_types::{pseudo_upf, reset_upf};
-use qe_rs::upf::read_upf_new_module::{ReadUpfNew, UpfReadError};
+use qe_rs::upf::read_upf_new_module::{ReadUpfNew, UpfReadError, capitalize_if_v2};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -171,14 +171,15 @@ fn allocate_twice_is_safe_error_with_existing_fields_preserved() {
 
 #[test]
 fn capitalization_preserves_prefix_and_only_trims_fortran_spaces() {
-    assert_eq!(
-        ReadUpfNew::new(true).capitalize_if_v2(b" pp_beta \t "),
-        b" PP_BETA \t"
-    );
-    assert_eq!(
-        ReadUpfNew::new(false).capitalize_if_v2(b"pp_beta   "),
-        b"pp_beta"
-    );
+    assert_eq!(capitalize_if_v2(true, b" pp_beta \t "), b" PP_BETA \t");
+    assert_eq!(capitalize_if_v2(false, b"pp_beta   "), b"pp_beta");
+    for v2 in [true, false] {
+        let text = b" pp_beta \t ";
+        assert_eq!(
+            ReadUpfNew::new(v2).capitalize_if_v2(text),
+            capitalize_if_v2(v2, text)
+        );
+    }
 }
 
 #[test]

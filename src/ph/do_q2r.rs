@@ -36,7 +36,7 @@ use crate::fortran::{ArrayError, Complex64 as Z, FArray, FChar, integer_conversi
 use crate::lattice::recips;
 use crate::precision::{complex_difference, complex_quotient, square};
 use crate::pw::fft_scalar_FFTW::WaveFft;
-use crate::pw::read_namelists_module::Section;
+use crate::pw::read_namelists_module::{Section, text};
 use crate::tools::inpfile::input_from_file;
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
@@ -54,12 +54,6 @@ pub struct Q2rControl {
     pub write_lr: bool,
     pub remove_interaction_blocks: bool,
     pub el_ph_nsigma: i32,
-}
-
-/// A CHARACTER(N) variable of a namelist without its trailing blanks.
-pub(super) fn text<const N: usize>(settings: &mut Section, key: &str, default: &str) -> String {
-    let value = settings.0.remove(key);
-    FChar::<N>::from(value.as_deref().unwrap_or(default)).to_string()
 }
 
 /// The program q2r. The namelist, and the cards that replace a missing file

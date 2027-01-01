@@ -20,6 +20,7 @@ use crate::fortran::{Complex64, FArray, FChar, find, trim};
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 const maxline: usize = 1024;
@@ -40,6 +41,11 @@ impl fmt::Display for XmlError {
     }
 }
 impl Error for XmlError {}
+impl From<std::io::Error> for XmlError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error.to_string())
+    }
+}
 
 fn adjusted(bytes: &[u8]) -> &[u8] {
     let bytes = trim(bytes);
@@ -102,7 +108,7 @@ pub fn r2c(f: f64) -> Vec<u8> {
     }
 }
 fn es24(value: f64) -> Vec<u8> {
-    scientific_field(value, 24, 15, true).expect("fixed ES24.15 width")
+    scientific_field(value, 24, 15, None, true).expect("fixed ES24.15 width")
 }
 pub(crate) fn list_field(value: f64) -> Vec<u8> {
     let text = r2c(value);
@@ -113,13 +119,110 @@ pub(crate) fn list_field(value: f64) -> Vec<u8> {
     }
 }
 
+/// The status of a routine that writes a tag. The original prints a message
+/// and continues after a failed write.
+pub(crate) fn written(status: Result<i32, XmlError>) -> crate::fortran::stream::Result<()> {
+    let status = status?;
+    if status > 0 {
+        return Err(format!("cannot write a tag of the XML file ({status})").into());
+    }
+    Ok(())
+}
+
+/// The end of a file since the first of its WRITE statements.
+struct XmlOutput {
+    handle: std::fs::File,
+    /// Complete records of the file.
+    position: usize,
+    /// The last record awaits its end after ADVANCE='no'.
+    pending: bool,
+}
+
+impl XmlOutput {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.handle.write_all(bytes)?;
+        self.position += bytes.iter().filter(|&&x| x == b'\n').count();
+        self.pending = bytes.last().map_or(self.pending, |&x| x != b'\n');
+        Ok(())
+    }
+    fn finish(&mut self) -> std::io::Result<()> {
+        if self.pending {
+            self.write(b"\n")?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for XmlOutput {
+    fn drop(&mut self) {
+        // Formatted nonadvancing output receives its final record terminator
+        // when the Fortran runtime closes connected units at program exit.
+        let _ = self.finish();
+    }
+}
+
 struct XmlFile {
     path: PathBuf,
+    /// The file as of its last READ, REWIND or BACKSPACE.
     records: RecordFile,
-    write_records: Vec<Vec<u8>>,
-    pending: Option<Vec<u8>>,
+    /// Present from a WRITE statement to the next statement of another kind.
+    output: Option<XmlOutput>,
     readable: bool,
     writable: bool,
+}
+
+impl XmlFile {
+    fn position(&self) -> usize {
+        self.output
+            .as_ref()
+            .map_or(self.records.position(), |output| output.position)
+    }
+    /// The records for a statement that reads or moves within the file.
+    fn input(&mut self) -> Result<&mut RecordFile, XmlError> {
+        if let Some(mut output) = self.output.take() {
+            output.finish()?;
+            self.records = RecordFile::from_bytes(&std::fs::read(&self.path)?);
+            self.records
+                .set_position(output.position)
+                .map_err(|e| domain(&e.to_string()))?;
+        }
+        Ok(&mut self.records)
+    }
+    fn write(&mut self, bytes: &[u8]) -> Result<(), XmlError> {
+        if !self.writable {
+            return Err(XmlError::Io("write to an ACTION=READ connection".into()));
+        }
+        let output = match self.output.take() {
+            Some(output) => output,
+            None => self.start_output()?,
+        };
+        Ok(self.output.insert(output).write(bytes)?)
+    }
+    /// A sequential WRITE makes its record the last one of the file.
+    fn start_output(&self) -> std::io::Result<XmlOutput> {
+        let position = self.records.position();
+        let bytes = if position == 0 {
+            Vec::new()
+        } else {
+            std::fs::read(&self.path)?
+        };
+        let kept: Vec<_> = bytes
+            .split_inclusive(|&x| x == b'\n')
+            .take(position)
+            .collect();
+        let offset = kept.iter().map(|record| record.len()).sum::<usize>();
+        let mut handle = std::fs::OpenOptions::new().write(true).open(&self.path)?;
+        handle.set_len(offset as u64)?;
+        handle.seek(SeekFrom::End(0))?;
+        if kept.last().is_some_and(|record| !record.ends_with(b"\n")) {
+            handle.write_all(b"\n")?;
+        }
+        Ok(XmlOutput {
+            handle,
+            position,
+            pending: false,
+        })
+    }
 }
 
 /// One instance represents the complete original Fortran module state.
@@ -142,20 +245,6 @@ pub struct XmlTools {
 impl Default for XmlTools {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-impl Drop for XmlTools {
-    fn drop(&mut self) {
-        // Formatted nonadvancing output receives its final record terminator
-        // when the Fortran runtime closes connected units at program exit.
-        for file in self.files.values_mut() {
-            if file.pending.take().is_some() {
-                if let Ok(mut handle) = std::fs::OpenOptions::new().append(true).open(&file.path) {
-                    let _ = std::io::Write::write_all(&mut handle, b"\n");
-                }
-            }
-        }
     }
 }
 
@@ -211,23 +300,21 @@ impl XmlTools {
             .ok_or_else(|| domain("XML operation on an unopened unit"))
     }
     pub fn position(&mut self) -> Result<usize, XmlError> {
-        Ok(self.current()?.records.position())
+        Ok(self.current()?.position())
     }
     pub fn rewind(&mut self) -> Result<(), XmlError> {
-        self.finish_pending()?;
-        self.current()?.records.rewind();
+        self.current()?.input()?.rewind();
         Ok(())
     }
     pub fn backspace(&mut self) -> Result<(), XmlError> {
-        self.finish_pending()?;
-        self.current()?.records.backspace();
+        self.current()?.input()?.backspace();
         Ok(())
     }
     fn read_line(&mut self) -> Result<bool, XmlError> {
         if !self.current()?.readable {
             return Err(XmlError::ReadRuntime(5007));
         }
-        let (iostat, record) = self.current()?.records.read_raw_result();
+        let (iostat, record) = self.current()?.input()?.read_raw_result();
         if iostat > 0 {
             return Err(XmlError::ReadRuntime(iostat));
         }
@@ -296,17 +383,12 @@ impl XmlTools {
         while self.files.contains_key(&iun) {
             iun -= 1;
         }
-        let mut write_records: Vec<_> = bytes.split(|&x| x == b'\n').map(<[u8]>::to_vec).collect();
-        if bytes.is_empty() || bytes.ends_with(b"\n") {
-            write_records.pop();
-        }
         self.files.insert(
             iun,
             XmlFile {
                 path: filexml.into(),
                 records: RecordFile::from_bytes(&bytes),
-                write_records,
-                pending: None,
+                output: None,
                 readable,
                 writable,
             },
@@ -327,7 +409,9 @@ impl XmlTools {
         if self.xmlunit == -1 {
             return Ok(());
         }
-        self.finish_pending()?;
+        if let Some(output) = &mut self.current()?.output {
+            output.finish()?;
+        }
         self.files.remove(&self.xmlunit);
         self.xmlunit = self.xmlsave;
         self.nopen -= 1;
@@ -797,7 +881,7 @@ impl XmlTools {
             .zip(array.defined())
             .map(|(&v, &d)| ListValue::Real(d.then_some(v)))
             .collect();
-        let result = self.current()?.records.read_values(&mut values);
+        let result = self.current()?.input()?.read_values(&mut values);
         Self::copy_real(array, &values)?;
         if result.iostat != 0 {
             return Err(XmlError::ReadRuntime(result.iostat));
@@ -817,7 +901,7 @@ impl XmlTools {
         let ier_ = self.xmlr_opentag(name, true)?;
         if ier_ == 0 || ier_ == -10 {
             let mut values = vec![ListValue::Integer(None); ivec.data().len()];
-            let result = self.current()?.records.read_values(&mut values);
+            let result = self.current()?.input()?.read_values(&mut values);
             for (index, value) in values.iter().enumerate() {
                 if let ListValue::Integer(Some(value)) = value {
                     ivec.set_linear(index, *value)
@@ -860,7 +944,7 @@ impl XmlTools {
         } else {
             let status = self.xmlr_opentag(tag, true)?;
             if status == 0 || status == -10 {
-                let result = self.current()?.records.read_values(&mut values);
+                let result = self.current()?.input()?.read_values(&mut values);
                 Self::copy_real(array, &values)?;
                 if !small_vector && result.iostat != 0 {
                     return Err(XmlError::ReadRuntime(result.iostat));
@@ -911,7 +995,7 @@ impl XmlTools {
         let status = self.xmlr_opentag(tag, true)?;
         if status == 0 || status == -10 {
             let mut values = vec![ListValue::Real(None); array.data().len() * 2];
-            let result = self.current()?.records.read_values(&mut values);
+            let result = self.current()?.input()?.read_values(&mut values);
             for (index, pair) in values.chunks_exact(2).enumerate() {
                 let mut value = array.data()[index];
                 if let ListValue::Real(Some(re)) = pair[0] {
@@ -1224,42 +1308,13 @@ impl XmlTools {
         self.writetag_complex(name, ztens, with_ierr, false)
     }
 
-    // Writer support is defined below; files retain their own record cursor.
-    fn finish_pending(&mut self) -> Result<(), XmlError> {
-        if self.current()?.pending.is_some() {
-            self.write_chunk(b"", true)?;
-        }
-        Ok(())
-    }
     fn write_chunk(&mut self, bytes: &[u8], advance: bool) -> Result<(), XmlError> {
-        let file = self.current()?;
-        if !file.writable {
-            return Err(XmlError::Io("write to an ACTION=READ connection".into()));
-        }
-        let position = file.records.position();
-        let pending = file.pending.get_or_insert_default();
-        pending.extend_from_slice(bytes);
-        let pending = pending.clone();
-        file.write_records.truncate(position);
-        while file.write_records.len() < position {
-            file.write_records.push(Vec::new());
-        }
-        file.write_records.push(pending);
-        let mut data = Vec::new();
-        for (index, record) in file.write_records.iter().enumerate() {
-            data.extend_from_slice(record);
-            if advance || index + 1 < file.write_records.len() {
-                data.push(b'\n');
-            }
-        }
-        std::fs::write(&file.path, &data).map_err(|e| XmlError::Io(e.to_string()))?;
-        file.records = RecordFile::from_bytes(&data);
-        file.records
-            .set_position(position + usize::from(advance))
-            .map_err(|e| domain(&e.to_string()))?;
-        if advance {
-            file.pending = None;
-        }
-        Ok(())
+        let end: &[u8] = if advance { b"\n" } else { b"" };
+        self.write_records(&[bytes, end].concat())
+    }
+    /// Write records that are not tags to the open file. Each of them ends
+    /// with a line feed.
+    pub fn write_records(&mut self, records: &[u8]) -> Result<(), XmlError> {
+        self.current()?.write(records)
     }
 }

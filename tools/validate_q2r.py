@@ -111,9 +111,7 @@ CONSTANT = re.compile(r"( *\d+){3}  [- ]\d\.\d{11}E")
 CHARGES = re.compile(r"( *-?\d+\.\d{7}){3}")
 NOISE = dict(force_constants="1.0e-14", charges="1.0e-14", imaginary="2.0e-12")
 RULES = dict(exact=phonon_text.same, **{field: phonon_text.nearby(noise) for field, noise in NOISE.items()})
-ACCEPTANCE = dict(before_printing=NOISE, after_printing="one unit of the last digit in addition",
-                  exact=["exit status", "names of the files", "text and integers",
-                         "columns and forms of the numbers", "numbers of all other lines"])
+ACCEPTANCE = phonon_text.acceptance(NOISE, "numbers of all other lines")
 
 
 def input_files(source, report):

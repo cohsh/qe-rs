@@ -221,6 +221,25 @@ impl<T, const R: usize> FArray<T, R> {
         Ok(&self.data[offset])
     }
 
+    /// Borrow the defined elements first(1):first(1)+count-1 of a column.
+    /// The other subscripts of `first` select the column.
+    pub(crate) fn section(&self, first: [i32; R], count: usize) -> Result<&[T], ArrayError> {
+        if count == 0 {
+            return Ok(&[]);
+        }
+        let start = self.offset(first)?;
+        let last = i32::try_from(count - 1)
+            .ok()
+            .and_then(|n| first[0].checked_add(n))
+            .ok_or(ArrayError::BoundOverflow { axis: 0 })?;
+        self.check_index(0, last, self.lower_bounds[0])?;
+        let range = start..start + count;
+        if let Some(i) = self.defined[range.clone()].iter().position(|&flag| !flag) {
+            return Err(ArrayError::UndefinedElement { offset: start + i });
+        }
+        Ok(&self.data[range])
+    }
+
     pub fn as_defined_slice(&self) -> Result<&[T], ArrayError> {
         if let Some(offset) = self.defined.iter().position(|&flag| !flag) {
             return Err(ArrayError::UndefinedElement { offset });
@@ -262,5 +281,27 @@ impl<T: Clone, const R: usize> FArray<T, R> {
     pub fn fill(&mut self, value: T) {
         self.data.fill(value);
         self.defined.fill(true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_section_stays_in_its_column_and_must_be_defined() {
+        let mut a = FArray::from_vec([3, 2], [0, 1], vec![1, 2, 3, 4, 5, 6]).unwrap();
+        assert_eq!(a.section([1, 2], 2).unwrap(), [5, 6]);
+        assert_eq!(a.section([9, 9], 0).unwrap(), [0; 0]);
+        // Two elements remain from the lower bound plus one on.
+        assert!(matches!(
+            a.section([1, 1], 3),
+            Err(ArrayError::IndexOutOfBounds { index: 3, .. })
+        ));
+        a.set_undefined([2, 2]).unwrap();
+        assert_eq!(
+            a.section([0, 2], 3),
+            Err(ArrayError::UndefinedElement { offset: 5 })
+        );
     }
 }

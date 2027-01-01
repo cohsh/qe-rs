@@ -22,7 +22,7 @@ use crate::fortran::extent;
 use crate::fortran::{FPointer, PointerError};
 use crate::lapack::{DPTSV, LapackError};
 use crate::upf::upf_const::eps8;
-use std::fmt;
+use std::{cell::Ref, fmt};
 pub const ndmx: i32 = 3500;
 /// Clone copies pointer associations; radial_grid_COPY explicitly deep-copies.
 /// Default scalar values and pointer association statuses are undefined.
@@ -41,7 +41,46 @@ pub struct radial_grid_type {
     pub zmesh: Option<f64>,
     pub dx: Option<f64>,
 }
+/// Defined mesh prefixes. A calculation may shorten the grid without
+/// reallocating its seven pointer targets.
+pub(crate) type Points<'a> = MeshArrays<Ref<'a, [f64]>>;
+
+pub(crate) struct MeshArrays<T> {
+    pub mesh: i32,
+    pub r: T,
+    pub r2: T,
+    pub rab: T,
+    pub sqr: T,
+    pub rm1: T,
+    pub rm2: T,
+    pub rm3: T,
+}
+
 impl radial_grid_type {
+    pub(crate) fn points(&self) -> Result<Points<'_>, RadialError> {
+        fn prefix(p: &FPointer<f64, 1>, n: usize) -> Result<Ref<'_, [f64]>, PointerError> {
+            let values = p.borrow()?;
+            values.section(values.lower_bounds(), n)?;
+            Ok(Ref::map(values, |a| &a.data()[..n]))
+        }
+        let mesh = need(self.mesh, "mesh")?;
+        let n = extent(mesh);
+        let [r, r2, rab, sqr, rm1, rm2, rm3] = [
+            &self.r, &self.r2, &self.rab, &self.sqr, &self.rm1, &self.rm2, &self.rm3,
+        ]
+        .map(|p| prefix(p, n));
+        Ok(Points {
+            mesh,
+            r: r?,
+            r2: r2?,
+            rab: rab?,
+            sqr: sqr?,
+            rm1: rm1?,
+            rm2: rm2?,
+            rm3: rm3?,
+        })
+    }
+
     pub fn undefine_intent_out(&mut self) {
         self.mesh = None;
         self.xmin = None;
@@ -197,6 +236,37 @@ pub fn radial_grid_COPY(X: &radial_grid_type, Y: &mut radial_grid_type) -> Resul
 pub enum GridProvenance {
     UsedGnuPointerRetention,
 }
+
+/// Truncate before rounding up to an odd number of points for Simpson integration.
+fn odd_mesh(real_mesh: f64) -> Option<i32> {
+    let mesh = crate::fortran::integer_conversion(real_mesh, false)?;
+    // Twice the truncated half is at most i32::MAX - 1.
+    Some((mesh / 2) * 2 + 1)
+}
+
+/// One-based indices and radii, independent of the storage of each reader.
+pub(super) fn logarithmic_radii(
+    mesh: i32,
+    xmin: f64,
+    dx: f64,
+    zmesh: f64,
+) -> impl Iterator<Item = (i32, f64)> {
+    (1..=mesh).map(move |i| {
+        let x = xmin + f64::from(i - 1) * dx;
+        (i, x.exp() / zmesh)
+    })
+}
+
+/// xmin, dx and the nominal rmax in gth, hgh2qe and read_cpmd.
+pub(super) const ANALYTICAL_GRID: [f64; 3] = [-7.0, 0.0125, 100.0];
+
+/// The converters use a fixed xmin and have no ndmx check.
+pub(super) fn analytical_mesh(z: f64) -> Option<(i32, impl Iterator<Item = (i32, f64)>)> {
+    let [xmin, dx, rmax] = ANALYTICAL_GRID;
+    let mesh = odd_mesh(1.0 + ((z * rmax).ln() - xmin) / dx)?;
+    Some((mesh, logarithmic_radii(mesh, xmin, dx, z)))
+}
+
 fn mesh_parameters(
     rmax: f64,
     zmesh: f64,
@@ -206,12 +276,7 @@ fn mesh_parameters(
 ) -> Result<i32, RadialError> {
     let xmax = (rmax * zmesh).ln();
     let real_mesh = (xmax - *xmin) / dx + 1.;
-    let mesh = crate::fortran::integer_conversion(real_mesh, false)
-        .ok_or(RadialError::UndefinedIntegerConversion)?;
-    let mesh = (mesh / 2)
-        .checked_mul(2)
-        .and_then(|v| v.checked_add(1))
-        .ok_or(RadialError::IntegerOverflow)?;
+    let mesh = odd_mesh(real_mesh).ok_or(RadialError::UndefinedIntegerConversion)?;
     if mesh.checked_add(1).ok_or(RadialError::IntegerOverflow)? > ndmx {
         return Err(fatal("do_mesh", "ndmx is too small", 1));
     }
@@ -230,9 +295,7 @@ fn populate_mesh(
 ) -> Result<(), RadialError> {
     deallocate_radial_grid_s(grid)?;
     allocate_radial_grid(grid, mesh)?;
-    for i in 1..=mesh {
-        let x = xmin + f64::from(i - 1) * dx;
-        let r = x.exp() / zmesh;
+    for (i, r) in logarithmic_radii(mesh, xmin, dx, zmesh) {
         grid.r.set([i], r)?;
         grid.r2.set([i], r * r)?;
         grid.rab.set([i], r * dx)?;

@@ -225,7 +225,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
                 if not core.case_coverage(range(report["cases"]), reached)["complete"]:
                     raise ValueError("missing SCF convergence record")
         if name in ("cholesky", "lu_panel", "inverse_panels", "w90_localisation", "phonon", "dispersion", "dynmat",
-                    "q2r", "matdyn", "interpolation", "paw"):
+                    "q2r", "matdyn", "interpolation", "paw", "upfconv", "ld1"):
             if not import_module("validate_"+name).coverage(report):
                 raise ValueError(f"incomplete {name} shapes or output")
         if name == "fermi":

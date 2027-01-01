@@ -21,6 +21,7 @@ pub mod dft_setting_routines;
 pub mod error;
 pub mod exch_gga;
 pub mod exch_lda;
+pub mod funct;
 pub mod glibc_random;
 pub mod pbecor;
 #[path = "dft_list.rs"]

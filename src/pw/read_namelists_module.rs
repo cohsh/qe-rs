@@ -6,6 +6,7 @@
 
 use super::electrons::Result;
 use super::self_consistency::ScfControl;
+use crate::fortran::FChar;
 use crate::fortran::list_read::{parse_f64, parse_i32, parse_logical};
 use std::collections::BTreeMap;
 use std::io::BufRead;
@@ -226,6 +227,12 @@ impl Section {
         }
         Ok(())
     }
+}
+
+/// A CHARACTER(N) variable of a namelist without its trailing blanks.
+pub(crate) fn text<const N: usize>(settings: &mut Section, key: &str, default: &str) -> String {
+    let value = settings.0.remove(key);
+    FChar::<N>::from(value.as_deref().unwrap_or(default)).to_string()
 }
 
 pub(crate) fn number(s: &str) -> Result<f64> {

@@ -25,11 +25,13 @@ use super::uspp::ClebschGordan;
 use crate::blas::{DAXPY, DGEMM};
 use crate::cell::dot;
 use crate::constants::{e2, eps12, eps24, fpi, pi};
-use crate::fortran::{Complex64, FArray, FPointer, extent};
-use crate::upf::quadrature::simpson;
-use crate::upf::radial_gradients::radial_gradient;
-use crate::upf::radial_grids::{hartree, radial_grid_type};
-use crate::upf::upf_to_internal::{array, need};
+use crate::fortran::{Complex64, FArray, extent};
+use crate::upf::{
+    quadrature::simpson,
+    radial_gradients::radial_gradient,
+    radial_grids::{Points, hartree},
+    upf_to_internal::{array, need},
+};
 use crate::xc::dft_setting_params::DftSettingParams;
 use crate::xc::wrapper_d_gga::dgcxc;
 use crate::xc::wrapper_d_lda::dmxc;
@@ -48,34 +50,6 @@ pub struct PawPotential {
     pub e_cmp: Vec<[[f64; 2]; 2]>,
 }
 
-/// The radial mesh of one species.
-struct RadialMesh {
-    mesh: i32,
-    r: Vec<f64>,
-    r2: Vec<f64>,
-    rab: Vec<f64>,
-    rm2: Vec<f64>,
-    rm3: Vec<f64>,
-}
-
-impl RadialMesh {
-    fn new(grid: &radial_grid_type) -> Result<Self> {
-        let mesh = need(grid.mesh, "mesh")?;
-        let copy = |values: &FPointer<f64, 1>| -> Result<Vec<f64>> {
-            let values = values.borrow()?;
-            Ok(column::<1>(&values, [1], extent(mesh))?.to_vec())
-        };
-        Ok(Self {
-            mesh,
-            r: copy(&grid.r)?,
-            r2: copy(&grid.r2)?,
-            rab: copy(&grid.rab)?,
-            rm2: copy(&grid.rm2)?,
-            rm3: copy(&grid.rm3)?,
-        })
-    }
-}
-
 /// One PAW atom with everything that its terms need.
 struct OneCenter<'a> {
     i: paw_info,
@@ -85,7 +59,7 @@ struct OneCenter<'a> {
     atom: &'a AtomicProjectors,
     aa: &'a ClebschGordan,
     rad: &'a paw_radial_integrator,
-    g: RadialMesh,
+    g: Points<'a>,
 }
 
 /// The partial waves and the core density of the all-electron or of the
@@ -116,16 +90,6 @@ struct GradientKernel {
     dsvxc_s: Vec<f64>,
 }
 
-/// The first m values along the radial mesh from the given element on.
-fn column<const R: usize>(values: &FArray<f64, R>, first: [i32; R], m: usize) -> Result<&[f64]> {
-    let start = values.offset(first)?;
-    let defined = values.defined().get(start..start + m);
-    if !defined.is_some_and(|flags| flags.iter().all(|&flag| flag)) {
-        return Err("PAW: a radial function is shorter than the mesh".into());
-    }
-    Ok(&values.data()[start..start + m])
-}
-
 /// The momentum l of a harmonic, with the index lm counted from zero.
 fn angular_momentum(lm: usize) -> i32 {
     (lm as f64).sqrt() as i32
@@ -142,7 +106,7 @@ impl Paw {
             return Err("PAW: the one-center integration is not initialized".into());
         };
         let atom = atoms.species[nt];
-        let g = RadialMesh::new(&atom.rgrid)?;
+        let g = atom.rgrid.points()?;
         let i = paw_info {
             a: ia,
             t: nt,
@@ -325,13 +289,13 @@ impl<'a> OneCenter<'a> {
             Waves {
                 pfunc: array(&paw.pfunc, "paw%pfunc")?,
                 aug: None,
-                rho_core: column(ae_rho_atc, [1], m)?,
+                rho_core: ae_rho_atc.section([1], m)?,
                 sgn: 1.0,
             },
             Waves {
                 pfunc: array(&paw.ptfunc, "paw%ptfunc")?,
                 aug: Some(array(&atom.upf.qfuncl, "qfuncl")?),
-                rho_core: column(rho_atc, [1], m)?,
+                rho_core: rho_atc.section([1], m)?,
                 sgn: -1.0,
             },
         ])
@@ -454,7 +418,7 @@ impl<'a> OneCenter<'a> {
         if !defined.native_evaluated || defined.assigned_potential_columns != nspin {
             return Err("PAW_xc_potential: the functional is not ported".into());
         }
-        let core = rho_core.iter().zip(&g.r2).cycle();
+        let core = rho_core.iter().zip(g.r2.iter()).cycle();
         let e_rad: Vec<f64> = ex
             .iter()
             .zip(&ec)
@@ -588,7 +552,7 @@ impl<'a> OneCenter<'a> {
         });
         for (div_F_lm, F_r) in div_F_lm.chunks_exact_mut(m).zip(radial) {
             radial_gradient(F_r, &mut aux, &g.r, m, radial_grad_style)?;
-            for (div, (aux, rm2)) in div_F_lm.iter_mut().zip(aux.iter().zip(&g.rm2)) {
+            for (div, (aux, rm2)) in div_F_lm.iter_mut().zip(aux.iter().zip(g.rm2.iter())) {
                 *div += aux * rm2;
             }
         }
@@ -620,7 +584,7 @@ impl<'a> OneCenter<'a> {
             // derivative along phi and theta.
             let phi = self.sum_harmonics(&rho_lm[m..], &rad.dylmp[rad.nx..])?;
             let theta = self.sum_harmonics(&rho_lm[m..], &rad.dylmt[rad.nx..])?;
-            let mesh = g.rm2.iter().zip(&g.rm3).cycle();
+            let mesh = g.rm2.iter().zip(g.rm3.iter()).cycle();
             for ((aux2, (phi, theta)), (rm2, rm3)) in
                 aux2.iter().zip(phi.iter().zip(&theta)).zip(mesh)
             {
@@ -676,7 +640,7 @@ impl<'a> OneCenter<'a> {
                 if becsum.abs() < eps12 {
                     continue;
                 }
-                let pfunc = column(waves.pfunc, [1, nb, mb], m)?;
+                let pfunc = waves.pfunc.section([1, nb, mb], m)?;
                 for term in self.aa.product(atom.nhtolm[ih], atom.nhtolm[jh])? {
                     let (lm, ap) = term?;
                     let lm = extent(lm - 1);
@@ -688,7 +652,7 @@ impl<'a> OneCenter<'a> {
                     let pref = becsum * ap;
                     DAXPY(mesh, pref, pfunc, 1, rho_lm, 1)?;
                     if let Some(aug) = waves.aug {
-                        let aug = column(aug, [1, nmb, angular_momentum(lm)], m)?;
+                        let aug = aug.section([1, nmb, angular_momentum(lm)], m)?;
                         DAXPY(mesh, pref, aug, 1, rho_lm, 1)?;
                     }
                 }

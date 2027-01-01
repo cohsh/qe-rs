@@ -6,8 +6,10 @@
 //! This file implements original external `read_ncpp` and `bachel`; it does
 //! not declare an upstream module. `ReadNcpp` and checked record/array helpers
 //! are Rust additions; source unit and OUTs retain context/result adaptation.
+use super::converters::sum_atomic_charge;
 use super::pseudo_types::{pseudo_upf, reset_upf};
 use super::quadrature::{QuadratureError, simpson};
+use super::radial_grids::logarithmic_radii;
 use super::storage::{
     add, allocate, allocated, allocated_mut, linear, mul, need, opt, optional_linear, put, read,
     read_real_list,
@@ -16,9 +18,9 @@ use crate::fortran::extent;
 use crate::fortran::list_read::{ListValue, RecordFile};
 use crate::fortran::{ArrayError, FArray, FChar};
 use crate::upf::upf_const::pi;
+use crate::upf::upf_params::lmaxx;
 use std::fmt;
 
-const lmaxx: i32 = 4;
 #[derive(Debug)]
 pub enum NcppError {
     Array(ArrayError),
@@ -248,11 +250,12 @@ impl ReadNcpp {
         }
         allocate(&mut upf.r, [extent(mesh)], [1], "r")?;
         allocate(&mut upf.rab, [extent(mesh)], [1], "rab")?;
-        for ir in 1..=mesh {
-            let x = need(upf.xmin, "xmin")? + f64::from(ir - 1) * need(upf.dx, "dx")?;
-            let r = x.exp() / need(upf.zmesh, "zmesh")?;
+        let xmin = need(upf.xmin, "xmin")?;
+        let dx = need(upf.dx, "dx")?;
+        let zmesh = need(upf.zmesh, "zmesh")?;
+        for (ir, r) in logarithmic_radii(mesh, xmin, dx, zmesh) {
             allocated_mut(&mut upf.r)?.set([ir], r)?;
-            allocated_mut(&mut upf.rab)?.set([ir], need(upf.dx, "dx")? * r)?;
+            allocated_mut(&mut upf.rab)?.set([ir], dx * r)?;
         }
         let mut kkbeta = mesh;
         for ir in 1..=mesh {
@@ -324,17 +327,13 @@ impl ReadNcpp {
             }
         }
         allocate(&mut upf.rho_at, [extent(mesh)], [1], "rho_at")?;
-        allocated_mut(&mut upf.rho_at)?.fill(0.0);
-        for nb in 1..=nwfc {
-            let oc = *allocated(&upf.oc)?.get([nb])?;
-            if oc > 0.0 {
-                for ir in 1..=mesh {
-                    let chi = *allocated(&upf.chi)?.get([ir, nb])?;
-                    let value = *allocated(&upf.rho_at)?.get([ir])? + oc * (chi * chi);
-                    allocated_mut(&mut upf.rho_at)?.set([ir], value)?;
-                }
-            }
-        }
+        sum_atomic_charge(
+            allocated_mut(&mut upf.rho_at)?,
+            nwfc,
+            allocated(&upf.oc)?,
+            allocated(&upf.chi)?,
+            |oc| oc > 0.0,
+        )?;
         allocate(&mut upf.beta, [extent(mesh), extent(nbeta)], [1, 1], "beta")?;
         allocate(
             &mut upf.dion,

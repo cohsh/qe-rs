@@ -1,4 +1,4 @@
-"""Observe the programs that process dynamical matrices and compare their text output.
+"""Observe programs that read and write text files and compare their output.
 
 The original programs print messages at their start and at their end that the translation
 does not have. The text between them is compared. Both programs must finish with the same
@@ -16,6 +16,7 @@ states for every kind of number only how far rounding errors may move the latter
 """
 
 from decimal import Decimal
+from itertools import chain, repeat
 import math
 from pathlib import PurePosixPath
 import re
@@ -57,11 +58,11 @@ class Printed(NamedTuple):
         return cls(value, Decimal(0) if exact else Decimal(1).scaleb(value.as_tuple().exponent))
 
 
-def pinned(source, report, folder, names):
+def pinned(source, report, folder, names, examples=EXAMPLES):
     """Read files of the examples and record their digests."""
     files = {}
     for name in names:
-        path = str(EXAMPLES / folder / name)
+        path = str(examples / folder / name)
         data = oracle.pinned_blob(source, path)
         report["source_sha256"][path] = oracle.sha(data)
         files[PurePosixPath(name).name] = data
@@ -83,18 +84,21 @@ def messages(stdout, label):
     return text[:end] + text[rest:]
 
 
-def observe(program, label, work, env, command, *, args=()):
+def observe(program, label, work, env, command, *, args=(), errors=False):
     """Run a program in its directory on the text `command` of its standard input.
 
-    Returns its exit status and its text files by name. The key "stdout" holds the messages.
-    An original program has a `label` and the translation has none.
+    Returns its exit status and its text files by name. The key "stdout" holds the messages and,
+    with `errors`, the key "stderr" those on the other stream. An original program with the
+    messages of environment.f90 has a `label`. Others and the translation have none.
     """
     before = {path for path in work.rglob("*") if path.is_file()}
     process = oracle.run([program, *args], work, command, env=env, check=False)
-    text = messages(process.stdout, label) if label else process.stdout
+    streams = {"stdout": messages(process.stdout, label) if label else process.stdout}
+    if errors:
+        streams["stderr"] = process.stderr
     files = {path.relative_to(work).as_posix(): path.read_bytes().decode("ascii")
              for path in sorted(work.rglob("*")) if path.is_file() and path not in before}
-    return dict(exit=process.returncode, files={"stdout": text, **files})
+    return dict(exit=process.returncode, files=streams | files)
 
 
 def split(line):
@@ -113,13 +117,36 @@ def split(line):
 
 
 def nearby(noise):
-    """Accept values that differ by at most `noise` before printing."""
-    noise = Decimal(noise)
-    return lambda left, right: abs(left.value - right.value) <= noise + max(left.unit, right.unit)
+    """Accept values that differ by at most `noise` before printing.
+
+    The noise is a number or a function of the value from the reference.
+    """
+    def rule(left, right):
+        limit = noise(left.value) if callable(noise) else Decimal(noise)
+        return abs(left.value - right.value) <= limit + max(left.unit, right.unit)
+
+    return rule
+
+
+def linear(absolute, relative):
+    """Accept values that differ by at most a constant and a part of their magnitude before printing."""
+    absolute, relative = Decimal(absolute), Decimal(relative)
+    return nearby(lambda value: absolute + relative * abs(value))
 
 
 def same(left, right):
     return left.value == right.value
+
+
+def acceptance(noise, *exact, **others):
+    """State the rules of a comparison line by line for its record.
+
+    `noise` holds the allowances before printing for the kinds of numbers. `exact` names further
+    observations without an allowance and `others` further rules.
+    """
+    return dict(before_printing=noise, after_printing="one unit of the last digit in addition", **others,
+                exact=["exit status", "names of the files", "text and integers",
+                       "columns and forms of the numbers", *exact])
 
 
 def exact(check, field, left, right):
@@ -131,8 +158,9 @@ def compare_lines(check, name, left, right, kind, rules, *, skip=lambda line: Fa
     """Compare two versions of a file line by line.
 
     `kind(name, tag, line)` returns the rule of the real numbers in a line from the last XML tag,
-    or from the last heading that `tags` finds, and the line itself. The lines that `skip`
-    selects in both files are left out. Returns whether all lines and their text agree.
+    or from the last heading that `tags` finds, and the line itself. A list has the rules of the
+    first numbers and, at its end, the rule of all others. The lines that `skip` selects in both
+    files are left out. Returns whether all lines and their text agree.
     """
     if UNDEFINED.search(left):
         raise ValueError(f"undefined numbers in the reference {name}")
@@ -149,8 +177,9 @@ def compare_lines(check, name, left, right, kind, rules, *, skip=lambda line: Fa
         exact(check, "text", text, other)
         agreed = agreed and text == other
         if text == other:
-            field = kind(name, tag, pair[0])
-            for a, b in zip(numbers, found, strict=True):
+            fields = kind(name, tag, pair[0])
+            *first, rest = [fields] if isinstance(fields, str) else fields
+            for field, (a, b) in zip(chain(first, repeat(rest)), zip(numbers, found, strict=True)):
                 error = float(abs(a.value - b.value))
                 check.record(field, rules[field](a, b), error, str(a.value), str(b.value))
     return agreed

@@ -17,7 +17,7 @@ use crate::fortran::{Complex64 as Z, FArray, FChar};
 use crate::precision::square;
 use crate::pw::electrons::Result;
 use crate::upf::upf_utils::imatches;
-use crate::upf::xmltools::{XmlError, XmlTools, r2c};
+use crate::upf::xmltools::{XmlError, XmlTools, r2c, written};
 use std::path::{Path, PathBuf};
 
 /// The status of a routine of xmltools. Positive values are failures.
@@ -405,15 +405,6 @@ fn cell_tag(na: usize, nb: usize, [m1, m2, m3]: [usize; 3]) -> String {
     format!("s_s1_m1_m2_m3.{}.{}.{m1}.{m2}.{m3}", na + 1, nb + 1)
 }
 
-/// The original prints a message and continues after a failed write.
-fn written(status: Status) -> Result<()> {
-    let status = status?;
-    if status > 0 {
-        return Err(format!("cannot write a tag of the dyn mat file ({status})").into());
-    }
-    Ok(())
-}
-
 fn vector(elements: &[f64]) -> Result<FArray<f64, 1>> {
     Ok(FArray::from_vec([elements.len()], [1], elements.to_vec())?)
 }
@@ -620,15 +611,15 @@ impl DynMatWriter {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A directory for the files of one test, removed at its end.
-    pub(in crate::ph) struct Scratch(PathBuf);
+    pub(crate) struct Scratch(PathBuf);
 
     impl Scratch {
-        pub(in crate::ph) fn new(purpose: &str) -> Self {
+        pub(crate) fn new(purpose: &str) -> Self {
             static NEXT: AtomicUsize = AtomicUsize::new(0);
             let number = NEXT.fetch_add(1, Ordering::Relaxed);
             let process = std::process::id();
@@ -637,7 +628,7 @@ pub(super) mod tests {
             Self(path)
         }
 
-        pub(in crate::ph) fn file(&self, name: &str) -> PathBuf {
+        pub(crate) fn file(&self, name: &str) -> PathBuf {
             self.0.join(name)
         }
     }
@@ -648,7 +639,7 @@ pub(super) mod tests {
         }
     }
 
-    fn ramp(size: usize, first: f64) -> Vec<f64> {
+    pub(crate) fn ramp(size: usize, first: f64) -> Vec<f64> {
         (0..size).map(|n| first + n as f64 / 8.0).collect()
     }
 

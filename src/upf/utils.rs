@@ -89,6 +89,12 @@ pub enum VersionError {
     /// Fortran default-INTEGER overflow has no defined portable result.
     IntegerOverflow,
 }
+impl std::fmt::Display for VersionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "UPF version: {self:?}")
+    }
+}
+impl std::error::Error for VersionError {}
 
 /// Preserve the original basis-1000 packing, rather than lexicographic comparison.
 /// A default-INTEGER overflow is outside the original's defined domain.

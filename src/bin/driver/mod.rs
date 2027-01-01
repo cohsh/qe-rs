@@ -1,5 +1,6 @@
 //! Serial stream and exit handling for the interactive QE utilities.
-use qe_rs::diagnostics::QeError;
+use qe_rs::diagnostics::{QeError, Stop};
+use qe_rs::upf::error::UpfStop;
 use std::io::{self, StderrLock, StdinLock, StdoutLock};
 use std::process::ExitCode;
 
@@ -11,22 +12,31 @@ pub fn run(
         &mut StderrLock<'_>,
     ) -> Result<(), Box<dyn std::error::Error>>,
 ) -> ExitCode {
-    match program(
-        &mut io::stdin().lock(),
-        &mut io::stdout().lock(),
-        &mut io::stderr().lock(),
-    ) {
+    let mut output = io::stdout().lock();
+    let mut diagnostics = io::stderr().lock();
+    match program(&mut io::stdin().lock(), &mut output, &mut diagnostics) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            if let Some(qe) = error.downcast_ref::<QeError>() {
-                match qe.serial_stop(&mut io::stdout().lock(), &mut io::stderr().lock()) {
-                    Ok(code) => return ExitCode::from(code),
-                    Err(failure) => eprintln!("{name}: {failure}"),
+            let stopped = if let Some(qe) = error.downcast_ref::<QeError>() {
+                qe.serial_stop(&mut output, &mut diagnostics)
+            } else if let Some(stop) = error.downcast_ref::<UpfStop>() {
+                stop.serial_stop(&mut output, &mut diagnostics)
+            } else if let Some(stop) = error.downcast_ref::<Stop>() {
+                if !stop.0.is_empty() {
+                    eprintln!("{stop}");
                 }
+                Ok(0)
             } else {
                 eprintln!("{name}: {error}");
+                Ok(2)
+            };
+            match stopped {
+                Ok(code) => ExitCode::from(code),
+                Err(failure) => {
+                    eprintln!("{name}: {failure}");
+                    ExitCode::from(2)
+                }
             }
-            ExitCode::from(2)
         }
     }
 }

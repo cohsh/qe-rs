@@ -1,6 +1,7 @@
 //! Programs distributed with the pinned QE sources.
 pub mod abcoeff_to_eps;
 pub mod create_qlist;
+pub mod date_and_tim;
 pub mod inpfile;
 pub mod jdos_gaus;
 pub mod kpoints_band_str_unfold;

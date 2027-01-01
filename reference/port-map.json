@@ -13443,7 +13443,8 @@
       "source_path": "Modules/open_close_input_file.f90",
       "status": "partially_validated",
       "translated_routines": [
-        "get_file_name"
+        "get_file_name",
+        "open_input_file"
       ],
       "whole_source_implemented": false
     },
@@ -21355,11 +21356,828 @@
       "status": "implemented",
       "translated_routines": [],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/upf/upfconv.rs",
+        "src/bin/upfconv.rs"
+      ],
+      "source_blob": "52fe103d8aaac342bea53df3c7f09556fc4e85c7",
+      "source_path": "upflib/upfconv.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "write_files",
+        "conv_upf2xml",
+        "plot_ps_loc",
+        "plot_ps_beta"
+      ],
+      "whole_source_implemented": false,
+      "translated_program": "upfconv"
+    },
+    {
+      "rust_paths": [
+        "src/upf/virtual_v2.rs",
+        "src/bin/virtual_v2.rs"
+      ],
+      "source_blob": "e91f44e48dd0d789e2a44edd3ac0ab8a1d948bd2",
+      "source_path": "upflib/virtual_v2.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "compute_virtual"
+      ],
+      "whole_source_implemented": false,
+      "translated_program": "virtual_test"
+    },
+    {
+      "rust_paths": [
+        "src/upf/casino2upf.rs",
+        "src/bin/casino2upf.rs"
+      ],
+      "source_blob": "cba46d878ef0e3a3f72e5226aa9e7bd54fa99af8",
+      "source_path": "upflib/casino2upf.f90",
+      "status": "implemented",
+      "translated_routines": [],
+      "whole_source_implemented": false,
+      "translated_program": "casino2upf"
+    },
+    {
+      "rust_paths": [
+        "src/upf/hgh2qe.rs",
+        "src/bin/hgh2qe.rs"
+      ],
+      "source_blob": "53bf4390cabdb5566c9583fbb53a5c0fbea0cae1",
+      "source_path": "upflib/hgh2qe.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "vloc",
+        "vnlcc",
+        "vnonloc",
+        "readpsp",
+        "interpolate"
+      ],
+      "whole_source_implemented": false,
+      "translated_program": "hgh2qe"
+    },
+    {
+      "rust_paths": [
+        "src/upf/casino_pp.rs"
+      ],
+      "source_blob": "13481f02f52a24d1a7bbbb269e1fa4634d8256c9",
+      "source_path": "upflib/casino_pp.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "read_casino",
+        "convert_casino",
+        "write_casino_tab",
+        "conv_upf2casino"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/upf/read_cpmd.rs"
+      ],
+      "source_blob": "4bb6d8e40206ed3a79364727b27c78c79fa170bd",
+      "source_path": "upflib/read_cpmd.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "read_cpmd",
+        "convert_cpmd",
+        "check_radial_grid",
+        "mygamma"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/upf/read_fhi.rs"
+      ],
+      "source_blob": "5a049b8511305a7efe0d757aa0412c74a623979a",
+      "source_path": "upflib/read_fhi.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "readfhi",
+        "read_fhi",
+        "convert_fhi"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/upf/write_upf_new.rs",
+        "src/upf/read_new.rs"
+      ],
+      "source_blob": "de46ba4997169cb6c927e886ad3a54909515cc3b",
+      "source_path": "upflib/write_upf_new.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "write_upf",
+        "capitalize_if_v2",
+        "write_pp_info_schema",
+        "write_pp_header_schema",
+        "write_pp_info_v2",
+        "write_pp_header_v2",
+        "copy_input_data",
+        "write_pp_mesh",
+        "write_pp_semilocal",
+        "write_pp_nonlocal",
+        "write_pp_pswfc",
+        "write_pp_full_wfc",
+        "write_pp_metagga",
+        "write_pp_spinorb",
+        "write_pp_paw",
+        "write_pp_gipaw"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/upf/upf_params.rs"
+      ],
+      "source_blob": "681213b5d25cebeb4c3649b222caf8733cac8c88",
+      "source_path": "upflib/upf_params.f90",
+      "status": "implemented",
+      "translated_routines": []
+    },
+    {
+      "rust_paths": [
+        "src/atomic/add_exchange.rs"
+      ],
+      "source_blob": "1617ddc4ec3beaab03a29d21794e6a9f3d3f46c6",
+      "source_path": "atomic/src/add_exchange.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "add_exchange"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/all_electron.rs"
+      ],
+      "source_blob": "3dd76eed391ffb24ed74ff13ed22b916dd5f78d9",
+      "source_path": "atomic/src/all_electron.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "all_electron"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/ascheq.rs"
+      ],
+      "source_blob": "64a5468a8ecdc8de76a555bd073a6aa8ba958dc8",
+      "source_path": "atomic/src/ascheq.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "ascheq"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/c6_dft.rs"
+      ],
+      "source_blob": "4eea29eaa33b29fbbea82d32b157878121d0c967",
+      "source_path": "atomic/src/c6_dft.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "c6_dft",
+        "inc_drho_of_r"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/c6_tfvw.rs"
+      ],
+      "source_blob": "c224a19c4ddfd4fa4252c99d529ac20210847ace",
+      "source_path": "atomic/src/c6_tfvw.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "c6_tfvw",
+        "veff_of_rho",
+        "dv_of_drho",
+        "dvxc_dn",
+        "drho_of_r",
+        "init_dpot",
+        "sternheimer"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/cfdsol.rs"
+      ],
+      "source_blob": "2086d595906330b69a13e3f679c8ea2f94752e37",
+      "source_path": "atomic/src/cfdsol.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "cfdsol"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/compute_relpert.rs"
+      ],
+      "source_blob": "b80a9a1bcea232dd5e4b98348be45c3fc5351767",
+      "source_path": "atomic/src/compute_relpert.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "compute_relpert"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/default_conf.rs"
+      ],
+      "source_blob": "3ecd5481f13cf6c53bc94cff12c4557ed534002e",
+      "source_path": "atomic/src/default_conf.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "default_conf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/dfx_new.rs"
+      ],
+      "source_blob": "23a09c0e293f5b8281c52bb7b8aee1a8bc2e89b4",
+      "source_path": "atomic/src/dfx_new.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "dfx_new"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/dir_outward.rs"
+      ],
+      "source_blob": "e62c54acf9b51991288a5f8daf76fc679e536e92",
+      "source_path": "atomic/src/dir_outward.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "dir_outward"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/dirsol.rs"
+      ],
+      "source_blob": "9a9bf7478294f81a5409b5925e086f39337e2201",
+      "source_path": "atomic/src/dirsol.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "dirsol"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/dmixp.rs"
+      ],
+      "source_blob": "28c2e7e63196ed93231384ccc4b2f88f952b1d6f",
+      "source_path": "atomic/src/dmixp.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "dmixp",
+        "trns"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/drho0ofvx.rs"
+      ],
+      "source_blob": "e785efc093999c9151e5eeab37b4ae6d7ee0671f",
+      "source_path": "atomic/src/drho0ofvx.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "drho0ofvx"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/drhoofv.rs"
+      ],
+      "source_blob": "8134d18cc054fbad06e55073b5b16a9818a8eab6",
+      "source_path": "atomic/src/drhoofv.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "drhoofv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/dvex.rs"
+      ],
+      "source_blob": "7d746cc4306deab610524cee7d7d316f2078c43d",
+      "source_path": "atomic/src/dvex.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "dvex"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/el_config.rs"
+      ],
+      "source_blob": "e92ef4b3252d6fc99ac6fd835fd173296fd366eb",
+      "source_path": "atomic/src/el_config.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "el_config",
+        "read_config"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/elsd.rs"
+      ],
+      "source_blob": "13e7f272c464c7c15a836e27210d9e65fb8c339c",
+      "source_path": "atomic/src/elsd.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "elsd"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/elsd_highv.rs"
+      ],
+      "source_blob": "54b7020144775fcf63d6dae3ab33416e6a14efb2",
+      "source_path": "atomic/src/elsd_highv.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "elsd_highv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/esic.rs"
+      ],
+      "source_blob": "6cc17f3cb9e0a43495c5786476b9e5ccd8270249",
+      "source_path": "atomic/src/esic.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "esic"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/export_upf.rs"
+      ],
+      "source_blob": "b0b1dd8fca715c1e7cd11af4f20a6151b8a368f6",
+      "source_path": "atomic/src/export_upf.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "export_upf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/find_qi.rs"
+      ],
+      "source_blob": "e450627597a1d455215cadc7b2eb44fd51c5e7df",
+      "source_path": "atomic/src/find_qi.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "compute_log"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/grad_log.rs"
+      ],
+      "source_blob": "958f1e326426684ad69619cfd53e65175053a529",
+      "source_path": "atomic/src/grad_log.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "grad_log"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/green.rs"
+      ],
+      "source_blob": "b89090c0ee1a93d52568356ad9b37f4355d3153d",
+      "source_path": "atomic/src/green.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "green"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/int_0_inf_dr.rs"
+      ],
+      "source_blob": "9356743b5df8cbdf69c5fb27b2d167cfec4859e5",
+      "source_path": "atomic/src/int_0_inf_dr.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "int_0_inf_dr"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/intref.rs"
+      ],
+      "source_blob": "4e48a965869be17f9cc2d613bf28c815ee6aff6b",
+      "source_path": "atomic/src/intref.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "intref"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/inward.rs"
+      ],
+      "source_blob": "3c32acbd60cb5c6bde178b5c0cb62feef290f3fd",
+      "source_path": "atomic/src/inward.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "inward"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/kin_e_density.rs"
+      ],
+      "source_blob": "7cb4c4143ae6528cd2a527d8ff373898e468e359",
+      "source_path": "atomic/src/kin_e_density.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "kin_e_density",
+        "deriv5pt"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/kli.rs"
+      ],
+      "source_blob": "f64d1f4e6f4dffa8027793b9028d07b3a14ca7b2",
+      "source_path": "atomic/src/kli.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "compute_num_wf",
+        "shell_occupancy",
+        "compute_slater_potential",
+        "compute_average_ux_kli",
+        "compute_average_kli_potential",
+        "compute_kli_potential",
+        "check_nan"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/ld1_readin.rs"
+      ],
+      "source_blob": "893ca135dc3f9edc0b1bf7d6ac6407a1dd4a01ee",
+      "source_path": "atomic/src/ld1_readin.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "ld1_readin"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/ld1_setup.rs"
+      ],
+      "source_blob": "32fb49b3ce312399c85bbb168c63aabba6cdec51",
+      "source_path": "atomic/src/ld1_setup.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "ld1_setup"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/ld1_writeout.rs"
+      ],
+      "source_blob": "12bbebc50cd9c1ea8412203873dbc0aa7dcb0d3e",
+      "source_path": "atomic/src/ld1_writeout.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "ld1_writeout"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/lderiv.rs"
+      ],
+      "source_blob": "4be596150e0cffaf9f4caf920827051221275d9e",
+      "source_path": "atomic/src/lderiv.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "lderiv"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/lschps.rs"
+      ],
+      "source_blob": "a88e5088814979c9c3e3e6ac003085405d95a8bb",
+      "source_path": "atomic/src/lschps.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "lschps",
+        "lschps_meta",
+        "d2u",
+        "aei",
+        "aeo",
+        "aii",
+        "aio",
+        "derV"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/new_potential.rs"
+      ],
+      "source_blob": "f94336b51271fab0ff9199c7865abac4d993fea3",
+      "source_path": "atomic/src/new_potential.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "new_potential"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/nodenum.rs"
+      ],
+      "source_blob": "66a4b94e0a22d3119bb03393b60cf5ece9d1f6f6",
+      "source_path": "atomic/src/nodenum.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "nodeno"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/occ_spin.rs"
+      ],
+      "source_blob": "486414fc97807d3974793908e9132d2c8d33e98c",
+      "source_path": "atomic/src/occ_spin.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "occ_spin",
+        "occ_spinorb"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/outward.rs"
+      ],
+      "source_blob": "eede60b14a2aa515a60d105972ef53647f4dd3b8",
+      "source_path": "atomic/src/outward.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "outward"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/scf.rs"
+      ],
+      "source_blob": "d64f568137974b75e9e35a0492651daa29b19440",
+      "source_path": "atomic/src/scf.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "scf"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/set_sl3.rs"
+      ],
+      "source_blob": "a3f11e64b7eb092fbf74c435a8d8ed93278edc9d",
+      "source_path": "atomic/src/set_sl3.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "set_sl3"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/sic_correction.rs"
+      ],
+      "source_blob": "b363029309e0bb1afeb2cc8dda63840cca2324e4",
+      "source_path": "atomic/src/sic_correction.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "sic_correction"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/start_scheq.rs"
+      ],
+      "source_blob": "6162140fce9cec0aee034932e0ddf4f59534ab44",
+      "source_path": "atomic/src/start_scheq.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "start_scheq"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/starting_potential.rs"
+      ],
+      "source_blob": "8979ba642c85fac85c2131795448f75a81c0e0ca",
+      "source_path": "atomic/src/starting_potential.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "starting_potential"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/trou.rs"
+      ],
+      "source_blob": "5ccfdc815a8a628845a9d1fa5f022eb35581f433",
+      "source_path": "atomic/src/trou.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "deriv_7pts"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/vext.rs"
+      ],
+      "source_blob": "9360bc04aca873840c1bef38ea520692f2fb82f9",
+      "source_path": "atomic/src/vext.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "vext"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/vpack.rs"
+      ],
+      "source_blob": "67f35b80db6dbab13f5f8047bd59a7128be25e24",
+      "source_path": "atomic/src/vpack.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "vpack"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/vxcgc.rs"
+      ],
+      "source_blob": "1ccd55e354a1205315fa054764e11054944e218e",
+      "source_path": "atomic/src/vxcgc.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "vxc_t",
+        "vxcgc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/write_ae_pseudo.rs"
+      ],
+      "source_blob": "6be663a2334c578e8f7904efaf58c45de230d2dd",
+      "source_path": "atomic/src/write_ae_pseudo.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "write_ae_pseudo"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/write_files.rs"
+      ],
+      "source_blob": "6c22e3422032fc1a63b729bc9ab59844f2faab28",
+      "source_path": "atomic/src/write_files.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "write_wfcfile",
+        "write_efun"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/write_results.rs"
+      ],
+      "source_blob": "ab40a23502fd3b07590b4c1fdb0f198f28998539",
+      "source_path": "atomic/src/write_results.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "write_results",
+        "savetxtv2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/tools/date_and_tim.rs"
+      ],
+      "source_blob": "a1d0c2bf19a83fec2c82fe4af4c60991cbbcecd9",
+      "source_path": "Modules/date_and_tim.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "date_and_tim"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/ld1.rs",
+        "src/bin/ld1.rs"
+      ],
+      "source_blob": "3789214e0255cee300e651037087d416d7f4627f",
+      "source_path": "atomic/src/ld1.f90",
+      "status": "implemented",
+      "translated_routines": [],
+      "whole_source_implemented": false,
+      "translated_program": "ld1"
+    },
+    {
+      "rust_paths": [
+        "src/atomic/ld1inc.rs"
+      ],
+      "source_blob": "98d376ffc7cce74c1e2fd39610be5e4b22815b9b",
+      "source_path": "atomic/src/ld1inc.f90",
+      "status": "implemented",
+      "translated_routines": [],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/atomic/parameters.rs"
+      ],
+      "source_blob": "75e1c21ecb8cecedbddf8ed0f29d97c9d291d651",
+      "source_path": "atomic/src/parameters.f90",
+      "status": "implemented",
+      "translated_routines": [],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/xc/funct.rs"
+      ],
+      "source_blob": "12d3aaf1d99877ff1d99c84e8ad8bddfb06481b9",
+      "source_path": "Modules/funct.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "set_dft_from_name",
+        "matching",
+        "dft_is_nonlocc",
+        "get_dft_name",
+        "write_dft_name"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 2485,
+  "standalone_translated_routine_count": 2605,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",

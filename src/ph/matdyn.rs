@@ -21,7 +21,7 @@
 use super::{
     a2Fdos::{a2Fdos, dos_gam},
     displacement::modulus,
-    do_q2r::{Q2rControl, do_q2r, text},
+    do_q2r::{Q2rControl, do_q2r},
     dynamics::dos_broad,
     find_mode_sym::{ModeLabels, find_mode_sym_new},
     geometry::{Cartesian, Tensor, difference},
@@ -53,7 +53,7 @@ use crate::pw::{
     geometry::{kpoint_grid, residual},
     ktetra::tetra_init,
     nonlocal::dimension,
-    read_namelists_module::Section,
+    read_namelists_module::{Section, text},
     symm_base::{Symmetry, s_axis_to_cart},
 };
 use crate::tools::inpfile::input_from_file;

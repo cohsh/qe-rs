@@ -223,11 +223,13 @@ pub(crate) fn exponent_parts(value: f64, precision: usize) -> (String, i32) {
     )
 }
 
-/// Unscaled Ew.d and ESw.d with the default exponent width.
+/// Unscaled Ew.dEe and ESw.dEe. The default exponent has two digits, or
+/// three without the letter.
 pub(crate) fn scientific_field(
     value: f64,
     width: usize,
     precision: usize,
+    exponent: Option<usize>,
     normalized: bool,
 ) -> Result<Vec<u8>, FormatError> {
     if !value.is_finite() {
@@ -248,10 +250,13 @@ pub(crate) fn scientific_field(
     } else if precision == 0 {
         mantissa.push('.');
     }
-    if exp.abs() > 99 {
-        mantissa.push_str(&format!("{exp:+04}"));
-    } else {
-        mantissa.push_str(&format!("E{exp:+03}"));
+    match exponent {
+        Some(digits) if exp.unsigned_abs().to_string().len() > digits => {
+            return Ok(vec![b'*'; width]);
+        }
+        Some(digits) => mantissa.push_str(&format!("E{exp:+0places$}", places = digits + 1)),
+        None if exp.abs() > 99 => mantissa.push_str(&format!("{exp:+04}")),
+        None => mantissa.push_str(&format!("E{exp:+03}")),
     }
     if !normalized && width > 0 && mantissa.len() > width {
         mantissa.remove(usize::from(value.is_sign_negative()));
@@ -401,15 +406,19 @@ fn execute(
                                 width,
                                 precision,
                                 kind: kind @ (RealKind::E | RealKind::Es),
-                                exponent: None,
+                                exponent,
                             },
                             ListValue::Real(value),
-                        ) if scale == 0 => scientific_field(
-                            value.ok_or_else(undefined)?,
-                            *width,
-                            *precision,
-                            *kind == RealKind::Es,
-                        )?,
+                        ) if scale == 0 || (scale == 1 && *kind == RealKind::E) => {
+                            // With 1P one digit precedes the decimal point.
+                            scientific_field(
+                                value.ok_or_else(undefined)?,
+                                *width,
+                                *precision,
+                                *exponent,
+                                *kind == RealKind::Es || scale == 1,
+                            )?
+                        }
                         (Edit::Character { width }, ListValue::Character { width: len, value }) => {
                             let value = value.as_ref().ok_or_else(undefined)?;
                             let field_width = width.unwrap_or(*len);

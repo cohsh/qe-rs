@@ -525,3 +525,19 @@ PAW data sets (2026-12-31, 2027-01-01):
   Quantum ESPRESSO. See licenses/QE-GPL-2.0.txt.
   tests/pw/{gaas,ga,as}.in are inputs of this project. The comparison
   reads their potentials from the pinned QE checkout.
+
+Atomic calculations and pseudopotential conversion (2026-12-31, 2027-01-01):
+  src/atomic translates the all-electron path in QE 7.6 atomic/src.
+  src/xc/funct.rs, src/tools/date_and_tim.rs and the input file handling
+  translate parts of Modules. The PWSCF group, Quantum ESPRESSO group,
+  Quantum ESPRESSO Foundation and individual notices in the corresponding
+  files apply. See reference/port-map.json and licenses/QE-GPL-2.0.txt.
+  The comparisons read examples and reference output from the pinned tree.
+
+  The UPF writer, CPMD and FHI readers, virtual crystal and conversion
+  programs translate upflib. The notices of the Quantum ESPRESSO group
+  and Foundation apply. casino2upf is Copyright (C) 2008 Simon Binnie.
+  upfconv includes his upf2casino work. The FHI reader credits Andrea
+  Ferretti and virtual_v2 credits Jingyang Wang. Santanu Saha wrote
+  hgh2qe at the University of Basel under the supervision of S. Goedecker,
+  using parts of a conversion program from the QE Group.

@@ -17,6 +17,18 @@ macro_rules! wrap_errors {
 }
 pub(crate) use wrap_errors;
 
+/// A Fortran STOP with a character code, or a bare STOP for an empty string.
+#[derive(Debug)]
+pub struct Stop(pub &'static str);
+
+impl std::fmt::Display for Stop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "STOP {}", self.0)
+    }
+}
+
+impl std::error::Error for Stop {}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InfoMessage {
     pub routine: &'static str,
@@ -90,23 +102,40 @@ impl QeError {
         output: &mut impl std::io::Write,
         diagnostics: &mut impl std::io::Write,
     ) -> std::io::Result<u8> {
-        use std::io::Write;
         if self.code <= 0 {
             return Ok(0);
         }
         let (routine, message, stdout) =
             stop_records(self.routine.as_bytes(), self.message.as_bytes(), self.code);
-        output.write_all(&stdout)?;
-        output.flush()?;
+        stop_one(
+            output,
+            diagnostics,
+            &stdout,
+            Some((&routine, &message, self.code)),
+        )
+    }
+}
+
+/// Only the serial errore handler writes a CRASH file before STOP 1.
+pub(crate) fn stop_one(
+    output: &mut impl std::io::Write,
+    diagnostics: &mut impl std::io::Write,
+    stdout: &[u8],
+    report: Option<(&[u8], &[u8], i32)>,
+) -> std::io::Result<u8> {
+    use std::io::Write;
+    output.write_all(stdout)?;
+    output.flush()?;
+    if let Some((routine, message, code)) = report {
         let mut crash = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open("CRASH")?;
-        error_report(&mut crash, b'%', &routine, &message, self.code)?;
+        error_report(&mut crash, b'%', routine, message, code)?;
         crash.flush()?;
-        diagnostics.write_all(b"STOP 1\n")?;
-        Ok(1)
     }
+    diagnostics.write_all(b"STOP 1\n")?;
+    Ok(1)
 }
 
 pub(crate) fn error_report(

@@ -11,9 +11,10 @@
 
 use super::pseudo_types::pseudo_upf;
 use super::storage::{self, allocate as alloc, allocated as a, allocated_mut as am, need};
+use super::upf_utils::capital;
 use super::xmltools::{XmlError, XmlTools};
 use crate::fortran::{ArrayError, FArray, FChar};
-use crate::fortran::{extent, maxval_i32};
+use crate::fortran::{extent, maxval_i32, trim};
 use std::fmt;
 use std::path::Path;
 
@@ -45,10 +46,22 @@ fn twice(value: i32) -> Result<i32, UpfReadError> {
 fn plus_one(value: i32) -> Result<i32, UpfReadError> {
     storage::add(value, 1).map_err(Into::into)
 }
-fn tag_fixed<const N: usize>(tag: String) -> Vec<u8> {
-    FChar::<N>::from_bytes(tag.as_bytes())
-        .trimmed_bytes()
-        .to_vec()
+/// The names of v.2 tags are in capitals, those of the schema are not.
+/// The original reads the choice from the module variable v2.
+pub fn capitalize_if_v2(v2: bool, strin: &[u8]) -> Vec<u8> {
+    let strin = trim(strin);
+    if v2 { capital(strin) } else { strin.to_vec() }
+}
+/// The tag of one of several objects: numbered in v.2 and always the same in
+/// the schema. The original holds it in CHARACTER(N).
+pub(super) fn numbered_tag<const N: usize>(v2: bool, name: &str, numbers: &[i32]) -> Vec<u8> {
+    let mut tag = capitalize_if_v2(v2, name.as_bytes());
+    if v2 {
+        for number in numbers {
+            tag.extend(format!(".{number}").bytes());
+        }
+    }
+    FChar::<N>::from_bytes(&tag).trimmed_bytes().to_vec()
 }
 
 /// Replacement for the original module's `iun`, `v2`, and diagnostic state.
@@ -89,10 +102,7 @@ impl ReadUpfNew {
         self.message_bytes.push(message.as_bytes().to_vec());
     }
     pub fn capitalize_if_v2(&self, strin: &[u8]) -> Vec<u8> {
-        crate::fortran::trim(strin)
-            .iter()
-            .map(|c| if self.v2 { c.to_ascii_uppercase() } else { *c })
-            .collect()
+        capitalize_if_v2(self.v2, strin)
     }
     fn tag(&self, name: &str) -> Vec<u8> {
         self.capitalize_if_v2(name.as_bytes())
@@ -455,7 +465,7 @@ impl ReadUpfNew {
                 continue;
             }
             let tag = if self.v2 {
-                tag_fixed::<9>(format!("PP_VNL.{}", nb - 1))
+                numbered_tag::<9>(true, "pp_vnl", &[nb - 1])
             } else {
                 b"vnl".to_vec()
             };
@@ -528,11 +538,7 @@ impl ReadUpfNew {
         }
         self.open(&self.tag("pp_nonlocal"), false)?;
         for nb in 1..=nbeta {
-            let tag = if self.v2 {
-                tag_fixed::<15>(format!("PP_BETA.{nb}"))
-            } else {
-                b"pp_beta".to_vec()
-            };
+            let tag = numbered_tag::<15>(self.v2, "pp_beta", &[nb]);
             self.column(&tag, am(&mut upf.beta)?, nb)?;
             let mut mb = None;
             self.ii(b"index", &mut mb)?;
@@ -658,11 +664,7 @@ impl ReadUpfNew {
                             {
                                 continue;
                             }
-                            let tag = if self.v2 {
-                                tag_fixed::<15>(format!("PP_QIJL.{nb}.{mb}.{l}"))
-                            } else {
-                                b"pp_qijl".to_vec()
-                            };
+                            let tag = numbered_tag::<15>(self.v2, "pp_qijl", &[nb, mb, l]);
                             let nmb = read_composite(self, &tag, &mut aux)?;
                             if nmb != ind {
                                 self.message("read_pp_nonlocal: mismatch");
@@ -696,11 +698,7 @@ impl ReadUpfNew {
                         {
                             continue;
                         }
-                        let tag = if self.v2 {
-                            tag_fixed::<15>(format!("PP_QIJ.{nb}.{mb}"))
-                        } else {
-                            b"pp_qij".to_vec()
-                        };
+                        let tag = numbered_tag::<15>(self.v2, "pp_qij", &[nb, mb]);
                         let nmb = read_composite(self, &tag, &mut aux)?;
                         if nmb != ind {
                             self.message("read_pp_nonlocal: mismatch");
@@ -753,11 +751,7 @@ impl ReadUpfNew {
         }
         self.open(&self.tag("pp_pswfc"), false)?;
         for nw in 1..=nwfc {
-            let tag = if self.v2 {
-                tag_fixed::<9>(format!("PP_CHI.{nw}"))
-            } else {
-                b"pp_chi".to_vec()
-            };
+            let tag = numbered_tag::<9>(self.v2, "pp_chi", &[nw]);
             self.column(&tag, am(&mut upf.chi)?, nw)?;
             let mut ind = None;
             self.ii(b"index", &mut ind)?;
@@ -799,11 +793,7 @@ impl ReadUpfNew {
                                 mismatch: i32|
          -> Result<bool, UpfReadError> {
             for nb in 1..=nbeta {
-                let tag = if self.v2 {
-                    tag_fixed::<15>(format!("{}.{nb}", label.to_ascii_uppercase()))
-                } else {
-                    label.as_bytes().to_vec()
-                };
+                let tag = numbered_tag::<15>(self.v2, label, &[nb]);
                 self.column(&tag, am(slot)?, nb)?;
                 let mut mb = None;
                 self.ii(b"index", &mut mb)?;
@@ -1051,11 +1041,7 @@ impl ReadUpfNew {
             "gipaw_core_orbital_l",
         )?;
         for nb in 1..=ncore {
-            let tag = if self.v2 {
-                tag_fixed::<24>(format!("PP_GIPAW_CORE_ORBITAL.{nb}"))
-            } else {
-                b"pp_gipaw_core_orbital".to_vec()
-            };
+            let tag = numbered_tag::<24>(self.v2, "pp_gipaw_core_orbital", &[nb]);
             self.column(&tag, am(&mut upf.gipaw_core_orbital)?, nb)?;
             let mut mb = None;
             self.ii(b"index", &mut mb)?;
@@ -1113,11 +1099,7 @@ impl ReadUpfNew {
             }
             self.allocate_gipaw_valence(upf)?;
             for nb in 1..=need(upf.gipaw_wfs_nchannels, "gipaw_wfs_nchannels")? {
-                let tag = if self.v2 {
-                    tag_fixed::<24>(format!("PP_GIPAW_ORBITAL.{nb}"))
-                } else {
-                    b"pp_gipaw_orbital".to_vec()
-                };
+                let tag = numbered_tag::<24>(self.v2, "pp_gipaw_orbital", &[nb]);
                 self.open(&tag, false)?;
                 let mut mb = None;
                 self.ii(b"index", &mut mb)?;

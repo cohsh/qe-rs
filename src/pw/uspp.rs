@@ -22,11 +22,7 @@ use crate::diagnostics::QeError;
 use crate::fortran::{FArray, extent};
 use crate::upf::spherical::ylmr2;
 use crate::upf::upf_invmat::invmat;
-
-/// Largest angular momentum of a projector, and the number of angular
-/// momenta in the product of two projectors.
-pub const lmaxx: i32 = 4;
-pub const lqmax: i32 = 2 * lmaxx + 1;
+pub use crate::upf::upf_params::{lmaxx, lqmax};
 
 /// Largest number of combined momenta lm, and of harmonics in one product.
 pub const nlx: i32 = (lmaxx + 1) * (lmaxx + 1);

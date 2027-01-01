@@ -8,7 +8,9 @@ use super::{
     format::Format,
     formatted_write::{exponent_parts, real_field, scientific_field, write_formatted},
 };
-use std::io::{self, BufRead, Write};
+use crate::upf::read_ps::filename_path;
+use std::fs::File;
+use std::io::{self, BufRead, BufWriter, Write};
 
 pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -41,11 +43,15 @@ pub(crate) fn read_reals<const N: usize>(
     Ok((status, real_values(values)))
 }
 
-fn real_values<const N: usize>(values: [ListValue; N]) -> [Option<f64>; N] {
-    values.map(|value| match value {
+fn real_value(value: ListValue) -> Option<f64> {
+    match value {
         ListValue::Real(real) => real,
         _ => unreachable!("real input destinations"),
-    })
+    }
+}
+
+fn real_values<const N: usize>(values: [ListValue; N]) -> [Option<f64>; N] {
+    values.map(real_value)
 }
 
 fn defined_reals<const N: usize>(status: i32, values: [Option<f64>; N]) -> Result<[f64; N]> {
@@ -64,6 +70,25 @@ pub(crate) fn reals<const N: usize>(input: &mut impl BufRead) -> Result<[f64; N]
 pub(crate) fn record_reals<const N: usize>(file: &mut RecordFile) -> Result<[f64; N]> {
     let values = fields(file, None, [None; N].map(ListValue::Real))?;
     defined_reals(0, real_values(values))
+}
+
+/// One list-directed READ of an array from an opened file.
+pub(crate) fn record_vector(file: &mut RecordFile, count: usize) -> Result<Vec<f64>> {
+    match vector_status(file, count)? {
+        (0, values) => Ok(values),
+        _ => Err("invalid data record".into()),
+    }
+}
+
+/// As record_vector with IOSTAT. There are values only if that is zero.
+pub(crate) fn vector_status(file: &mut RecordFile, count: usize) -> Result<(i32, Vec<f64>)> {
+    let mut fields = vec![ListValue::Real(None); count];
+    let status = file.read_values(&mut fields).iostat;
+    if status != 0 {
+        return Ok((status, Vec::new()));
+    }
+    let values: Option<Vec<_>> = fields.into_iter().map(real_value).collect();
+    Ok((status, values.ok_or("missing real input")?))
 }
 
 pub(crate) fn prompt(output: &mut impl Write, message: &[u8]) -> io::Result<()> {
@@ -92,7 +117,15 @@ pub(crate) fn record(out: &mut impl Write, fmt: &Format, values: &[f64]) -> Resu
 }
 
 pub(crate) fn integers<const N: usize>(input: &mut impl BufRead) -> Result<[i32; N]> {
-    let mut fields = [None; N].map(ListValue::Integer);
+    integers_or(input, [None; N])
+}
+
+/// As integers, but a null value keeps the previous one.
+pub(crate) fn integers_or<const N: usize>(
+    input: &mut impl BufRead,
+    previous: [Option<i32>; N],
+) -> Result<[i32; N]> {
+    let mut fields = previous.map(ListValue::Integer);
     if read_list(input, &mut fields)? != 0 {
         return Err("invalid integer input".into());
     }
@@ -140,7 +173,7 @@ pub(crate) fn list_real(output: &mut impl Write, value: f64, single: bool) -> Re
     let exponent = exponent_parts(value, digits - 1).1;
     output.write_all(b" ")?;
     if value != 0. && (exponent < -1 || exponent >= digits as i32) {
-        output.write_all(&scientific_field(value, width, digits - 1, true)?)?;
+        output.write_all(&scientific_field(value, width, digits - 1, None, true)?)?;
     } else {
         let decimals = (digits as i32 - 1 - exponent) as usize;
         output.write_all(&real_field(value, width - 4, decimals, 0)?)?;
@@ -170,8 +203,23 @@ pub(crate) fn skip_record(file: &mut RecordFile) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn skip_records(file: &mut RecordFile, count: usize) -> Result<()> {
+    for _ in 0..count {
+        skip_record(file)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn read_file(name: &[u8]) -> Result<RecordFile> {
-    Ok(RecordFile::from_bytes(&std::fs::read(
-        crate::upf::read_ps::filename_path(name)?,
-    )?))
+    let bytes = read_bytes(name)?;
+    Ok(RecordFile::from_bytes(&bytes))
+}
+
+pub(crate) fn read_bytes(name: &[u8]) -> Result<Vec<u8>> {
+    Ok(std::fs::read(filename_path(name)?)?)
+}
+
+/// Create an output file or replace the existing one.
+pub(crate) fn open(name: &[u8]) -> Result<BufWriter<File>> {
+    Ok(BufWriter::new(File::create(filename_path(name)?)?))
 }

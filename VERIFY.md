@@ -471,6 +471,21 @@ The 18 records use PBE with one or two spin channels in two crystals on the site
 
 Except for the energies, a value passes if it differs from the reference by at most the limit times `1 + abs(reference)`. The limits were fixed before the first run, and the tool records the reason for each. With GNU Fortran 10.3.0 and Rust 1.98.1, all 299,922 values passed in each of the four build pairs, and between 264,066 and 275,662 of them agreed bit for bit. The largest differences were 1.7e-13 Ry in the energies, 7.8e-14 in the one-center coefficients, 6.4e-13 in the integrals of the change of the potential, 1.1e-13 in the Hartree energy of two densities, 1.4e-9 in the slopes and below 3.3e-15 in the grids, matrices and occupations. The records have no operation that exchanges the two spin channels. Noncollinear magnetization, meta-GGA functionals and exact exchange are outside the comparison.
 
+## Atomic and pseudopotential programs
+
+For a prepared serial checkout, add `--atomic` to each invocation of `tools/pw_reference.py`. Keep `--phonon` for the full suite. Use new output directories for builds that lack either set of executables. The record for each build includes the digest of `ld1.x`. The converters build directly from the pinned upflib sources and do not require the PW build.
+
+```sh
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
+  --case ld1 --case upfconv --workers-per-case 4 --jobs 2 --batch-build
+```
+
+The [atomic comparison](tools/validate_ld1.py) defines 71 inputs, including 19 expected stops. It compares the exit status, names and contents of files, occupations, iteration counts, levels and total energies. The driver specifies the tolerances for the printed values, including the separate tests for charge tails and logarithmic derivatives. For C6, the original reads an undefined derivative. The driver uses the published example tables for those observables and reports the affected cases separately. These tables do not establish a direct comparison to a fresh C6 run.
+
+The [converter comparison](tools/validate_upfconv.py) defines 72 inputs for four programs and the CPMD and FHI probe. It checks both output streams, the files from each call and selected chains of conversions. A field of twelve asterisks in an F12.6 table is an overflow marker. Its position must match exactly. No numerical value can be inferred from it. The program dates use UTC in Rust and are excluded from numerical claims.
+
+The schema omits the inner radii and polynomial coefficients for ultrasoft augmentation. Converting back to UPF v.2 cannot recover missing coefficients. The Rust writer rejects this case. The virtual crystal command rejects ultrasoft mixtures even when only the second potential is ultrasoft. The original can compare undefined radii when `nqf=0`. The original CASINO converter leaves `l_max_rho` undefined. Rust initializes the output with `reset_upf`. These restrictions and undefined fields limit comparisons even when other parts of the same files agree.
+
 ## Interpreting a strict failure
 
 In `rgen`, check the original Fortran comparison between optimisation levels before attributing a bit difference to Rust. A compiler may dispatch matrix multiplication to its runtime at one level and inline it at another. The report includes digests of the complete output records and a separate diagnostic build. Neither changes the acceptance criterion. The `default_agreement` counts distinguish a Rust result that matches one original build from one that differs from both. Two additional `matmul_diagnostics` inputs exercise the centering and reconstruction steps separately.

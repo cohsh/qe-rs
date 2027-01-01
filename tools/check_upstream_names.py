@@ -278,7 +278,11 @@ def main():
             pattern = re.compile(r"\b(?:struct|" + kind + r")\s+" + re.escape(name) + r"\b")
             found = [p for p, b in rust.items() if pattern.search(lexer.mask_rust(b.decode()))]
             type_rows.append({"source": source_path, "declared_name": name, "definitions": found, "passed": bool(found)})
-        if source_path == "Modules/parameters.f90":
+        if source_path in {"upflib/upf_params.f90", "atomic/src/parameters.f90"}:
+            # Both modules declare several constants in one continued statement.
+            names = [item["name"] for _, line in lexer.fortran_lines(original, False)
+                     for item in lexer.declaration_names(line) if item["parameter"]]
+        elif source_path == "Modules/parameters.f90":
             names = re.findall(r"(?im)^\s*INTEGER\s*,\s*PARAMETER\s*::\s*(\w+)", original)
         elif source_path in {"Modules/constants.f90", "XClib/qe_constants.f90", "upflib/upf_const.f90"}:
             names = re.findall(r"(?im)^\s*REAL\(DP\),\s*PARAMETER\s*::\s*(\w+)", original)

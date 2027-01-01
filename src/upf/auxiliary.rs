@@ -107,18 +107,6 @@ impl From<storage::UndefinedField> for NormErrorKind {
 fn allocate_work(size: i32) -> Result<Vec<f64>, NormErrorKind> {
     storage::workspace(extent(size), NormErrorKind::AllocationFailure)
 }
-fn weights(upf: &pseudo_upf, mesh: i32) -> Result<Vec<f64>, NormErrorKind> {
-    let a = need(upf.rab.as_ref(), "rab")?;
-    let count = extent(mesh);
-    let mut values = Vec::new();
-    values
-        .try_reserve_exact(count)
-        .map_err(|_| NormErrorKind::AllocationFailure)?;
-    for i in 0..count {
-        values.push(storage::linear(a, i)?);
-    }
-    Ok(values)
-}
 /// Preserve original integration limits, accumulation order and diagnostic order.
 /// Prior `oc`/`chi` updates and emitted messages remain available on a safe error.
 pub fn upf_check_atwfc_norm(
@@ -146,8 +134,8 @@ pub fn upf_check_atwfc_norm(
                 let chi = *need(upf.chi.as_ref(), "chi")?.get([ir, iwfc])?;
                 gi[(ir - 1) as usize] = chi * chi;
             }
-            let rab = weights(upf, mesh)?;
-            let mut norm = simpson(mesh, &gi, &rab)?;
+            let rab = need(upf.rab.as_ref(), "rab")?.section([1], extent(mesh))?;
+            let mut norm = simpson(mesh, &gi, rab)?;
             if norm < eps8 {
                 report.messages.push(NormMessage::ZeroNorm {
                     wavefunction: iwfc,
@@ -176,7 +164,7 @@ pub fn upf_check_atwfc_norm(
                                 .ok_or(NormErrorKind::InvalidWorkIndex { index: ir, extent })? =
                                 value;
                         }
-                        work[(ibeta - 1) as usize] = simpson(kkbeta, &gi, &rab)?;
+                        work[(ibeta - 1) as usize] = simpson(kkbeta, &gi, rab)?;
                     } else {
                         work[(ibeta - 1) as usize] = 0.;
                     }

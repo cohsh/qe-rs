@@ -17,10 +17,8 @@ use crate::fortran::formatted_write::{write_formatted, write_internal};
 use crate::fortran::list_read::{ListValue, RecordFile};
 use crate::fortran::{ArrayError, FArray, FChar, extent};
 use crate::upf::upf_const::fpi;
+use crate::upf::upf_params::{lmaxx, lqmax};
 use std::fmt;
-
-const lmaxx: i32 = 4;
-const lqmax: i32 = 9;
 
 #[derive(Debug)]
 pub enum UsppError {

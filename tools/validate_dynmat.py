@@ -146,11 +146,8 @@ CASES = {
 NOISE = Fraction(1, 10**13)  # relative error of the squared frequencies
 NORM = "(orig)||"
 RULES = dict(decimals=phonon_text.nearby(0), norms=phonon_text.nearby("1.0e-12"))
-ACCEPTANCE = dict(before_printing=dict(w2="1.0e-13 of the largest |w2|", norms="1.0e-12", others="0"),
-                  after_printing="one unit of the last digit in addition",
-                  modes="invariants of each group of modes with relative gaps below 1.0e-6",
-                  exact=["exit status", "names of the files", "text and integers",
-                         "columns and forms of the numbers"])
+ACCEPTANCE = phonon_text.acceptance(dict(w2="1.0e-13 of the largest |w2|", norms="1.0e-12", others="0"),
+                                    modes="invariants of each group of modes with relative gaps below 1.0e-6")
 
 
 def without_block(text):

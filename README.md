@@ -8,7 +8,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**1,712 / 9,988 source files (17.14%)** have Rust mappings covering 2,485 routines.
+**1,775 / 9,988 source files (17.77%)** have Rust mappings covering 2,605 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -19,13 +19,14 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `external/wannier90` | `█▊··················` | 11 / 129 | 8.53% | 9 | 2 | 0 |
 | `CPV` | `██··················` | 12 / 122 | 9.84% | 12 | 0 | 0 |
 | `NEB` | `██████▍·············` | 12 / 38 | 31.58% | 12 | 0 | 0 |
-| `Modules` | `███▊················` | 39 / 205 | 19.02% | 23 | 13 | 3 |
+| `Modules` | `████················` | 41 / 205 | 20.00% | 23 | 13 | 5 |
 | `FFTXlib` | `███▉················` | 9 / 47 | 19.15% | 4 | 2 | 3 |
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 1 | 4 | 0 |
-| `upflib` | `████████████▌·······` | 38 / 61 | 62.30% | 16 | 20 | 2 |
+| `upflib` | `███████████████▍····` | 47 / 61 | 77.05% | 16 | 20 | 11 |
+| `atomic` | `████████▊···········` | 52 / 119 | 43.70% | 0 | 0 | 52 |
 | `XClib` | `██████████████▉·····` | 23 / 31 | 74.19% | 8 | 11 | 4 |
 | `external/lapack` | `████▎···············` | 1,334 / 6,249 | 21.35% | 1314 | 18 | 2 |
-| `Other sources` | `▍···················` | 43 / 2,143 | 2.01% | 16 | 27 | 0 |
+| `Other sources` | `▍···················` | 43 / 2,024 | 2.12% | 16 | 27 | 0 |
 
 | Selected target | Upstream entry point | Entry mapped | Rust workflow available |
 | --- | --- | --- | --- |
@@ -41,6 +42,11 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `dynmat.x` | `PHonon/PH/dynmat.f90` | Yes | Yes |
 | `q2r.x` | `PHonon/PH/q2r.f90` | Yes | Yes |
 | `matdyn.x` | `PHonon/PH/matdyn.f90` | Yes | Yes |
+| `upfconv.x` | `upflib/upfconv.f90` | Yes | No |
+| `virtual_v2.x` | `upflib/virtual_v2.f90` | Yes | No |
+| `casino2upf.x` | `upflib/casino2upf.f90` | Yes | No |
+| `hgh2qe.x` | `upflib/hgh2qe.f90` | Yes | No |
+| `ld1.x` | `atomic/src/ld1.f90` | Yes | No |
 | `pwi2xsf.x` | `PW/tools/pwi2xsf.f90` | Yes | Yes |
 | `ibrav2cell.x` | `PW/tools/ibrav2cell.f90` | Yes | Yes |
 | `cell2ibrav.x` | `PW/tools/cell2ibrav.f90` | Yes | Yes |
@@ -56,7 +62,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 1505 have numerical comparisons for the mapped scope, 191 have partial checks and 16 have implementation records only.
+Of the mapped files, 1505 have numerical comparisons for the mapped scope, 191 have partial checks and 79 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -214,6 +220,20 @@ At other wave vectors the program first computes the bands at k and k+q with the
 | Al pair, displaced, Gaussian smearing, eight operations | (0, 0.5, 0) | 6, 7 or 9 | 175.9553, 178.6481, 178.7281 |
 
 For MgO with its cubic symmetry and PBE both programs give the dielectric constant 5.27975 and the effective charges 4.10332 and −1.19716. These cells test the arithmetic. Check cutoff and k-point convergence separately for material predictions.
+
+## Isolated atoms and pseudopotentials
+
+The experimental `ld1` command reads a QE atomic input from a file or standard input. Use an empty working directory for each run because the program writes its results there. For example, with the pinned checkout described in [Verification](VERIFY.md#source-identity), run the hydrogen calculation as follows.
+
+```sh
+cargo build --release --locked --offline --bin ld1
+project=$PWD
+mkdir hydrogen && (cd hydrogen && "$project/target/release/ld1" -in "$QE_REFERENCE/atomic/examples/all-electron/h.in")
+```
+
+This path handles the all-electron mode (`iswitch=1`). Pseudopotential testing, generation and LDA-1/2 remain open. The atomic solver can export a bare Coulomb potential. The separate `qe-nc` diagnostic below uses a periodic cell.
+
+The `upfconv` command reads a pseudopotential and can write UPF v.2 (`-u`), schema XML (`-x`), radial tables (`-e`) and other selected outputs. Run `cargo run --locked --offline --bin upfconv -- -h` for the command syntax. The other experimental converters are `virtual_v2` for mixtures of norm-conserving potentials, `casino2upf` for CASINO tables and `hgh2qe` for Gaussian potentials. The CPMD and FHI readers have a separate comparison probe. See [comparison scope and limitations](VERIFY.md#atomic-and-pseudopotential-programs) before using the output.
 
 ## One-atom electronic calculation
 

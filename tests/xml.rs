@@ -177,6 +177,35 @@ fn writer_attributes_indentation_empty_and_process() {
     );
 }
 #[test]
+fn a_write_makes_its_record_the_last_one() {
+    let (f, mut x) = reader(b"<A>\nold\nolder\n");
+    assert_eq!(x.xmlr_opentag(b"A", true).unwrap(), 0);
+    x.write_records(b"1 2\n3 4\n").unwrap();
+    assert_eq!(x.position().unwrap(), 3);
+    // The records are in the file before it is closed.
+    assert_eq!(std::fs::read(&f.0).unwrap(), b"<A>\n1 2\n3 4\n");
+    x.xmlw_closetag(None, false).unwrap();
+    x.rewind().unwrap();
+    let mut a = FArray::uninitialized([4], [1]).unwrap();
+    assert_eq!(x.readtag_rv(b"A", &mut a, true).unwrap(), 0);
+    assert_eq!(a.as_defined_slice().unwrap(), [1., 2., 3., 4.]);
+    x.rewind().unwrap();
+    assert_eq!(x.xmlr_opentag(b"A", true).unwrap(), 0);
+    x.xmlw_closetag(None, false).unwrap();
+    x.xml_closefile().unwrap();
+    assert_eq!(std::fs::read(&f.0).unwrap(), b"<A>\n</A>\n");
+}
+#[test]
+fn records_without_an_end_receive_it() {
+    let (f, mut x) = reader(b"<A>");
+    assert_eq!(x.xmlr_opentag(b"A", true).unwrap(), 0);
+    assert_eq!(x.xmlw_opentag(b"B", true, true).unwrap(), 0);
+    assert_eq!(x.position().unwrap(), 1);
+    assert_eq!(std::fs::read(&f.0).unwrap(), b"<A>\n  <B>");
+    drop(x);
+    assert_eq!(std::fs::read(&f.0).unwrap(), b"<A>\n  <B>\n");
+}
+#[test]
 fn original_escape_and_numeric_conversions() {
     assert_eq!(xml_protect(b"  <a & b=\"c\">  "), b"*a @ b='c'*");
     assert_eq!(i2c(i32::MIN), b"-2147483648");

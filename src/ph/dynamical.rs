@@ -17,7 +17,7 @@
     reason = "Keep the original names and the order of the loops"
 )]
 
-use super::do_q2r::{generate_lattice, text};
+use super::do_q2r::generate_lattice;
 use super::geometry::{Cartesian, Tensor, block};
 use super::ifconstants::{simple_charges, single_cell, sum_rules};
 use super::io_dyn_mat::{DynMatFile, DynMatHeader, has_xml};
@@ -37,7 +37,7 @@ use crate::fortran::list_read::RecordFile;
 use crate::fortran::stream::{Result, record_reals, skip_record};
 use crate::fortran::{Complex64 as Z, FArray, FChar};
 use crate::precision::{complex_real_product, real_complex_product, square};
-use crate::pw::read_namelists_module::Section;
+use crate::pw::read_namelists_module::{Section, text};
 use crate::tools::inpfile::input_from_file;
 use crate::upf::read_ps::filename_path;
 use std::{
