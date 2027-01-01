@@ -164,7 +164,7 @@ def report_counts(name, report, *, details=None, require_pass=True):
             import pw_lsda
             import pw_relax
             from validate_crystal import (BAND_CASES, CASES, CORE_CASES, LIMITS, METAL_CELLS, METALS,
-                                          NSCF, STRESS_CASES)
+                                          NSCF, ONLY_PAW, PAW, PAW_ENERGIES, STRESS_CASES)
             if report["cases"]!=len(CASES):
                 raise ValueError("missing direct PW input")
             for row in rows:
@@ -198,7 +198,13 @@ def report_counts(name, report, *, details=None, require_pass=True):
                         expected.update(pw_lsda.LIMITS)
                         if not pw_lsda.coverage(r):
                             raise ValueError("incomplete spin channels")
-                    if r["case"] == "si":
+                    if r["case"] in PAW:
+                        expected.add("paw")
+                        if counts.get("paw") != len(PAW_ENERGIES):
+                            raise ValueError("incomplete one-center energies")
+                    if r["case"] in ONLY_PAW:
+                        expected.add("all_electron")
+                    if r["case"] in pw_relax.CASES:
                         expected.update(pw_relax.LIMITS)
                         if not pw_relax.coverage(r.get("relaxation"), counts):
                             raise ValueError("incomplete relaxation trajectory")

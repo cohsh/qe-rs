@@ -72,3 +72,34 @@ class CrystalChecks(unittest.TestCase):
         for bad in (dict(steps=0), dict(dr2=pw.CONV_THR), dict(bands=[]), dict(rho={}), dict(grid=((8, 8, 9),) * 2)):
             with self.assertRaises(ValueError):
                 failures(**bad)
+        # Only a PAW input has the one-center energies, and it has all five.
+        with self.assertRaises(ValueError):
+            failures(paw=[0.0] * 5)
+        paw = expected | dict(grid=((8, 8, 8), (6, 6, 6)), electrons=18.0, paw=[1.0, 2.0, -3.0, 4.0, -5.0])
+        paw["forces"] = paw["forces"] | dict(stress=[0.0] * 9, core=[0.0] * 3)
+        paw["rho"] = {(0, 0, 0): (18.0 / 64.0, 0.0), (1, 0, 0): (0.125, 0.0)}
+
+        def one_center(**updates):
+            return pw.compare(["gaas-nc"], [paw], [paw | updates])
+
+        self.assertEqual(one_center()["results"][0]["measurements"]["paw"], 5)
+        self.assertEqual(one_center(paw=[1.0, 2.0, -3.0, 4.0, -5.1])["failed_cases"], 1)
+        for bad in (None, [1.0, 2.0, -3.0, 4.0]):
+            with self.assertRaises(ValueError):
+                one_center(paw=bad)
+
+    def test_one_center_energies_are_read_once_from_both_outputs(self):
+        labels = pw.PAW_ENERGIES
+        text = "".join(f"     {label} ={i + 0.5:17.8f} Ry\n" for i, label in enumerate(labels))
+        self.assertEqual([pw.printed(text, label) for label in labels], [0.5, 1.5, 2.5, 3.5, 4.5])
+        with self.assertRaises(ValueError):
+            pw.printed(text + text, labels[0])
+        with self.assertRaises(ValueError):
+            pw.printed(text, "total all-electron energy")
+        lines = ("grid 8 8 8", "volume 64.0", "step 1 " + " ".join(["0.0"] * 9), "paw 1 2 3 4 5",
+                 "all_electron -7.5", "k 1 20 2.0 0 0 0", "band 1 1 -1.0 2.0", "electrons 2.0", "rho 0 0 0 0.25 0")
+        row = pw.candidate("\n".join(lines))
+        self.assertEqual((row["paw"], row["energy"]["all_electron"]), ([1.0, 2.0, 3.0, 4.0, 5.0], -7.5))
+        for bad in (lines[:3] + lines[4:], lines[:4] + lines[3:], lines[:3] + ("paw 1 2 3 4",) + lines[5:]):
+            with self.assertRaises(ValueError):
+                pw.candidate("\n".join(bad))

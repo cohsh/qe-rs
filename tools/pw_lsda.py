@@ -7,7 +7,8 @@ import oracle
 
 LIMITS = dict(rho_spin=5.0e-8, magnetization=2.0e-6)
 # Collinear inputs with their number of k points in each spin channel.
-CASES = {"al-lsda": 8, "al-lsda-pbe": 8, "ni-lsda": 2, "ni-lsda-pbe": 2, "ni2-lsda-pbe": 2}
+CASES = {"al-lsda": 8, "al-lsda-pbe": 8, "ni-lsda": 2, "ni-lsda-pbe": 2, "ni2-lsda-pbe": 2,
+         "as-lsda": 1, "as-lsda-pbe": 1}
 
 
 def lsda_input(text):

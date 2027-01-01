@@ -65,6 +65,18 @@ class IonicChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pw_relax.original(Path("."), output)
 
+    def test_relaxation_inputs_keep_the_cell_and_displace_one_atom(self):
+        scf = b"calculation='scf'\nATOMIC_SPECIES\nSi 0.0 0.0 0.0\nSi 0.25 0.25 0.25\n"
+        text = pw_relax.relax_input(scf, "si")
+        self.assertIn(b"calculation='relax'", text)
+        self.assertIn(b"&IONS\n  ion_dynamics='bfgs'\n/\nATOMIC_SPECIES", text)
+        self.assertIn(b"Si 0.24 0.25 0.25", text)
+        stress = scf.replace(b"'scf'", b"'scf', tstress=.true.")
+        self.assertEqual(pw_relax.relax_input(stress, "gaas"), text.replace(b"0.24", b"0.25"))
+        for bad in (scf.replace(b"0.25 0.25 0.25", b"0.5 0.5 0.5"), scf + b"ATOMIC_SPECIES\n"):
+            with self.assertRaises(ValueError):
+                pw_relax.relax_input(bad, "si")
+
     def test_every_coordinate_and_force_is_required_at_every_evaluation(self):
         rows = pw_relax.candidate(
             "ionic 1 7 -3.1\natom 1 0 0 0 0.1 0 0\natom 2 1 1 1 -0.1 0 0\n"

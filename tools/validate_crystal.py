@@ -47,6 +47,10 @@ EXTRA_LIMITS = dict(nscf=LIMITS["eigenvalues"], nscf_fermi=2.0e-9, fermi=2.0e-9,
                     stress=2.0e-7, core=LIMITS["force"], path=LIMITS["eigenvalues"])
 EXTRA_LIMITS.update(pw_relax.LIMITS)
 EXTRA_LIMITS.update(pw_lsda.LIMITS)
+# The one-center energy of the PAW method and its four parts are first-order
+# quantities like the other components of the energy. QE prints the total
+# energy with the energy of the cores at six decimal places.
+EXTRA_LIMITS.update(paw=LIMITS["etxc"], all_electron=5.1e-7)
 RULES = {
     k: oracle.core.Rule("absolute_relative", atol=v, rtol=0.0)
     for k, v in dict(LIMITS, **EXTRA_LIMITS).items()
@@ -93,13 +97,33 @@ ULTRASOFT = {
     **{name: ((NI,), 20 if name.startswith("ni2") else 10) for name in pw_lsda.CASES if name.startswith("ni")},
 }
 METALS.update({"rh": "gaussian", "au": "mv"})
+# PAW data sets, both with a nonlinear core correction, in inputs with two
+# grids like the ultrasoft ones: zincblende GaAs with arsenic displaced, with
+# all its operations, with the LDA and with a norm-conserving potential for
+# gallium, fcc gallium, and an arsenic atom with its magnetic moment in a
+# cubic cell.
+GA_PAW = ("Ga.pbe-dn-kjpaw_psl.0.2.upf", "PP/simple_transport/examples/scf/Ga.pbe-dn-kjpaw_psl.0.2.upf",
+          "a5700b34aebd7a412ff87c9635f8695dc5f03fec")
+AS_PAW = ("As.pbe-n-kjpaw_psl.0.2.upf", "PP/simple_transport/examples/scf/As.pbe-n-kjpaw_psl.0.2.upf",
+          "4c28e05c15bf2446bdd132e1432665257e384924")
+GA_NC = ("Ga_ONCV_LDA-1.0.upf", "EPW/examples/gan/pp/Ga_ONCV_LDA-1.0.upf", "6b3029cf467de3f215f9ef67d2536e9c7d87f19b")
+PAW = {
+    **{name: ((GA_PAW, AS_PAW), 18) for name in ("gaas", "gaas-sym", "gaas-pz")},
+    "gaas-nc": ((GA_NC, AS_PAW), 18),
+    "ga": ((GA_PAW,), 13),
+    **{name: ((AS_PAW,), 5) for name in pw_lsda.CASES if name.startswith("as")},
+}
+# Cells in which every atom is PAW. For them QE prints the all-electron energy.
+ONLY_PAW = tuple(name for name in PAW if name != "gaas-nc")
+ULTRASOFT.update(PAW)
+METALS["ga"] = "mv"
 # Electrons and bands of each metal cell.
 METAL_CELLS = {"al": (3, 6), "al2": (6, 10), "rh": (9, 9), "au": (11, 9), "ni": (10, 9),
-               "ni2": (20, 16)}
+               "ni2": (20, 16), "ga": (13, 10), "as": (5, 8)}
 NSCF = "al-gaussian"
 # Cells with a nonlinear core correction.
 SI_CORE_CASES = ("si-nlcc", "si-nlcc-pbe")
-CORE_CASES = (*SI_CORE_CASES, *(name for name in ULTRASOFT if name.startswith("ni")))
+CORE_CASES = (*SI_CORE_CASES, *(name for name in ULTRASOFT if name.startswith("ni")), *PAW)
 CASES = {
     "ar": ((AR,), 16),
     "si": ((SI,), 8),
@@ -124,6 +148,16 @@ CASES = {
 STRESS_CASES = {*METALS, *CORE_CASES, *ULTRASOFT, "mgo", "mgo-pz", "mgo-default", "mgo-sym", "mgo-pz-sym"}
 BAND_CASES = {"si", "si-pbe"}
 ENERGIES = ("etot", "eband", "ehart", "etxc", "ewald")
+# Labels of the one-center energy and of its Hartree and xc parts in the
+# output of QE, each with the all-electron and the pseudized sum over atoms.
+PAW_ENERGIES = ("one-center paw contrib.", "-> PAW hartree energy AE", "-> PAW hartree energy PS",
+                "-> PAW xc energy AE", "-> PAW xc energy PS")
+
+
+def printed(output, label):
+    """The only energy in Ry that PWscf prints after a label."""
+    (value,) = re.findall(r"^ +" + re.escape(label) + r" *= *([^ ]+) Ry", output, re.M)
+    return float(value)
 
 
 def binary_density(path, ngm, nspin=1):
@@ -215,6 +249,8 @@ def original(work, output, name):
     history = [(float(e), float(r)) for e, r in zip(energies, residuals, strict=True)]
     if len(history) != int(scf.findtext("n_scf_steps")):
         raise ValueError("incomplete PWscf iteration history")
+    if name in ONLY_PAW:
+        energy["all_electron"] = printed(output, "total all-electron energy")
     row = dict(
         grid=grid,
         bands=bands,
@@ -225,6 +261,7 @@ def original(work, output, name):
         electrons=float(bs.findtext("nelec")),
         steps=int(scf.findtext("n_scf_steps")),
         dr2=2.0 * float(scf.findtext("scf_error")),
+        paw=[printed(output, label) for label in PAW_ENERGIES] if name in PAW else None,
     )
     return pw_lsda.original(root, row, band_blocks) if lsda else row
 
@@ -232,9 +269,10 @@ def original(work, output, name):
 def candidate(output, *, nscf=False):
     bands, steps, rho = [], [], {}
     path = []
-    grid = smooth = charge = volume = None
+    grid = smooth = charge = volume = paw = None
     forces = {k: [] for k in ("force", *FORCES)}
     metal = {}
+    core = {}
     for line in output.splitlines():
         key, *values = line.split()
         if key == "grid" and len(values) == 3 and grid is None:
@@ -271,6 +309,10 @@ def candidate(output, *, nscf=False):
             charge = float(values[0])
         elif key == "fermi" and len(values) == 2 and not metal:
             metal = dict(fermi=float(values[0]), demet=float(values[1]))
+        elif key == "paw" and len(values) == len(PAW_ENERGIES) and steps and paw is None:
+            paw = list(map(float, values))
+        elif key == "all_electron" and len(values) == 1 and paw and not core:
+            core = dict(all_electron=float(values[0]))
         elif key in (*FORCES, "force", "stress", "core") and len(values) == 4:
             items = forces.setdefault(key, [])
             if int(values[0]) != len(items) // 3 + 1:
@@ -284,7 +326,8 @@ def candidate(output, *, nscf=False):
         else:
             raise ValueError("unexpected or out-of-order record " + key)
     if nscf:
-        if not bands or not metal or steps or path or grid or rho or charge is not None or any(forces.values()):
+        if (not bands or not metal or steps or path or grid or rho or charge is not None or any(forces.values())
+                or paw):
             raise ValueError("invalid NSCF output")
         return bands, metal["fermi"]
     if not steps or not bands or not grid or not volume or charge is None or (0, 0, 0) not in rho:
@@ -301,11 +344,12 @@ def candidate(output, *, nscf=False):
         rho=rho,
         forces=forces,
         history=[r[:2] for r in steps],
-        energy=dict(etot=etot, eband=eband, ehart=ehart, etxc=etxc, ewald=ewald, **metal),
+        energy=dict(etot=etot, eband=eband, ehart=ehart, etxc=etxc, ewald=ewald, **metal, **core),
         steps=len(steps),
         dr2=dr2,
         electrons=charge,
         volume=volume,
+        paw=paw,
     )
 
 
@@ -353,6 +397,11 @@ def compare(cases, expected, actual):
             raise ValueError(f"{name}: incomplete energy, force or stress fields")
         for k in ref["energy"]:
             check(k, ref["energy"][k], got["energy"][k])
+        one_center = [row.get("paw") or [] for row in (ref, got)]
+        if any((name in PAW) != (len(row) == len(PAW_ENERGIES)) for row in one_center):
+            raise ValueError(f"{name}: missing or unexpected one-center energies")
+        for left, right in zip(*one_center, strict=True):
+            check("paw", left, right)
         compare_bands(check, name, ref["bands"], got["bands"])
         if name == NSCF:
             compare_bands(check, name, ref["nscf"], got["nscf"], "nscf")
@@ -388,7 +437,7 @@ def compare(cases, expected, actual):
             check("electrons", item["electrons"], item["rho"][0, 0, 0][0] * got["volume"])
         spin = pw_lsda.compare(ref, got, check) if name in pw_lsda.CASES else None
         relaxation = None
-        if name == "si":
+        if name in pw_relax.CASES:
             relaxation = pw_relax.compare(ref["relaxation"], got["relaxation"], check)
         if check.failed:
             failures.append(name)
@@ -429,6 +478,8 @@ def input_files(source, report):
                 rb"nosym\s*=\s*\.true\.", b"nosym=.false.", text)
             if cell == "mgo":
                 text = text.replace(b"O 0.485 0.5 0.5", b"O 0.5 0.5 0.5")
+            if cell == "gaas":
+                text = changed(text, b"As 0.24 0.25 0.25", b"As 0.25 0.25 0.25")
         if functional == "atomic":
             text = changed(text, b"startingwfc='random'", b"startingwfc='atomic'")
         if functional == "default":
@@ -468,11 +519,18 @@ def input_files(source, report):
         if name == "mgo-us":
             text = changed(text, MGO[1][0].encode(), O_US[0].encode())
             text = changed(text, b"ecutwfc=10.0,", b"ecutwfc=10.0, ecutrho=60.0,")
+        if name == "gaas-nc":
+            text = changed(text, GA_PAW[0].encode(), GA_NC[0].encode())
+            # The first diagonalization ends with unconverged eigenvalues. From
+            # random orbitals the two builds of the original then differ by
+            # 3e-7 Ry in the first steps. From the default start, atomic
+            # orbitals with noise, they stay within the limits at every step.
+            text = changed(text, b"startingwfc='random', ", b"")
         if name in pw_lsda.CASES:
             text = pw_lsda.lsda_input(text)
         inputs = {"crystal.in": text}
-        if name == "si":
-            inputs["relax.in"] = pw_relax.relax_input(text)
+        if name in pw_relax.CASES:
+            inputs["relax.in"] = pw_relax.relax_input(text, name)
         if name == NSCF:
             for kind in ("nscf", "dos"):
                 inputs[kind + ".in"] = (oracle.PROJECT / f"tests/pw/al-{kind}.in").read_bytes()
@@ -542,15 +600,16 @@ def execute(name, exe, reference, work, files, env):
             response = oracle.run(args, work, env=env)
             result["nscf"], result["nscf_fermi"] = candidate(response.stdout, nscf=True)
         result["dos"] = (work / "al.dos").read_bytes()
-    if name == "si":
+    if name in pw_relax.CASES:
         ionic = work / "relax"
         ionic.mkdir()
-        for filename in (SI[0], "relax.in"):
+        needed = (*(upf for upf, _, _ in CASES[name][0]), "relax.in")
+        for filename in needed:
             (ionic / filename).write_bytes(files[filename])
         response = oracle.run([exe, "-in", "relax.in"], ionic, env=env)
         result["relaxation"] = (pw_relax.original(ionic, response.stdout) if reference
                                 else pw_relax.candidate(response.stdout))
-        if any((ionic / f).read_bytes() != files[f] for f in (SI[0], "relax.in")):
+        if any((ionic / f).read_bytes() != files[f] for f in needed):
             raise ValueError("changed ionic input")
     return result
 

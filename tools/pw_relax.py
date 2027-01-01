@@ -1,4 +1,4 @@
-"""Compare all evaluations in a fresh, fixed-cell Si BFGS trajectory."""
+"""Compare all evaluations in fresh, fixed-cell BFGS trajectories of two-site cells."""
 
 import math
 import re
@@ -9,19 +9,23 @@ from xml.etree import ElementTree
 # crystal check. Allow a displacement error of two microbohr per coordinate.
 LIMITS = dict(relax_position=2.0e-6, relax_force=2.0e-6, relax_energy=2.0e-9)
 NAT = 2
+# Inputs of the crystal comparison whose ions are relaxed, with their
+# changes. One Si atom is displaced. The PAW cell is displaced already; its
+# relaxation prints no stress.
+CASES = {"si": ((b"Si 0.25 0.25 0.25", b"Si 0.24 0.25 0.25"),), "gaas": ((b", tstress=.true.", b""),)}
 
 
-def relax_input(si_bytes):
-    """Displace one atom in the same nonmagnetic two-site Si primitive cell."""
+def relax_input(scf_bytes, name):
+    """Relax the same nonmagnetic two-site primitive cell with one atom displaced."""
     for old, new in (
         (b"calculation='scf'", b"calculation='relax'"),
         (b"ATOMIC_SPECIES", b"&IONS\n  ion_dynamics='bfgs'\n/\nATOMIC_SPECIES"),
-        (b"Si 0.25 0.25 0.25", b"Si 0.24 0.25 0.25"),
+        *CASES[name],
     ):
-        if si_bytes.count(old) != 1:
-            raise ValueError("unexpected Si relaxation template")
-        si_bytes = si_bytes.replace(old, new)
-    return si_bytes
+        if scf_bytes.count(old) != 1:
+            raise ValueError("unexpected relaxation template")
+        scf_bytes = scf_bytes.replace(old, new)
+    return scf_bytes
 
 
 def original(work, output):

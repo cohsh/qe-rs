@@ -22,7 +22,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `PHonon` | 73 / 260 | 28.08% | 21 | 52 | 0 |
 | `PIOUD` | 0 / 22 | 0.00% | 0 | 0 | 0 |
 | `PP` | 4 / 150 | 2.67% | 4 | 0 | 0 |
-| `PW` | 90 / 325 | 27.69% | 48 | 39 | 3 |
+| `PW` | 90 / 325 | 27.69% | 48 | 40 | 2 |
 | `PWCOND` | 0 / 44 | 0.00% | 0 | 0 | 0 |
 | `QEHeat` | 0 / 19 | 0.00% | 0 | 0 | 0 |
 | `TDDFPT` | 0 / 87 | 0.00% | 0 | 0 | 0 |

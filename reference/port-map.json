@@ -21327,7 +21327,7 @@
       ],
       "source_blob": "2e0154359c1be464a6f2cd4ed45328b696a4c1fd",
       "source_path": "PW/src/add_paw_to_deeq_acc.f90",
-      "status": "implemented",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "add_paw_to_deeq_acc"
       ],
