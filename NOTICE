@@ -510,3 +510,18 @@ Ultrasoft potentials and spin-polarized gradient corrections (2026-12-31,
   licenses/QE-GPL-2.0.txt.
   tests/pw/{h2o,sio2,rh,au,ni,ni2}.in are inputs of this project. The
   comparison reads their potentials from the pinned QE checkout.
+
+PAW data sets (2026-12-31, 2027-01-01):
+  Rust translations of the one-center terms of the PAW method with their
+  initialization and symmetrization, the rotation matrices of the real
+  spherical harmonics, the one-center coefficients of the nonlocal
+  potential, the derivative of a radial function and the second
+  derivatives of the gradient corrections for two spin densities from the
+  pinned PW/src, upflib, Modules and XClib sources. Source paths,
+  definitions and original Git objects appear in reference/port-map.json.
+  The PWSCF group, Quantum ESPRESSO group and Quantum ESPRESSO Foundation
+  notices of the corresponding source files apply.
+  upflib/paw_variables.f90 carries no notice of its own and is part of
+  Quantum ESPRESSO. See licenses/QE-GPL-2.0.txt.
+  tests/pw/{gaas,ga,as}.in are inputs of this project. The comparison
+  reads their potentials from the pinned QE checkout.

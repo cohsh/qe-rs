@@ -105,13 +105,19 @@ For ultrasoft potentials, [h2o.in](tests/pw/h2o.in) places a water molecule in a
 (cd "$QE_REFERENCE/pseudo" && "$solver" -in "$project/tests/pw/h2o.in")
 ```
 
+For PAW data sets, [gaas.in](tests/pw/gaas.in) displaces the As atom of GaAs and reads both data sets from the pinned checkout. After convergence the line `paw` holds the one-center energy in Ry, followed by its Hartree and exchange-correlation parts, each for the all-electron and for the pseudized partial waves. When every species is PAW, the line `all_electron` adds the core energies of the data sets to the total energy. PAW data sets work with one or two collinear spin channels, with forces, stress and the fixed-cell relaxation, and next to species with other potentials. A saved density holds no occupations of the PAW projectors, so these calculations cannot continue from a density file.
+
+```sh
+(cd "$QE_REFERENCE/PP/simple_transport/examples/scf" && "$solver" -in "$project/tests/pw/gaas.in")
+```
+
 - Supply `ibrav` and indexed `celldm` values or `ibrav=0` with `CELL_PARAMETERS alat`. Use `ATOMIC_POSITIONS` in crystal, alat or bohr units and `K_POINTS` in crystal, tpiba or automatic form. The solver sizes the grid and plane-wave basis from the cutoff.
 - With `nosym=.true.`, supply k points explicitly or use an automatic mesh with the requested time-reversal setting. Automatic grids can use species-preserving crystal symmetry, including compatible fractional translations. The tests cover face-centred cells, diamond Si and a body-centred basis.
 - Output includes SCF iterations, energies in Ry, k-point weights, band energies, occupations, electron count and complex density coefficients by Miller triplet. With `tprnfor=.true.` it also reports Cartesian forces and their components in Ry/bohr. Use `tstress=.true.` to print the Cartesian stress in Ry/bohr³. It does not create QE save directories.
 
 For a collinear spin calculation, add `nspin=2, starting_magnetization(1)=0.3,` to the SYSTEM section of [al.in](tests/pw/al.in). This branch uses smearing and a common Fermi energy with the PZ or PBE functional. It prints the total and absolute magnetization and the second density column. The example tests a spin-dependent initial state without imposing a final magnetic moment. The same addition to [ni.in](tests/pw/ni.in) gives ferromagnetic Ni with an ultrasoft potential in the RRKJ3 format and a nonlinear core correction.
 
-For a fixed-cell relaxation, use the Si input with `calculation='relax'`, an `&IONS ion_dynamics='bfgs' /` group after ELECTRONS and a displaced second site (`Si 0.24 0.25 0.25` in alat units). Each evaluation prints the SCF iteration count, energy in Ry, positions in bohr and forces in Ry/bohr. This mode uses an unconstrained fixed lattice, one BFGS history and no ionic restart file.
+For a fixed-cell relaxation, use the Si input with `calculation='relax'`, an `&IONS ion_dynamics='bfgs' /` group after ELECTRONS and a displaced second site (`Si 0.24 0.25 0.25` in alat units). Each evaluation prints the SCF iteration count, energy in Ry, positions in bohr and forces in Ry/bohr. This mode uses an unconstrained fixed lattice, one BFGS history and no ionic restart file. It prints no stress: remove `tstress=.true.` to relax an input such as the GaAs one, which is displaced already.
 
 The [direct comparison](VERIFY.md#direct-pwscf-comparison) uses the unmodified QE executable, identical input bytes and the same potential for each side. The results below were obtained on the small regression grids. Both programs reached the same stopping iteration in each case.
 
@@ -139,8 +145,15 @@ The [direct comparison](VERIFY.md#direct-pwscf-comparison) uses the unmodified Q
 | Ni, collinear spin, ultrasoft | PZ | 2 per spin | 15 | −85.3866644999 |
 | Ni, collinear spin, ultrasoft | PBE | 2 per spin | 12 | −85.9480611861 |
 | Ni pair, displaced, collinear spin, ultrasoft | PBE | 2 per spin | 20 | −171.9669557796 |
+| GaAs, displaced, PAW | PBE | 8 | 15 | −453.6357459247 |
+| GaAs, zinc blende, PAW | PBE | 4 reduced from 8 | 16 | −453.6364350107 |
+| GaAs, displaced, PAW | PZ | 8 | 16 | −441.9727859408 |
+| GaAs, displaced, norm-conserving Ga and PAW As | PBE | 8 | 25 | −288.0078745182 |
+| Ga, Marzari–Vanderbilt, PAW | PBE | 2 | 9 | −277.5670652380 |
+| As atom, collinear spin, PAW | PZ | 1 per spin | 9 | −169.6318945283 |
+| As atom, collinear spin, PAW | PBE | 1 per spin | 9 | −175.7732305386 |
 
-The equivalent explicit-cell Ar input reproduces the first row. The three Ni cells end with total magnetizations of 0.494, 0.498 and 1.849 Bohr magnetons per cell. The general `pw.x` entry remains marked unavailable in the program table. The `qe-pw` command implements only the modes described here.
+The equivalent explicit-cell Ar input reproduces the first row. The three Ni cells end with total magnetizations of 0.494, 0.498 and 1.849 Bohr magnetons per cell. The As atom ends with 2.995 and 3.000 Bohr magnetons. The general `pw.x` entry remains marked unavailable in the program table. The `qe-pw` command implements only the modes described here.
 
 ## Phonons
 

@@ -160,6 +160,31 @@ Added ten inputs to the comparison of whole ground-state calculations with
 `pw.x`: Si, MgO, SiO2, a water molecule, Rh, Au and Ni with ultrasoft
 potentials, and Al and Ni with spin-polarized PBE.
 
+## 2027-01-01 — PAW data sets
+
+Extended the ground state to PAW data sets with one or two collinear spin
+channels: the one-center Hartree and exchange-correlation energies and
+potentials with their radial and angular integration, the occupations of the
+projectors and their symmetrization with the rotation matrices of the real
+spherical harmonics, the one-center coefficients in the screened nonlocal
+potential, and the mixing of the occupations with the density. Forces,
+stress and the fixed-cell relaxation work with these data sets, and a PAW
+species can stand next to species with other potentials.
+
+Translated the second derivatives of the gradient corrections for two spin
+densities and the derivative of a radial function on the atomic mesh. The
+changes of the one-center potential and the symmetrization of the changes
+of the occupations in the linear response are translated as well. The phonon
+program still refuses ultrasoft potentials and PAW data sets.
+
+Noncollinear magnetization, meta-GGA functionals and exact exchange are not
+included in the one-center terms. A PAW calculation cannot continue from a
+saved density, which holds no occupations of the projectors.
+
+Added a comparison of the one-center routines with the original ones, and
+seven inputs with PAW data sets to the comparison of whole ground-state
+calculations with `pw.x`: GaAs, Ga and an As atom.
+
 ## 2026-12-30 — Experimental Wannier90 localization and EPW transfer
 
 Added the serial isolated-band minimizer, EPW rotation-file reader and

@@ -151,6 +151,8 @@ Read the reference energies and forces from the final XML, convert Hartree units
 | Stress, all nine components | 2e-7 Ry/bohr³ |
 | Total force and local, nonlocal and residual contributions | 2e-6 Ry/bohr |
 | Ionic force printed to eight decimal places | 5.1e-9 Ry/bohr |
+| One-center PAW energy and each of its four parts | 1e-5 Ry |
+| Total all-electron energy printed to six decimal places | 5.1e-7 Ry |
 
 The total energy is stationary in the density. First-order observables can retain errors on the scale of the square root of the SCF threshold. The printed force components have fewer digits than the XML total. Unit regressions also check frozen-orbital and frozen-density forces by finite differences and the adjoint relation between the gradient and divergence. This comparison covers the stated serial branch. It does not establish general PWscf input or on-disk restart compatibility.
 
@@ -174,7 +176,13 @@ The first versions of the Rh and Ni inputs used `mixing_beta=0.3`, and those of 
 
 With GNU Fortran 10.3.0 and Rust 1.98.1, all 37 inputs passed against both builds of the original. In the ten new inputs the absolute differences were below 1.7e-10 Ry in the final total energy, 7.6e-11 Ry in the eigenvalues, 1.2e-11 Ry in the Fermi energy, 1.5e-10 in the fractional occupations, 3.3e-12 electrons per cubic bohr in the two density columns, 9.5e-11 Ry/bohr in the forces, 1.9e-11 Ry/bohr³ in the stress and 5.2e-10 Bohr magnetons in the magnetization measures.
 
-An independent Si relaxation starts with one displaced site. Check every fixed-cell BFGS evaluation against the ordered XML step records. Require matching SCF counts, total energy within 2e-9 Ry, positions within 2e-6 bohr and forces within 2e-6 Ry/bohr. In the regression case the two programs use 12, 10, 10 and 9 electronic iterations.
+Seven inputs with PAW data sets extend the matrix to 44. Four are GaAs in the zinc blende structure: with As displaced ([gaas.in](tests/pw/gaas.in), `gaas`), with all its symmetry operations (`gaas-sym`), displaced with the PZ functional (`gaas-pz`), and displaced with a norm-conserving potential for Ga next to the PAW data set of As (`gaas-nc`). The others are fcc Ga with Marzari–Vanderbilt smearing ([ga.in](tests/pw/ga.in), `ga`) and an As atom in a cubic cell with two spin channels, with PZ and with PBE ([as.in](tests/pw/as.in), `as-lsda`, `as-lsda-pbe`). The data sets come from `PP/simple_transport/examples/scf` and the norm-conserving potential from `EPW/examples/gan/pp` of the pinned checkout. Both data sets have a nonlinear core correction, and every input has two FFT grids. With `verbosity='high'` QE prints the one-center energy and its Hartree and exchange-correlation parts, each for the all-electron and for the pseudized partial waves. These five numbers are first-order quantities like the other components of the energy and share their limit. In the six inputs in which every atom is PAW, QE also prints the total all-electron energy to six decimal places. The two limits were fixed before the first run, and no other criterion changed.
+
+The first version of `gaas-nc` started from random orbitals like the other GaAs inputs. Its first diagonalization then ends with four or five unconverged eigenvalues at each of the eight k points in both builds of the original, after 52.5 Davidson iterations on average. The O0 and O3 builds differ by 3.2e-7 Ry in the printed energy of the first step, above the limit of 1e-7 Ry. The Rust program differed from them by 8.2e-7 and 5.0e-7 Ry in that step, while the three programs took the same 25 steps and their final total energies agreed within 5.7e-14 Ry. Six changes of the input were then compared between the two builds of the original alone. Their order was fixed before the runs, and the first one with which the two builds agree within the limits at every step was to be adopted. With a threshold of 1e-11 Ry for the first diagonalization the two builds stopped after 27 and 23 steps. With the default start of QE, atomic orbitals with noise, their printed energies agree within 1e-8 Ry and their estimated accuracies within 7e-8 Ry at each of the 25 steps, and the input now uses this start. The remaining changes were atomic orbitals without noise (28 steps, 2e-8 Ry), `mixing_beta=0.7` (17 steps, 5.7e-7 Ry), cutoffs of 30 and 180 Ry (22 steps, 2e-8 Ry) and As at the symmetric site (23 and 30 steps). Every variant still leaves unconverged eigenvalues in the first diagonalization. No limit changed.
+
+With GNU Fortran 10.3.0 and Rust 1.98.1, all 44 inputs passed against both builds of the original. In the seven new inputs the absolute differences were below 4.0e-13 Ry in the final total energy, 1.9e-12 Ry in the eigenvalues, 9.4e-13 Ry in the Fermi energy, 2.8e-14 in the fractional occupations, 6.4e-15 electrons per cubic bohr in the two density columns, 1.3e-12 Ry/bohr in the forces, 4.0e-14 Ry/bohr³ in the stress and 4.9e-14 Bohr magnetons in the magnetization measures. The one-center energies agree within 5e-9 Ry and the all-electron energies within 4.7e-7 Ry, the resolutions of their printed formats. At every SCF step the energies agree within 1.1e-8 Ry and the residuals within 2.6e-8 Ry.
+
+An independent Si relaxation starts with one displaced site. Check every fixed-cell BFGS evaluation against the ordered XML step records. Require matching SCF counts, total energy within 2e-9 Ry, positions within 2e-6 bohr and forces within 2e-6 Ry/bohr. In the regression case the two programs use 12, 10, 10 and 9 electronic iterations. The displaced GaAs cell with PAW data sets relaxes under the same criteria, without the stress. There both programs use 15, 14, 15 and 12 electronic iterations, and the largest differences are 5.2e-13 Ry in the energies, 6.0e-14 bohr in the positions and 3.1e-14 Ry/bohr in the forces.
 
 ## Phonon comparison
 
@@ -438,6 +446,30 @@ python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" \
 - [d2mxc](tools/validate_d2mxc.py) generates an independent Fortran caller from the pinned declaration. It tests positive densities around the transition at unit radius, the callers' small-density cutoff and a logarithmic range of densities. The result must be positive, finite and within 64 binary64 epsilons of the reference in relative error. The finite-difference Rust test exercises the first derivative independently of that comparison.
 - [pz](tools/validate_pz.py) checks both parameter choices, the fully polarized fit and the finite-size correction. It compares the energy and potential in Hartree units and checks retained arguments exactly. The allowance is 16 binary64 epsilons times one plus the reference magnitude, increased to 128 for the finite-size interpolation. Zeros must agree bitwise.
 - [pbecor](tools/validate_pbecor.py) compiles a C11 caller that includes the unmodified C file to reach the static helper. It checks `gcor2`, `corpbe` and `corpbespin` with initialized cells, selected shared destinations, repeated calls, early returns and negative nonzero flags. Each untouched cell must keep its own input bits. Computed cells must be finite, agree bitwise for zero and stay within 128 binary64 epsilons times one plus the C reference magnitude. The Rust-only invalid-pointer tests remain separate.
+
+## PAW one-center terms
+
+The [one-center comparison](tools/validate_paw.py) builds one serial program around the unchanged `paw_init`, `paw_onecenter`, `paw_symmetry`, `d_matrix` and `add_paw_to_deeq` sources. It reads the PAW data sets of Ga and As from the pinned checkout and prepares them as `pw.x` does. The Rust probe reads the same two files.
+
+```sh
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS" --case paw
+```
+
+The 18 records use PBE with one or two spin channels in two crystals on the sites of zinc blende: GaAs with 24 operations, and As on both sites, where half of the 48 operations exchange the atoms. Two records compare the setup. Ten compare the energies and coefficients of given occupations, their symmetrized forms and the coefficients added to the nonlocal potential, starting from the occupations of the atoms with and without noise. Six compare the linear response: the integrals of the change of the potential and the three symmetrizations of the changes of the occupations. Random numbers supply the changes of the occupations, the matrices and the translations.
+
+| Output | Limit |
+| --- | --- |
+| Dimensions, symmetry operations and the coefficients added to the nonlocal potential | equal values |
+| Radial and angular grids with the harmonics up to l = 14 | 512 epsilons |
+| Slopes of the harmonics, which the original takes by centered differences with a relative step of 1e-6 | 512e6 epsilons |
+| Rotation matrices of the harmonics | 4096 epsilons |
+| Occupations, their symmetrized forms, symmetrized coefficients and the symmetrized changes of the occupations | 16384 epsilons |
+| One-center coefficients | 1e-8 |
+| Energies | 5e-9 Ry, absolute |
+| Hartree energy of two densities | 1e-10 |
+| Integrals of the change of the potential | 1e-7 |
+
+Except for the energies, a value passes if it differs from the reference by at most the limit times `1 + abs(reference)`. The limits were fixed before the first run, and the tool records the reason for each. With GNU Fortran 10.3.0 and Rust 1.98.1, all 299,922 values passed in each of the four build pairs, and between 264,066 and 275,662 of them agreed bit for bit. The largest differences were 1.7e-13 Ry in the energies, 7.8e-14 in the one-center coefficients, 6.4e-13 in the integrals of the change of the potential, 1.1e-13 in the Hartree energy of two densities, 1.4e-9 in the slopes and below 3.3e-15 in the grids, matrices and occupations. The records have no operation that exchanges the two spin channels. Noncollinear magnetization, meta-GGA functionals and exact exchange are outside the comparison.
 
 ## Interpreting a strict failure
 
