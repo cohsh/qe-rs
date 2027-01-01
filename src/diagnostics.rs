@@ -116,6 +116,21 @@ impl QeError {
     }
 }
 
+/// The UPF and XClib libraries terminate without a CRASH file.
+pub fn library_stop(
+    error: &(dyn std::error::Error + 'static),
+    output: &mut impl std::io::Write,
+    diagnostics: &mut impl std::io::Write,
+) -> Option<std::io::Result<u8>> {
+    use crate::xc::dft_setting_routines::XcSettingsError;
+    let stdout = if let Some(XcSettingsError::Stop(stop)) = error.downcast_ref() {
+        &stop.stdout
+    } else {
+        &error.downcast_ref::<crate::upf::error::UpfStop>()?.stdout
+    };
+    Some(stop_one(output, diagnostics, stdout, None))
+}
+
 /// Only the serial errore handler writes a CRASH file before STOP 1.
 pub(crate) fn stop_one(
     output: &mut impl std::io::Write,

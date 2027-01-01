@@ -8,7 +8,7 @@
 
 use super::{
     dft_setting_params::notset,
-    dft_setting_routines::XcSettings,
+    dft_setting_routines::{XcSettings, XcSettingsError},
     qe_dft_list::{ncc, ngcc, ngcx, nmeta, nxc},
 };
 use crate::{
@@ -128,7 +128,15 @@ impl Funct {
             // XClib retains its own stream, including records before STOP.
             let first = self.xc_lib.stdout.len();
             let result = self.xc_lib.xclib_set_dft_from_name(dftout_loc);
-            output.write_all(&self.xc_lib.stdout[first..])?;
+            let messages = &self.xc_lib.stdout[first..];
+            // The program entry emits the terminal record once, after any
+            // preceding information messages.
+            output.write_all(match &result {
+                Err(XcSettingsError::Stop(stop)) => messages
+                    .strip_suffix(stop.stdout.as_slice())
+                    .ok_or("missing XClib stop record")?,
+                _ => messages,
+            })?;
             result?;
             if label == b"BEEF_LXC" {
                 self.inlc = 2;
@@ -275,4 +283,27 @@ fn matching(dft: &[u8], n: usize, name: &[[u8; 4]], output: &mut impl Write) -> 
         .into());
     }
     Ok(matching as i32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_libxc_reports_one_stop_with_the_settings_diagnostic() {
+        let mut funct = Funct::default();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let error = funct.set_dft_from_name(b"SCAN", &mut out).unwrap_err();
+        let status = crate::diagnostics::library_stop(error.as_ref(), &mut out, &mut err);
+        assert_eq!(status.unwrap().unwrap(), 1);
+        assert_eq!(err, b"STOP 1\n");
+        assert_eq!(out, funct.xc_lib.stdout);
+        assert_eq!(
+            String::from_utf8(out)
+                .unwrap()
+                .matches("stopping ...")
+                .count(),
+            1
+        );
+    }
 }

@@ -372,7 +372,10 @@ pub(super) mod tests {
         let Err(error) = read(" &input zed=2 config='1s2' dx=0.001 /\n") else {
             panic!("the grid is too large");
         };
-        assert_eq!(error.to_string(), "do_mesh: ndmx is too small (1)");
+        let stop = error.downcast_ref::<crate::upf::error::UpfStop>().unwrap();
+        assert_eq!(stop.routine, b"do_mesh");
+        assert_eq!(stop.message, b"ndmx is too small");
+        assert_eq!(stop.code, 1);
         // Pseudopotentials stop explicitly after the common settings.
         assert!(read(" &input zed=2 iswitch=3 config='1s2' /\n").is_err());
     }

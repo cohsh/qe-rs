@@ -436,7 +436,17 @@ pub(super) fn orbital_density(psi: &[Vec<f64>; 2], i: usize, small: bool) -> f64
 /// The fatal errors of the module radial_grids stop the program.
 pub(super) fn fatal(error: RadialError) -> Box<dyn Error> {
     match error {
-        RadialError::Qe(error) => error.into(),
+        RadialError::Qe(error) => {
+            // All these calls use upf_error, which does not write CRASH.
+            match crate::upf::error::upf_error(
+                error.routine.as_bytes(),
+                error.message.as_bytes(),
+                error.code,
+            ) {
+                Err(stop) => stop.into(),
+                Ok(()) => error.into(),
+            }
+        }
         error => error.into(),
     }
 }

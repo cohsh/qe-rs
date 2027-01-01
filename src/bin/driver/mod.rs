@@ -1,6 +1,5 @@
 //! Serial stream and exit handling for the interactive QE utilities.
-use qe_rs::diagnostics::{QeError, Stop};
-use qe_rs::upf::error::UpfStop;
+use qe_rs::diagnostics::{QeError, Stop, library_stop};
 use std::io::{self, StderrLock, StdinLock, StdoutLock};
 use std::process::ExitCode;
 
@@ -19,8 +18,9 @@ pub fn run(
         Err(error) => {
             let stopped = if let Some(qe) = error.downcast_ref::<QeError>() {
                 qe.serial_stop(&mut output, &mut diagnostics)
-            } else if let Some(stop) = error.downcast_ref::<UpfStop>() {
-                stop.serial_stop(&mut output, &mut diagnostics)
+            } else if let Some(status) = library_stop(error.as_ref(), &mut output, &mut diagnostics)
+            {
+                status
             } else if let Some(stop) = error.downcast_ref::<Stop>() {
                 if !stop.0.is_empty() {
                     eprintln!("{stop}");

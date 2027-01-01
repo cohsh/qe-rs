@@ -33,7 +33,10 @@ pub fn open_input_file(
     if name.is_empty() {
         stream::prompt(output, b"     Waiting for input...\n")?;
         let mut bytes = Vec::new();
-        input.read_to_end(&mut bytes)?;
+        if input.read_to_end(&mut bytes).is_err() {
+            writeln!(output, "open_input_file: fatal error opening input_tmp.in")?;
+            return Ok(None);
+        }
         let mut records = RecordFile::from_bytes(&bytes);
         bytes.clear();
         while let Some(line) = records.read_record() {
