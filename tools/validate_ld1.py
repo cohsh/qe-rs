@@ -63,6 +63,7 @@ from functools import partial
 import math
 from pathlib import PurePosixPath
 import re
+import shlex
 from typing import NamedTuple
 
 import oracle
@@ -164,6 +165,9 @@ CASES = {
 # The input of the original for the coefficient C6, and its settings that keep the grid.
 WITHOUT_C6 = "without_c6.in"
 SAME_GRID = dict(vdw=False, xmin=-7.0, dx=0.0125)
+FREQUENCIES = 231
+FREQUENCY_VALUES = 2 * FREQUENCIES
+TABLES_C6 = ("freq-pol.dat", "freq-pol-dft.dat")
 # Functionals of the cases with two spins that have gradient corrections.
 GRADIENT = ("PBE", "BLYP")
 
@@ -317,7 +321,7 @@ def counts(case, text):
     if given["vdw"]:
         # Three values of each method, and a table of 231 frequencies. The lowest level of krypton
         # does not fit into its format.
-        found.update(c6=2 * 3 + 2 * 231, c6_levels=len(printed) - (given["zed"] == 36))
+        found.update(c6=2 * 3 + FREQUENCY_VALUES, c6_levels=len(printed) - (given["zed"] == 36))
     return found
 
 
@@ -368,11 +372,11 @@ def completed(files, samples):
                     "freq-pol.dat": table, "freq-pol-dft.dat": table}
 
 
-def execute(name, exe, reference, work, files, env):
+def execute(name, exe, reference, work, files, env, *, direct_c6=False):
     program, label = (exe.with_name("ld1.x"), "LD1") if reference else (exe, None)
     if CASES[name].stdin:
         return phonon_text.observe(program, label, work, env, files["ld1.in"].decode())
-    if not reference or WITHOUT_C6 not in files:
+    if not reference or direct_c6 or WITHOUT_C6 not in files:
         return phonon_text.observe(program, label, work, env, "", args=("-in", "ld1.in"))
     found = phonon_text.observe(program, label, work, env, "", args=("-in", WITHOUT_C6))
     return dict(found, files=completed(found["files"], files))
@@ -381,19 +385,23 @@ def execute(name, exe, reference, work, files, env):
 DATE = re.compile(r'(Generation date: |date=")[ \d]\d[A-Z][a-z]{2}\d{4}')
 ENERGY = re.compile(r"(?m)^( {5}(?:Etot =|Exc  =|Esicxc=|Esictot=|tot-Exc=|int-Exc=)) +\S+ Ry, +\S+ Ha, +\S+ eV$")
 CHANGE = re.compile(r"(?m)^( Vpot-Vnew)[ \d.]+(?:E-\d{3} *)?$")
+# The diagnostic reads a fresh run instead of the published C6 output.
+# Its uninitialized second spin can also produce a nonfinite diagnostic.
+DIRECT_CHANGE = re.compile(r"(?m)^( Vpot-Vnew) *[+-]?(?:\d+(?:\.\d*)?(?:[ED][+-]?\d+)?|NaN|Infinity) *$")
 C6_LEVEL = re.compile(r"(?: [ \d]\d){4} ")
 OVERFLOW = re.compile(rf"(?m)^({C6_LEVEL.pattern} *\S+?)\*{{10}}")
 
 
-def comparable(name, text, undefined):
+def comparable(name, text, undefined, *, direct_c6=False):
     """Replace dates and undefined numbers by their descriptions."""
     if name.endswith(".UPF"):
         return DATE.sub(r"\1date", text)
-    if name == "freq-pol-dft.dat":
+    if name == "freq-pol-dft.dat" and not direct_c6:
         return POLARIZABILITY.sub("polarizable", text)
     if name != "stdout":
         return text
-    text = OVERFLOW.sub(r"\1 too large", CHANGE.sub(r"\1 undefined", text))
+    change = DIRECT_CHANGE if direct_c6 else CHANGE
+    text = OVERFLOW.sub(r"\1 too large", change.sub(r"\1 undefined", text))
     return ENERGY.sub(r"\1 undefined", text) if undefined else text
 
 
@@ -429,13 +437,20 @@ def kind(name, tag, line):
 HEADING = re.compile(r"     dft =(.*?)   lsd =(\d)")
 
 
-def judge(check, _, left, right):
+def judge(check, _, left, right, *, direct_c6=False):
     heading = HEADING.search(left["stdout"])
     functional, lsd = (heading[1], int(heading[2])) if heading else ("", 0)
     rules = OPTIMIZED_RULES if functional in ("OEP", "KLI") else RULES
+    undefined = undefined_energies(functional, lsd)
     for name in left:
-        sides = [comparable(name, side[name], undefined_energies(functional, lsd)) for side in (left, right)]
+        sides = [comparable(name, side[name], undefined, direct_c6=direct_c6) for side in (left, right)]
+        before = check.counts.get("c6", 0)
         phonon_text.compare_lines(check, name, *sides, kind, rules)
+        if direct_c6 and name in TABLES_C6:
+            measured = check.counts.get("c6", 0) - before
+            # Each table has a header, a blank line and one record per frequency.
+            phonon_text.exact(check, name, (FREQUENCIES + 2, FREQUENCY_VALUES),
+                              (len(sides[0].splitlines()), measured))
 
 
 def coverage(report):
@@ -443,6 +458,70 @@ def coverage(report):
     values = report["expected_values"]
     expected = {name: (case.exit, values.get(name)) for name, case in CASES.items()}
     return values.keys() == CASES.keys() and phonon_text.coverage(report, expected, ("ld1",))
+
+
+# Only this optional diagnostic changes the provider and the C6 reference.
+# Retain the original sources and outputs for the required comparison.
+PINNED_LINEAR_ALGEBRA = (
+    *(f"external/lapack/BLAS/SRC/{name}.f" for name in ("ddot", "dscal", "dtrsm", "dgemm", "idamax", "dger")),
+    *(f"external/lapack/SRC/{name}.f" for name in ("dgetrf2", "dgetrf", "dgetrs", "dgesv", "dlaswp")),
+)
+
+
+def return_derivative(text):
+    """Expose the computed derivative through the explicit optional-argument interface."""
+    for before, after in (
+        ("only : xclib_set_threshold, xclib_dft_is", "only : xclib_set_threshold, xclib_dft_is, dmxc"),
+        ("   deallocate( rho_d, dvxc_d )", "   dvxc(:) = dvxc_d(:,1,1)\n   deallocate( rho_d, dvxc_d )"),
+    ):
+        if text.count(before) != 1:
+            raise ValueError("unexpected dvxc_dn source")
+        text = text.replace(before, after)
+    return text
+
+
+def atomic_reference(compiler, source, root, env, opt, report, exe, record):
+    """Relink the prepared objects, first reproducing the unmodified executable."""
+    tree = exe.parent.parent
+    obj = tree / "atomic/src"
+    work = root / ("atomic-" + opt)
+    work.mkdir()
+    makefile = "atomic/src/Makefile"
+    if (obj / "Makefile").read_bytes() != oracle.pinned_blob(source, makefile):
+        raise ValueError("changed atomic Makefile")
+    recipe = "objects:\n\t@echo $(LDFLAGS) ld1.o $(LD1OBJS) $(LD1MODS) $(QEMODS) $(QELIBS)\n"
+    result = oracle.run(["make", "--no-print-directory", "-s", "-f", "Makefile", "-f", "-", "objects"],
+                        obj, recipe, env=env)
+    args = shlex.split(result.stdout)
+    baseline = work / "original"
+    oracle.compile_program(compiler, obj, args, env, (), baseline)
+    if oracle.sha(baseline.read_bytes()) != record["ld1"]:
+        raise ValueError("atomic objects do not reproduce the prepared ld1.x")
+    sources = ("atomic/src/c6_tfvw.f90", "atomic/src/lschps.f90", *PINNED_LINEAR_ALGEBRA)
+    c6, solver, *algebra = oracle.stage_sources(source, work, sources, report)
+    patched = work / "return_derivative.f90"
+    patched.write_text(return_derivative((work / c6).read_text()))
+    flags = ["-" + opt, *oracle.FP_FLAGS, "-cpp", "-ffree-line-length-none"]
+    includes = ["-I" + str(tree / path) for path in ("Modules", "UtilXlib", "XClib", "upflib", "atomic/src")]
+    for unit, path, options in (("c6_tfvw.o", patched, []), ("lschps.o", work / solver, ["-fno-tree-vectorize"])):
+        if args.count(unit) != 1:
+            raise ValueError(f"unexpected atomic object list for {unit}")
+        oracle.run([compiler, *flags, *includes, *options, "-c", path, "-o", unit], work, env=env)
+        args[args.index(unit)] = str(work / unit)
+    program = work / "ld1.x"
+    oracle.compile_program(compiler, obj, [*(work / f for f in algebra), *args], env, flags, program)
+    return program, dict(configure=flags[1:], ld1=oracle.sha(program.read_bytes()), original=record["ld1"],
+                         lschps_flags=["-fno-tree-vectorize"], modified_c6_sha256=oracle.sha(patched.read_bytes()))
+
+
+def direct_coverage(extra, report):
+    """Require both frequency tables, each with two values at every frequency."""
+    values = extra["expected_values"] = {k: v.copy() for k, v in report["expected_values"].items()}
+    for name, files in report["inputs"].items():
+        if WITHOUT_C6 in files:
+            values[name]["c6"] += FREQUENCY_VALUES
+            values[name].update(dict.fromkeys(TABLES_C6, 1))
+    return coverage(extra)
 
 
 def main():
@@ -456,6 +535,10 @@ def main():
         execute=execute,
         compare=partial(phonon_text.compare_runs, judge=judge),
         atomic=("ld1",),
+        diagnostic=pw_reference.Diagnostic(
+            "atomic", atomic_reference, partial(execute, direct_c6=True),
+            partial(phonon_text.compare_runs, judge=partial(judge, direct_c6=True)), direct_coverage,
+        ),
     )
 
 

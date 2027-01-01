@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from typing import Callable, NamedTuple
 
 if __name__ == "__main__" and sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -111,8 +112,18 @@ def prepared(source, root, env, optimization, *, phonon=(), atomic=()):
     return exe, record
 
 
+class Diagnostic(NamedTuple):
+    """A separate reference for the same inputs and the same Rust observations."""
+
+    label: str
+    build: Callable
+    execute: Callable
+    compare: Callable
+    coverage: Callable
+
+
 def compare_programs(validator, description, *, tools, inputs, acceptance, driver, execute, compare,
-                     phonon=(), atomic=(), builder=None):
+                     phonon=(), atomic=(), builder=None, diagnostic=None):
     """Run every input through both reference builds and the selected Rust profiles.
 
     `inputs(source, report)` returns the files of each case by name. Each run starts in a
@@ -125,6 +136,9 @@ def compare_programs(validator, description, *, tools, inputs, acceptance, drive
     digest of each program.
     """
     parser = oracle.comparison_parser(description)
+    if diagnostic:
+        parser.add_argument("--diagnose", action="store_true",
+                            help=f"also run the {diagnostic.label} diagnostic without changing acceptance")
     args, source, compiler, env = oracle.prepare(parser, serial=True, c_locale=True)
     files = sorted(str(p.relative_to(oracle.PROJECT)) for p in (oracle.PROJECT / "src").rglob("*.rs"))
     report = oracle.metadata(compiler, env, validator, files)
@@ -143,33 +157,62 @@ def compare_programs(validator, description, *, tools, inputs, acceptance, drive
     with tempfile.TemporaryDirectory(prefix="qe-rs-pw-") as folder:
         root = Path(folder)
 
-        def run(name, exe, reference):
+        def run(name, exe, reference, action=execute):
             with tempfile.TemporaryDirectory(dir=root) as tmp:
                 work = Path(tmp)
                 for filename, data in samples[name].items():
                     (work / filename).write_bytes(data)
-                result = execute(name, exe, reference, work, samples[name], env)
+                result = action(name, exe, reference, work, samples[name], env)
                 if any((work / f).read_bytes() != v for f, v in samples[name].items()):
                     raise ValueError("calculation changed its input")
                 return result
 
-        compiled = {}
-        expected = {}
-        for opt in ("O0", "O3"):
-            if builder:
-                exe, record = builder(compiler, source, root, env, opt, report)
-            else:
-                exe, record = prepared(source, root, env, opt, phonon=phonon, atomic=atomic)
-            report["reference_builds"][opt] = record
-            key = "-" + opt
-            compiled[key] = (exe, [key, *record["configure"]])
-            expected[key] = oracle.map_cases(lambda name: run(name, exe, True), samples, env)
-        for profile in args.profiles:
-            # A comparison of several programs starts with the first one and finds the others beside it.
-            exe, *_ = [oracle.build_rust(oracle.PROJECT, profile, name, env)
-                       for name in oracle.PROBES[oracle.driver_id(validator)]]
-            got = oracle.map_cases(lambda name: run(name, exe, False), samples, env)
-            oracle.compare_profile(report, profile, compiled, samples, expected, got, compare)
+        originals = {}
+        observations = {}
+        diagnose = diagnostic and args.diagnose
+
+        def compare_set(target, action, judge):
+            compiled = {}
+            expected = {}
+            for opt in ("O0", "O3"):
+                if target is report:
+                    if builder:
+                        exe, record = builder(compiler, source, root, env, opt, report)
+                    else:
+                        exe, record = prepared(source, root, env, opt, phonon=phonon, atomic=atomic)
+                    originals[opt] = exe, record
+                else:
+                    exe, record = diagnostic.build(compiler, source, root, env, opt, target, *originals[opt])
+                target["reference_builds"][opt] = record
+                key = "-" + opt
+                compiled[key] = (exe, [key, *record["configure"]])
+                expected[key] = oracle.map_cases(lambda name: run(name, exe, True, action), samples, env)
+
+            for profile in args.profiles:
+                if target is report:
+                    # Programs in a group find the other executables beside the first one.
+                    exe, *_ = [oracle.build_rust(oracle.PROJECT, profile, name, env)
+                               for name in oracle.PROBES[oracle.driver_id(validator)]]
+                    got = oracle.map_cases(lambda name: run(name, exe, False), samples, env)
+                    if diagnose:
+                        observations[profile] = got
+                else:
+                    got = observations[profile]
+                oracle.compare_profile(target, profile, compiled, samples, expected, got, judge)
+
+        compare_set(report, execute, compare)
+        if diagnose:
+            extra = dict(required=False, passed=False, complete=False, cases=len(samples),
+                         comparisons=[], reference_builds={}, source_sha256={})
+            report["reference_variants"] = {diagnostic.label: extra}
+            try:
+                compare_set(extra, diagnostic.execute, diagnostic.compare)
+                covered = diagnostic.coverage(extra, report)
+                extra["complete"] = covered and len(extra["comparisons"]) == 2 * len(args.profiles)
+                extra["passed"] = extra["complete"] and all(row["failed_cases"] == 0 for row in extra["comparisons"])
+            except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
+                # Retain the ordinary comparison even with an incomplete prepared tree.
+                extra["error"] = str(error)
     return oracle.finish(args, report)
 
 

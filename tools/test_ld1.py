@@ -5,10 +5,13 @@ from functools import partial
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import oracle
 import phonon_text
+import pw_reference
 import validate_ld1 as ld1
 
 
@@ -159,6 +162,21 @@ class Inputs(unittest.TestCase):
 
 
 class TextComparison(unittest.TestCase):
+    def test_direct_comparison_includes_the_dft_frequency_table(self):
+        name = "freq-pol-dft.dat"
+        table = TABLE + (TABLE.splitlines()[-1] + "\n") * 230
+        original = {"stdout": "", name: table}
+        changed = original | {name: table.replace("2.991687", "2.999999")}
+        for direct in (False, True):
+            check = oracle.Tally({})
+            ld1.judge(check, "c6", original, changed, direct_c6=direct)
+            self.assertEqual(check.failed, direct)
+            self.assertEqual(check.counts.get("c6", 0), 462 if direct else 0)
+        incomplete = original | {name: TABLE}
+        check = oracle.Tally({})
+        ld1.judge(check, "c6", incomplete, incomplete, direct_c6=True)
+        self.assertEqual(check.first_difference["field"], name)
+
     def test_lines_and_files_select_the_rules(self):
         levels = "-70.1435       -35.0717      -954.3505"
         for name, tag, line, kind in (
@@ -245,6 +263,11 @@ class TextComparison(unittest.TestCase):
         self.assertEqual(text, f"     Etot = undefined\n{ENERGY.format('Encl =', -1, 2, 3)}     tot-Exc= undefined\n")
         self.assertEqual(ld1.comparable("stdout", energies, False), energies)
         self.assertEqual(ld1.comparable("stdout", " Vpot-Vnew  7.803076953025910E-008\n", False), " Vpot-Vnew undefined\n")
+        for value in ("NaN", "-Infinity", "1.00E+012"):
+            line = f" Vpot-Vnew {value}\n"
+            self.assertEqual(ld1.comparable("stdout", line, False), line)
+            self.assertEqual(ld1.comparable("stdout", line, False, direct_c6=True), " Vpot-Vnew undefined\n")
+        self.assertEqual(ld1.comparable("stdout", " Vpot-Vnew extra\n", False), " Vpot-Vnew extra\n")
         self.assertEqual(ld1.comparable("stdout", "  1  1  0  1   2.00000**********    0\n", False),
                          "  1  1  0  1   2.00000 too large    0\n")
         header = 'Generation date:  1Jan2027\n date=" 1Jan2027"\n'
@@ -296,7 +319,7 @@ class Runs(unittest.TestCase):
               "text = pathlib.Path(sys.argv[2]).read_text() if sys.argv[1:] else sys.stdin.read()\n"
               "pathlib.Path('vx.pot').write_text(text.upper())\n")
 
-    def run_program(self, name, reference, files, script):
+    def run_program(self, name, reference, files, script, **options):
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder) / "work"
             work.mkdir()
@@ -305,7 +328,8 @@ class Runs(unittest.TestCase):
             program = Path(folder) / ("ld1.x" if reference else "ld1")
             program.write_text(f"#!{sys.executable}\n{self.SCRIPT}{script}")
             program.chmod(0o700)
-            return ld1.execute(name, program.with_name("other.x") if reference else program, reference, work, files, None)
+            return ld1.execute(name, program.with_name("other.x") if reference else program,
+                               reference, work, files, None, **options)
 
     def test_a_run_reads_its_file_or_the_standard_input(self):
         files = {"ld1.in": b"&input /\n"}
@@ -323,11 +347,75 @@ class Runs(unittest.TestCase):
         self.assertEqual(found, dict(exit=0, files={
             "stdout": "Reading ld1.in\n" + REVISED, "vx.pot": "WITHOUT C6\n", "freq-pol.dat": table,
             "freq-pol-dft.dat": table}))
+        direct = self.run_program("c6_ne_noc", True, files, script, direct_c6=True)
+        self.assertEqual(direct, dict(exit=0, files={"stdout": "Reading ld1.in\n", "vx.pot": "WITH C6\n"}))
         found = self.run_program("c6_ne_noc", False, files, "print('Reading ' + sys.argv[2])\n")
         self.assertEqual(found, dict(exit=0, files={"stdout": "Reading ld1.in\n", "vx.pot": "WITH C6\n"}))
 
+    def test_diagnostic_reuses_rust_and_cannot_replace_the_reference(self):
+        compare = partial(phonon_text.compare_runs, judge=ld1.judge)
+
+        def compiled(*args):
+            return Path("ld1.x"), dict(configure=[])
+
+        def missing(*args):
+            raise ValueError("missing objects")
+
+        for mode in ("off", "match", "different", "unavailable"):
+            args = SimpleNamespace(diagnose=mode != "off", profiles=("debug", "release"), report=None)
+            report = dict(comparison_tools_sha256={})
+            rust = []
+
+            def execute(name, exe, reference, work, files, env):
+                if reference:
+                    return observation(steps=45)
+                rust.append(exe)
+                return observation()
+
+            extra = pw_reference.Diagnostic("test", missing if mode == "unavailable" else compiled,
+                                            execute if mode == "different" else lambda *args: observation(),
+                                            compare, lambda *args: True)
+            with (patch.object(oracle, "prepare", return_value=(args, None, None, {})),
+                  patch.object(oracle, "metadata", return_value=report),
+                  patch.object(oracle, "pinned_blob", return_value=b"source"),
+                  patch.object(oracle, "build_rust", side_effect=lambda repo, profile, *rest: profile),
+                  patch.object(oracle, "write_report", return_value=1)):
+                pw_reference.compare_programs(
+                    ld1.__file__, "test", inputs=lambda *args: {"ar": {}}, tools=(), driver="ld1",
+                    acceptance={}, builder=compiled, execute=execute, compare=compare, diagnostic=extra)
+            self.assertEqual(rust, list(args.profiles))
+            self.assertFalse(report["passed"])
+            self.assertEqual([row["failed_cases"] for row in report["comparisons"]], [1] * 4)
+            self.assertEqual("reference_variants" in report, args.diagnose)
+            if args.diagnose:
+                variant = report["reference_variants"]["test"]
+                self.assertEqual(variant["passed"], mode == "match")
+                self.assertEqual(variant["complete"], mode != "unavailable")
+                self.assertEqual("error" in variant, mode == "unavailable")
+
 
 class Coverage(unittest.TestCase):
+    def test_direct_counts_do_not_modify_the_original_requirements(self):
+        ordinary = dict(expected_values={"a": {"c6": 468}, "b": {"c6": 0}},
+                        inputs={"a": {ld1.WITHOUT_C6: "hash"}, "b": {}})
+        extra = {}
+        with patch.object(ld1, "coverage", return_value=False) as check:
+            self.assertFalse(ld1.direct_coverage(extra, ordinary))
+            check.assert_called_once_with(extra)
+        self.assertEqual(extra["expected_values"], {"a": {"c6": 930, "freq-pol.dat": 1, "freq-pol-dft.dat": 1},
+                                                    "b": {"c6": 0}})
+        self.assertEqual(ordinary["expected_values"]["a"]["c6"], 468)
+
+    def test_derivative_change_requires_both_unique_statements(self):
+        use = "use xc_lib, only : xclib_set_threshold, xclib_dft_is\n"
+        free = "   deallocate( rho_d, dvxc_d )\n"
+        changed = ld1.return_derivative(use + free)
+        self.assertIn("xclib_dft_is, dmxc\n", changed)
+        self.assertIn("dvxc(:) = dvxc_d(:,1,1)\n" + free, changed)
+        for text in (use, free, use + free * 2, use * 2 + free):
+            with self.assertRaisesRegex(ValueError, "unexpected dvxc_dn"):
+                ld1.return_derivative(text)
+
     def test_every_case_needs_all_its_values_from_the_reference_program(self):
         values = {name: {} if case.exit else dict(levels=3, waves=9) for name, case in ld1.CASES.items()}
 

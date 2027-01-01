@@ -501,6 +501,27 @@ In a diagnostic, relinking the original atomic objects with the pinned LAPACK di
 
 The Mg conversion chain and the B–Mg mixture reproduced both streams and the output files under the stated date rule. In the four Gaussian cases, the original at `-O3` reported end of file while reading `rhoatom.dat`. At `-O0` these cases agreed. Neither `hgh2qe` nor `casino2upf` has a successful conversion verified across all four pairs.
 
+### Separating arithmetic and reference effects
+
+For an additional atomic comparison, keep the prepared `--atomic` builds, including their object files, in place. Use the same GNU Fortran compiler and a new report path.
+
+```sh
+python3 -B tools/validate_ld1.py --source "$QE_REFERENCE" --diagnose \
+  --workers-per-case 4 --report "$RESULTS/atomic-comparison.json"
+```
+
+The command first runs the ordinary comparison. Its exit status and top-level `passed` still describe the original builds. Inspect `reference_variants.atomic` separately. The diagnostic relinks the unchanged objects and requires the recorded digest of `ld1.x` before making any substitutions. It uses the same Rust observations, inputs, iteration checks and numerical tolerances. All substitute sources and executables stay in a separate temporary directory.
+
+With GNU Fortran 10.3.0 and Rust 1.98.1 all 71 inputs met the diagnostic criteria for each of the four build pairs. The ordinary comparison retained the same 19 differences in each pair. The additional results establish agreement only under the combined changes below.
+
+Three changes isolate differences seen with GNU Fortran 10.3.0.
+
+* The diagnostic links the pinned dot product and the dense solve used by the radial polynomial fit, including their BLAS and LAPACK dependencies, before OpenBLAS. With the pinned dot product alone, the first twenty mixing inputs and outputs matched for Ar and Cu. For H and He the first difference already occurred in the output potential before the first dot product. Including the dense solve removed that difference.
+* The reference recompiles only `lschps.f90` with `-fno-tree-vectorize`. With the pinned linear algebra, replacing that object alone removed the remaining differences in the `-O3` checks of `f`, `cu_units` and `fe_default` against the release build.
+* A **modified reference** imports the explicit `dmxc` interface in `dvxc_dn` and copies its computed derivative to `dvxc` before deallocation. It computes C6 directly. Each of the TFvW and DFT tables must have 231 frequency rows and 462 polarizability values. The original comparison continues to use the published example data.
+
+For the separate `hgh2qe` investigation, the GNU Fortran front-end dump at `-O3` showed a transfer of an array section in place of the implied loop in `interpolate`, followed by the assignment `ir=j`. Adding `-fno-frontend-optimize` to this original program alone restored agreement for all seven inputs against both Rust profiles. Disabling tree vectorization alone left the four read failures unchanged. The default comparison keeps the original flags.
+
 ## Interpreting a strict failure
 
 In `rgen`, check the original Fortran comparison between optimisation levels before attributing a bit difference to Rust. A compiler may dispatch matrix multiplication to its runtime at one level and inline it at another. The report includes digests of the complete output records and a separate diagnostic build. Neither changes the acceptance criterion. The `default_agreement` counts distinguish a Rust result that matches one original build from one that differs from both. Two additional `matmul_diagnostics` inputs exercise the centering and reconstruction steps separately.
