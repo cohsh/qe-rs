@@ -112,6 +112,16 @@ class PlaneWavePlan(unittest.TestCase):
 
 
 class CrystalPlan(unittest.TestCase):
+    def test_paw_and_radial_changes_reach_their_callers(self):
+        plan = occupations.plan(["src/pw/paw_onecenter.rs"], scope="crystal")
+        self.assertEqual(plan, occupations.plan(["upflib/paw_variables.f90"], scope="crystal"))
+        self.assertEqual(plan["waves"][:3], [["paw"], ["mix"], ["scf"]])
+        self.assertEqual(plan["suggested_cases"], ["crystal", "paw", "scf"])
+        for path in ("src/upf/radial.rs", "Modules/radial_gradients.f90"):
+            shared = occupations.plan([path], scope="crystal")
+            self.assertTrue({"crystal", "paw", "ld1"} <= set(shared["suggested_cases"]))
+        self.assertIn("upfconv", occupations.plan(["upflib/radial_grids.f90"], scope="crystal")["suggested_cases"])
+
     def test_indefinite_solve_reaches_mixing_and_forces(self):
         plan = occupations.plan(["src/lapack/indefinite.rs"], scope="crystal")
         self.assertEqual(plan["waves"][:3], [["factor"], ["mix"], ["scf"]])

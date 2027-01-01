@@ -89,6 +89,15 @@ def crystal_groups():
         groups[name] = (output, (*original, *routines), (*predecessors, *depends), (*required, *checks))
 
     groups.update({
+        "mesh": ("src/upf/radial.rs", ("do_mesh", "hartree", "series"),
+                 (), ("ld1", "upfconv", "upf")),
+        "radial_gradient": ("src/upf/radial_gradients.rs", ("radial_gradient", "fit_pol"),
+                            (), ("ld1",)),
+        "paw": (("src/pw/paw_init.rs", "src/pw/paw_onecenter.rs", "src/pw/paw_symmetry.rs",
+                 "src/pw/paw_variables.rs", "src/pw/d_matrix.rs", "src/pw/add_paw_to_deeq.rs"),
+                ("PAW_init_onecenter", "PAW_potential", "PAW_ddot", "PAW_symmetrize_ddd",
+                 "d_matrix", "add_paw_to_deeq"),
+                ("mesh", "radial_gradient", "pbe", "symmetry"), ("paw", "crystal")),
         "namelists": ("src/pw/read_namelists_module.rs", ("read_namelists",), (),
                       ("crystal", "ibrav2cell", "pwi2xsf")),
         "symmetry": (("src/pw/symm_base.rs", "src/pw/symme.rs"),
@@ -137,14 +146,14 @@ def crystal_groups():
     extend("symmetry", ("copy_sym", "is_group", "mcm", "symmatrix", "checkallsym"))
     extend("atomic", ("set_rhoc",), ("core",))
     extend("rho", ("rho_g2r_Nspin", "rho_r2g_Nspin"))
-    extend("radial", ("dvloc_of_g", "interp_dvloc"))
+    extend("radial", ("dvloc_of_g", "interp_dvloc"), ("mesh",))
     extend("projectors", ("gen_us_dj", "gen_us_dy", "gen_us_dj_base", "gen_us_dy_base", "dylmr2"))
     extend("forces", ("force_cc",))
     extend("reduced", ("ZHPEVX",), ("transforms",), ("w90_localisation",))
     extend("davidson", ("rotate_wfc_k",))
     extend("electrons", ("setup", "init_wfc", "rotate_wfc", "non_scf", "c_bands_nscf"),
            ("cards", "random", "spin", "gweights"))
-    extend("mix", depends=("factor",))
+    extend("mix", depends=("factor", "paw"))
     extend("scf", ("compute_magnetization",), ("pbe", "atomic"), ("crystal",))
     return groups
 
@@ -168,7 +177,8 @@ def project_for(scope, mapped):
         for path in paths:
             entry = mapped[path]
             selected = [r for r in entry["translated_routines"] if r in routines]
-            if selected:
+            # Include state-only modules such as paw_variables in both directions.
+            if selected or not entry["translated_routines"]:
                 found.extend(selected)
                 inputs.append(path)
                 sources[path] = entry["source_blob"]
