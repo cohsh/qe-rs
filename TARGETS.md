@@ -17,7 +17,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `KS_Solvers` | 2 / 28 | 7.14% | 1 | 1 | 0 |
 | `LAXlib` | 1 / 39 | 2.56% | 1 | 0 | 0 |
 | `LR_Modules` | 38 / 79 | 48.10% | 12 | 26 | 0 |
-| `Modules` | 41 / 205 | 20.00% | 23 | 13 | 5 |
+| `Modules` | 41 / 205 | 20.00% | 23 | 14 | 4 |
 | `NEB` | 12 / 38 | 31.58% | 12 | 0 | 0 |
 | `PHonon` | 73 / 260 | 28.08% | 21 | 52 | 0 |
 | `PIOUD` | 0 / 22 | 0.00% | 0 | 0 | 0 |
@@ -29,7 +29,7 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `UtilXlib` | 5 / 86 | 5.81% | 1 | 4 | 0 |
 | `XClib` | 23 / 31 | 74.19% | 8 | 11 | 4 |
 | `XSpectra` | 0 / 33 | 0.00% | 0 | 0 | 0 |
-| `atomic` | 52 / 119 | 43.70% | 0 | 0 | 52 |
+| `atomic` | 52 / 119 | 43.70% | 0 | 16 | 36 |
 | `configure` | 0 / 1 | 0.00% | 0 | 0 | 0 |
 | `dev-tools` | 0 / 56 | 0.00% | 0 | 0 | 0 |
 | `dft-d3` | 0 / 7 | 0.00% | 0 | 0 | 0 |
@@ -47,4 +47,4 @@ The [README](README.md#porting-status) tracks executable and library support sep
 | `install` | 0 / 13 | 0.00% | 0 | 0 | 0 |
 | `pseudo` | 0 / 1 | 0.00% | 0 | 0 | 0 |
 | `test-suite` | 0 / 50 | 0.00% | 0 | 0 | 0 |
-| `upflib` | 47 / 61 | 77.05% | 16 | 20 | 11 |
+| `upflib` | 47 / 61 | 77.05% | 16 | 25 | 6 |

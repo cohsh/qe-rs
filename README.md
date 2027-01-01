@@ -19,11 +19,11 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `external/wannier90` | `█▊··················` | 11 / 129 | 8.53% | 9 | 2 | 0 |
 | `CPV` | `██··················` | 12 / 122 | 9.84% | 12 | 0 | 0 |
 | `NEB` | `██████▍·············` | 12 / 38 | 31.58% | 12 | 0 | 0 |
-| `Modules` | `████················` | 41 / 205 | 20.00% | 23 | 13 | 5 |
+| `Modules` | `████················` | 41 / 205 | 20.00% | 23 | 14 | 4 |
 | `FFTXlib` | `███▉················` | 9 / 47 | 19.15% | 4 | 2 | 3 |
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 1 | 4 | 0 |
-| `upflib` | `███████████████▍····` | 47 / 61 | 77.05% | 16 | 20 | 11 |
-| `atomic` | `████████▊···········` | 52 / 119 | 43.70% | 0 | 0 | 52 |
+| `upflib` | `███████████████▍····` | 47 / 61 | 77.05% | 16 | 25 | 6 |
+| `atomic` | `████████▊···········` | 52 / 119 | 43.70% | 0 | 16 | 36 |
 | `XClib` | `██████████████▉·····` | 23 / 31 | 74.19% | 8 | 11 | 4 |
 | `external/lapack` | `████▎···············` | 1,334 / 6,249 | 21.35% | 1314 | 18 | 2 |
 | `Other sources` | `▍···················` | 43 / 2,024 | 2.12% | 16 | 27 | 0 |
@@ -42,11 +42,11 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `dynmat.x` | `PHonon/PH/dynmat.f90` | Yes | Yes |
 | `q2r.x` | `PHonon/PH/q2r.f90` | Yes | Yes |
 | `matdyn.x` | `PHonon/PH/matdyn.f90` | Yes | Yes |
-| `upfconv.x` | `upflib/upfconv.f90` | Yes | No |
-| `virtual_v2.x` | `upflib/virtual_v2.f90` | Yes | No |
+| `upfconv.x` | `upflib/upfconv.f90` | Yes | Yes |
+| `virtual_v2.x` | `upflib/virtual_v2.f90` | Yes | Yes |
 | `casino2upf.x` | `upflib/casino2upf.f90` | Yes | No |
 | `hgh2qe.x` | `upflib/hgh2qe.f90` | Yes | No |
-| `ld1.x` | `atomic/src/ld1.f90` | Yes | No |
+| `ld1.x` | `atomic/src/ld1.f90` | Yes | Yes |
 | `pwi2xsf.x` | `PW/tools/pwi2xsf.f90` | Yes | Yes |
 | `ibrav2cell.x` | `PW/tools/ibrav2cell.f90` | Yes | Yes |
 | `cell2ibrav.x` | `PW/tools/cell2ibrav.f90` | Yes | Yes |
@@ -62,7 +62,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 1505 have numerical comparisons for the mapped scope, 191 have partial checks and 79 have implementation records only.
+Of the mapped files, 1505 have numerical comparisons for the mapped scope, 213 have partial checks and 57 have implementation records only.
 
 <!-- port-status:end -->
 
@@ -223,12 +223,12 @@ For MgO with its cubic symmetry and PBE both programs give the dielectric consta
 
 ## Isolated atoms and pseudopotentials
 
-The experimental `ld1` command reads a QE atomic input from a file or standard input. Use an empty working directory for each run because the program writes its results there. For example, with the pinned checkout described in [Verification](VERIFY.md#source-identity), run the hydrogen calculation as follows.
+The experimental `ld1` command reads a QE atomic input from a file or standard input. Use an empty working directory for each run because the program writes its results there. For example, with the pinned checkout described in [Verification](VERIFY.md#source-identity), run the magnesium calculation as follows.
 
 ```sh
 cargo build --release --locked --offline --bin ld1
 project=$PWD
-mkdir hydrogen && (cd hydrogen && "$project/target/release/ld1" -in "$QE_REFERENCE/atomic/examples/all-electron/h.in")
+mkdir magnesium && (cd magnesium && "$project/target/release/ld1" -in "$QE_REFERENCE/atomic/examples/all-electron/mg.in")
 ```
 
 This path handles the all-electron mode (`iswitch=1`). Pseudopotential testing, generation and LDA-1/2 remain open. The atomic solver can export a bare Coulomb potential. The separate `qe-nc` diagnostic below uses a periodic cell.
@@ -281,6 +281,9 @@ Build these commands with `cargo build --release --locked --offline --bins`. Eac
 | `dynmat` | Read a dynamical matrix file, apply sum rules and the field of a longitudinal mode and write modes, activities and permittivities. |
 | `q2r` | Transform the matrices of a grid of q points to force constants. |
 | `matdyn` | Interpolate frequencies and modes along paths, densities of states and Eliashberg functions from force constants. |
+| `ld1` | Solve the all-electron Mg example and write the levels, energies, wavefunctions and potential. |
+| `upfconv` | Convert the Mg potential in the MgB2 example to schema XML and read it back into UPF v.2. |
+| `virtual_v2` | Mix the norm-conserving B and Mg potentials from the same example with a B fraction of 0.25. |
 | `fqha` | Calculate vibrational free energies from the phonon DOS. |
 
 The program table marks a verified workflow for the stated input domain. Other branches, including the historical nonzero-`ibrav` call in the XSF converter, remain outside the claim.

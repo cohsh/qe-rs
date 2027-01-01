@@ -486,6 +486,21 @@ The [converter comparison](tools/validate_upfconv.py) defines 72 inputs for four
 
 The schema omits the inner radii and polynomial coefficients for ultrasoft augmentation. Converting back to UPF v.2 cannot recover missing coefficients. The Rust writer rejects this case. The virtual crystal command rejects ultrasoft mixtures even when only the second potential is ultrasoft. The original can compare undefined radii when `nqf=0`. The original CASINO converter leaves `l_max_rho` undefined. Rust initializes the output with `reset_upf`. These restrictions and undefined fields limit comparisons even when other parts of the same files agree.
 
+### Results and open differences
+
+With GNU Fortran 10.3.0, OpenBLAS and Rust 1.98.1, the two Rust profiles and the two Fortran optimization levels gave four build pairs. **Both drivers still fail the full comparison.** The counts below require agreement for the same input in all four pairs, including the expected status, files and counts of the specified measurements.
+
+| Driver | Inputs in agreement | Differences |
+| --- | ---: | --- |
+| `ld1` | 52 of 71, including 18 expected stops | 13 cases with differences in iterations, levels or final residual, one with logarithmic derivatives and five with C6 observables |
+| `upfconv` | 64 of 72, including 10 reader probes | One Vanderbilt round trip, one ultrasoft mixture, two CASINO headers and four Gaussian conversions |
+
+For `ld1`, the Mg input by file and by standard input matched for the printed levels, energies and convergence, `ld1.wfc` and `vx.pot`. A separate hydrogen input with `write_coulomb` reproduced `H.UPF` apart from the date. The original example `h.in` with self-interaction correction still gives a different iteration count.
+
+In a diagnostic, relinking the original atomic objects with the pinned LAPACK distribution's `BLAS/SRC/ddot.f` before OpenBLAS changed the iteration and level comparisons. Of eleven inputs (`ar`, `cu`, `f`, `fe`, `h`, `he`, `w`, `u`, `as_dirac`, `too_many_points`, `wrong_radius`), ten originally differed from the release build. With the reference dot product, three still differed at `-O0` and four at `-O3`. Adding the pinned tridiagonal solver did not change those sets. These observations do not replace the OpenBLAS comparisons.
+
+The Mg conversion chain and the B–Mg mixture reproduced both streams and the output files under the stated date rule. In the four Gaussian cases, the original at `-O3` reported end of file while reading `rhoatom.dat`. At `-O0` these cases agreed. Neither `hgh2qe` nor `casino2upf` has a successful conversion verified across all four pairs.
+
 ## Interpreting a strict failure
 
 In `rgen`, check the original Fortran comparison between optimisation levels before attributing a bit difference to Rust. A compiler may dispatch matrix multiplication to its runtime at one level and inline it at another. The report includes digests of the complete output records and a separate diagnostic build. Neither changes the acceptance criterion. The `default_agreement` counts distinguish a Rust result that matches one original build from one that differs from both. Two additional `matmul_diagnostics` inputs exercise the centering and reconstruction steps separately.
