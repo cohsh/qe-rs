@@ -1,5 +1,5 @@
 //! QE 7.6 atomic/src/c6_tfvw.f90, Copyright (C) 2004 PWSCF group.
-//! GPL-2.0-or-later. Rust translation, 2026-12-31.
+//! GPL-2.0-or-later. Rust translation, 2026-12-31. Revised 2027-01-01.
 //!
 //! The coefficient C6 from the response of the density in the Thomas-Fermi
 //! and von Weizsaecker approximation. The point i of the original has the
@@ -13,7 +13,6 @@
 
 use super::{
     ascheq::ascheq,
-    c6_dft::inc_drho_of_r,
     ld1inc::{Ld1inc, LogGrid, points},
 };
 use crate::{
@@ -38,9 +37,8 @@ pub fn c6_tfvw(ld1: &mut Ld1inc, funct: &mut Funct, output: &mut impl Write) -> 
     output.write_all(formatted(title, &[], &[]).as_bytes())?;
     //
     let grid = points(&ld1.grid)?;
-    let rho: Vec<_> = (0..grid.mesh)
-        .map(|i| ld1.rho[0][i] / (fpi * square(grid.r[i])))
-        .collect();
+    let mut rho = ld1.rho[0][..grid.mesh].to_vec();
+    remove_volume_element(&grid.r, &mut rho);
     drop(grid);
     //
     let mesh_save = ld1.grid.mesh;
@@ -112,6 +110,14 @@ pub fn c6_tfvw(ld1: &mut Ld1inc, funct: &mut Funct, output: &mut impl Write) -> 
     drop(grid);
     ld1.grid.mesh = mesh_save;
     Ok(())
+}
+
+/// TFvW converts a copy before counting points. DFT converts the rebuilt
+/// density in place on the shorter grid, after solving for the orbitals.
+pub(super) fn remove_volume_element(r: &[f64], rho: &mut [f64]) {
+    for (i, &r) in r.iter().enumerate() {
+        rho[i] /= fpi * square(r);
+    }
 }
 
 /// The number of points with a density, and one more.
@@ -191,7 +197,7 @@ pub(super) fn polarizability(
     let mut dvscf = dvpot.clone();
     let (mut drho, mut dvhx, mut pp) = (zeros.clone(), zeros.clone(), zeros);
     for iu in 0..=Nu {
-        u += if iu <= 50 { du1 } else { du2 };
+        u += if iu <= Nc { du1 } else { du2 };
         // a constant with single precision
         let beta = f64::from(0.05_f32);
         let mut dalpha = 1.0e99;
@@ -380,6 +386,12 @@ pub fn dvxc_dn(mesh: usize, rho: &[f64], dvxc: &mut [f64], funct: &mut Funct) ->
     Ok(())
 }
 
+/// One contribution to the density. DFT weights each channel before
+/// multiplying by the wavefunctions. TFvW has a single unit weight.
+pub(super) fn density_response(fac: f64, y: f64, dy: Complex64, r: f64, r2: f64) -> f64 {
+    fac * 2.0 * y * dy.re * r / (fpi * r2)
+}
+
 /// compute the first order variation of the density from
 /// the zeroth and first order auxiliary wavefunctions y and dy
 pub fn drho_of_r(
@@ -390,8 +402,9 @@ pub fn drho_of_r(
     dy: &[Complex64],
     drho: &mut [f64],
 ) {
-    drho[..mesh].fill(0.0);
-    inc_drho_of_r(mesh, r, r2, y, dy, 1.0, drho);
+    for i in 0..mesh {
+        drho[i] = density_response(1.0, y[i], dy[i], r[i], r2[i]);
+    }
 }
 
 /// initialize external potential
@@ -559,6 +572,19 @@ mod tests {
     use crate::ph::io_dyn_mat::tests::Scratch;
 
     #[test]
+    fn removing_the_volume_element_changes_the_mesh_cutoff() {
+        let r = [0.5, 1.0, 2.0];
+        let mut rho = [fpi, 2.0e-30, 1.0e-30, 9.0];
+        // DFT counts the radial density, excluding the point at the cutoff.
+        assert_eq!(occupied_mesh(&rho[..r.len()]).unwrap(), 3);
+        remove_volume_element(&r, &mut rho);
+        // TFvW counts the density per unit volume.
+        assert_eq!(occupied_mesh(&rho[..r.len()]).unwrap(), 2);
+        assert_eq!(rho[0], 4.0);
+        assert_eq!(rho[3], 9.0);
+    }
+
+    #[test]
     fn the_response_of_an_oscillator_is_known_for_all_frequencies() {
         // The ground state r exp(-r**2/2) of the potential r**2 has the
         // energy 3. The dipole field changes it by its product with r, a
@@ -724,6 +750,8 @@ mod tests {
         let first = "                   0.0000     5.927388E-01           4.000000E+00";
         let last = "                  50.0000     2.370007E-04           1.599360E-03";
         assert_eq!((lines[2], lines[232]), (first, last));
+        let frequency = |iu: usize| lines[iu + 2].split_whitespace().next().unwrap();
+        assert_eq!([49, 50, 51].map(frequency), ["4.9000", "5.0000", "5.2500"]);
     }
 
     #[test]

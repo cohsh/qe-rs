@@ -1,5 +1,5 @@
 //! QE 7.6 atomic/src/c6_dft.f90, Copyright (C) 2004 PWSCF group.
-//! GPL-2.0-or-later. Rust translation, 2026-12-31.
+//! GPL-2.0-or-later. Rust translation, 2026-12-31. Revised 2027-01-01.
 //!
 //! The coefficient C6 from the response of all states. The point i and the
 //! state n of the original have the indices i-1 and n-1. The parts that it
@@ -12,13 +12,16 @@
 
 use super::{
     ascheq::ascheq,
-    c6_tfvw::{closed_shells, occupied_mesh, polarizability, sternheimer},
+    c6_tfvw::{
+        closed_shells, density_response, occupied_mesh, polarizability, remove_volume_element,
+        sternheimer,
+    },
     ld1inc::{Ld1inc, LogGrid, points},
     new_potential::all_electron_potential,
     scf::charge_density,
 };
 use crate::{
-    constants::{e2, fpi},
+    constants::e2,
     diagnostics::QeError,
     fortran::{
         Complex64, extent,
@@ -27,7 +30,6 @@ use crate::{
         list_read::ListValue::{Integer, Real},
         stream::Result,
     },
-    precision::square,
     upf::radial_grids::ndmx,
     xc::funct::Funct,
 };
@@ -50,12 +52,7 @@ pub fn c6_dft(ld1: &mut Ld1inc, funct: &mut Funct, output: &mut impl Write) -> R
     charge_density(mesh, ld1);
 
     let grid = points(&ld1.grid)?;
-    let mut error = 0.0;
-    for i in 0..mesh {
-        for (rho, rho_save) in ld1.rho.iter().zip(&rho_save) {
-            error += (rho[i] - rho_save[i]).abs() * grid.r2[i] * grid.dx;
-        }
-    }
+    let error = radial_error(&grid, &ld1.rho, &rho_save);
     drop(grid);
 
     if error > 1.0e-8 {
@@ -73,10 +70,7 @@ pub fn c6_dft(ld1: &mut Ld1inc, funct: &mut Funct, output: &mut impl Write) -> R
     all_electron_potential(&rhoc1, &mut vnew, 0, ld1, funct, output)?;
 
     let grid = points(&ld1.grid)?;
-    let mut error = 0.0;
-    for i in 0..mesh {
-        error += (ld1.vpot[0][i] - vnew[0][i]).abs() * grid.r2[i] * grid.dx;
-    }
+    let error = radial_error(&grid, &ld1.vpot[..1], &vnew[..1]);
     writeln!(output, " Vpot-Vnew{}", list_number(error))?;
 
     // All shells are full, and none has a negative occupation.
@@ -107,9 +101,7 @@ pub fn c6_dft(ld1: &mut Ld1inc, funct: &mut Funct, output: &mut impl Write) -> R
     }
 
     //  from now on rho is the REAL rho w/o the volume element
-    for i in 0..mesh {
-        ld1.rho[0][i] /= fpi * square(grid.r[i]);
-    }
+    remove_volume_element(&grid.r, &mut ld1.rho[0]);
 
     let ld1 = &*ld1;
     let mut dy = vec![Complex64::default(); mesh];
@@ -123,6 +115,17 @@ pub fn c6_dft(ld1: &mut Ld1inc, funct: &mut Funct, output: &mut impl Write) -> R
         |u, dvscf, drho| drho_of_states(u, dvscf, ld1, &grid, &vnew, &mut dy, drho),
         output,
     )
+}
+
+/// Sum the defined spin components at each point in the original order.
+fn radial_error(grid: &LogGrid<'_>, left: &[Vec<f64>], right: &[Vec<f64>]) -> f64 {
+    let mut error = 0.0;
+    for i in 0..grid.mesh {
+        for (a, b) in left.iter().zip(right) {
+            error += (a[i] - b[i]).abs() * grid.r2[i] * grid.dx;
+        }
+    }
+    error
 }
 
 /// The change drho of the density for the perturbation dvscf with the
@@ -182,15 +185,46 @@ pub fn inc_drho_of_r(
     drho: &mut [f64],
 ) {
     for i in 0..mesh {
-        drho[i] += fac * 2.0 * y[i] * dy[i].re * r[i] / (fpi * r2[i]);
+        drho[i] += density_response(fac, y[i], dy[i], r[i], r2[i]);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::c6_tfvw::{dv_of_drho, init_dpot};
-    use super::super::ld1inc::tests::bare_atom;
+    use super::super::c6_tfvw::{drho_of_r, dv_of_drho, init_dpot};
+    use super::super::ld1inc::tests::{bare_atom, coulomb_grid};
     use super::*;
+    use crate::constants::fpi;
+
+    #[test]
+    fn tfvw_assigns_the_response_and_dft_adds_each_channel() {
+        let r = [2.0, 4.0];
+        let r2 = [4.0, 16.0];
+        let y = [fpi; 2];
+        let dy = [
+            Complex64 { re: 1.0, im: 7.0 },
+            Complex64 { re: -0.0, im: 3.0 },
+        ];
+        let mut drho = [9.0, 8.0, 7.0];
+        drho_of_r(2, &r, &r2, &y, &dy, &mut drho);
+        assert_eq!(drho, [1.0, 0.0, 7.0]);
+        assert!(drho[1].is_sign_negative());
+
+        inc_drho_of_r(2, &r, &r2, &y, &dy, 2.0, &mut drho);
+        assert_eq!(drho, [3.0, 0.0, 7.0]);
+    }
+
+    #[test]
+    fn radial_errors_use_the_selected_spins_and_active_points() {
+        let mut radial_grid = coulomb_grid(2.0);
+        radial_grid.mesh = Some(2);
+        let grid = points(&radial_grid).unwrap();
+        let left = [vec![1.0, 0.0, f64::NAN], vec![0.0, -1.0, f64::NAN]];
+        let right = [vec![0.0; 2], vec![0.0; 2]];
+        let first = grid.r2[0] * grid.dx;
+        assert_eq!(radial_error(&grid, &left[..1], &right[..1]), first);
+        assert_eq!(radial_error(&grid, &left, &right), first + grid.r2[1] * grid.dx);
+    }
 
     #[test]
     fn full_shells_in_an_oscillator_respond_like_one_oscillator() {
