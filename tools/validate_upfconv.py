@@ -467,7 +467,7 @@ ACCEPTANCE = phonon_text.acceptance(NOISE, "numbers of all other lines")
 STREAMS = ("stdout", "stderr")
 
 
-def input_files(source, report):
+def input_files(source, report, cases=CASES):
     def contents(name, data):
         if isinstance(data, bytes):
             return data
@@ -475,7 +475,7 @@ def input_files(source, report):
         return phonon_text.pinned(source, report, folder, [name], PurePosixPath())[name]
 
     return {case: {name: contents(name, data) for name, data in files.items()}
-            for case, (_, files, *_) in CASES.items()}
+            for case, (_, files, *_) in cases.items()}
 
 
 def execute(name, exe, _, work, __, env):
@@ -529,10 +529,18 @@ def judge(check, name, left, right):
         phonon_text.compare_lines(check, filename, *sides, partial(kind, case.rules), RULES)
 
 
-def coverage(report):
+def programs_for(cases):
+    requested = {step.program for case in cases.values() for step in case.steps}
+    programs = tuple(name for name in oracle.PROBES["upfconv"] if name in requested)
+    if not programs or len(programs) != len(requested):
+        raise ValueError("unknown or missing conversion program")
+    return programs
+
+
+def coverage(report, cases=CASES):
     """Require every program, every output file and every number with a tolerance."""
-    expected = {name: (case.exit, dict.fromkeys(NOISE, 0) | case.counts) for name, case in CASES.items()}
-    return phonon_text.coverage(report, expected, oracle.PROBES["upfconv"]) and all(
+    expected = {name: (case.exit, dict.fromkeys(NOISE, 0) | case.counts) for name, case in cases.items()}
+    return phonon_text.coverage(report, expected, programs_for(cases)) and all(
         item["files"] == sorted((*STREAMS, *CASES[item["case"]].outputs))
         for row in report["comparisons"] for item in row["results"])
 
@@ -570,7 +578,7 @@ end program
 """
 
 
-def reference(compiler, source, root, env, optimization, report):
+def reference(compiler, source, root, env, optimization, report, *, programs=None):
     """Compile the original programs and the driver of the two readers from the pinned sources.
 
     The makefile of upflib links its modules with every program except hgh2qe.x, which needs none
@@ -578,20 +586,24 @@ def reference(compiler, source, root, env, optimization, report):
     """
     work = root / optimization
     work.mkdir()
-    programs = oracle.PROBES["upfconv"]
+    if programs is None:
+        programs = programs_for(CASES)
+    modules = () if programs == ("hgh2qe",) else MODULES
     mains = [program.replace("-", "_") for program in programs]
-    paths = [f"upflib/{name}.f90" for name in (*MODULES, *mains[:-1])]
+    paths = [f"upflib/{name}.f90" for name in (*modules, *mains) if name != "cpmd_fhi_probe"]
     _, *files = oracle.stage_sources(source, work, (HEADER, *paths), report)
-    files.append(mains[-1] + ".f90")
-    (work / files[-1]).write_text(DRIVER)
+    if "cpmd_fhi_probe" in mains:
+        files.append("cpmd_fhi_probe.f90")
+        (work / files[-1]).write_text(DRIVER)
     flags = ["-" + optimization, *standalone.FLAGS]
     for filename in files:
         oracle.run([compiler, *flags, *OPTIONS.get(filename, ()), "-c", filename], work, env=env)
     for program, main_name in zip(programs, mains, strict=True):
-        objects = [f"{name}.o" for name in (*MODULES, main_name)]
+        objects = [f"{name}.o" for name in (*modules, main_name)]
         oracle.compile_program(compiler, work, [*objects, "-lopenblas"], env, flags, work / program)
     digests = {program: oracle.sha((work / program).read_bytes()) for program in programs}
-    return work / programs[0], dict(configure=list(standalone.FLAGS), file_options=OPTIONS, **digests)
+    options = {f: OPTIONS[f] for f in files if f in OPTIONS}
+    return work / programs[0], dict(configure=list(standalone.FLAGS), file_options=options, **digests)
 
 
 def main():
@@ -601,6 +613,9 @@ def main():
         tools=("tools/phonon_text.py", "tools/standalone.py", "tools/validate_smearing.py",
                "tools/cpmd_fhi_probe.rs"),
         inputs=input_files,
+        cases=CASES,
+        coverage=coverage,
+        programs=programs_for,
         acceptance=ACCEPTANCE,
         driver="upflib/upfconv.f90",
         execute=execute,

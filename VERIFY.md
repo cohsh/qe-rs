@@ -486,6 +486,21 @@ The [converter comparison](tools/validate_upfconv.py) defines 72 inputs for four
 
 The schema omits the inner radii and polynomial coefficients for ultrasoft augmentation. Converting back to UPF v.2 cannot recover missing coefficients. The Rust writer rejects this case. The virtual crystal command rejects ultrasoft mixtures even when only the second potential is ultrasoft. The original can compare undefined radii when `nqf=0`. The original CASINO converter leaves `l_max_rho` undefined. Rust initializes the output with `reset_upf`. These restrictions and undefined fields limit comparisons even when other parts of the same files agree.
 
+### Rerun individual inputs
+
+For quick checks during development, select inputs by name or use a previous driver report. Use a new output file for each run. Both options work with `validate_ld1.py` and `validate_upfconv.py`. See `--help` for the input names.
+
+```sh
+python3 -B tools/validate_ld1.py --source "$QE_REFERENCE" --input-case ar --input-case cu \
+  --diagnose --report "$RESULTS/ar-cu.json"
+python3 -B tools/validate_upfconv.py --source "$QE_REFERENCE" --failed-from "$RESULTS/upfconv.json" \
+  --report "$RESULTS/converter-retry.json"
+```
+
+`--failed-from` selects the union of the failures in the ordinary build pairs. It excludes optional diagnostics. The driver runs the current inputs again on both sides, keeping all steps of each conversion chain. An empty selection is an error. For `ld1`, reuse the prepared atomic builds described above. The converter driver builds only the programs needed by the selection.
+
+The `input_selection` field marks a focused report. Its verdict applies only to those inputs. The suite and saved-run comparison reject it as full evidence. Run the full affected drivers with `tools/verify.py` for acceptance.
+
 ### Results and open differences
 
 With GNU Fortran 10.3.0, OpenBLAS and Rust 1.98.1, the two Rust profiles and the two Fortran optimization levels gave four build pairs. **Both drivers still fail the full comparison.** The counts below require agreement for the same input in all four pairs, including the expected status, files and counts of the specified measurements.

@@ -325,11 +325,11 @@ def counts(case, text):
     return found
 
 
-def input_files(source, report):
+def input_files(source, report, cases=CASES):
     samples = {}
     report["expected_values"] = {}
     report["undefined_domains"] = []
-    for name, case in CASES.items():
+    for name, case in cases.items():
         folder, _, filename = case.file.rpartition("/")
         text = ""
         if filename:
@@ -453,11 +453,11 @@ def judge(check, _, left, right, *, direct_c6=False):
                               (len(sides[0].splitlines()), measured))
 
 
-def coverage(report):
+def coverage(report, cases=CASES):
     """Require every value that the inputs of all cases ask for, from both references."""
     values = report["expected_values"]
-    expected = {name: (case.exit, values.get(name)) for name, case in CASES.items()}
-    return values.keys() == CASES.keys() and phonon_text.coverage(report, expected, ("ld1",))
+    expected = {name: (case.exit, values.get(name)) for name, case in cases.items()}
+    return values.keys() == cases.keys() and phonon_text.coverage(report, expected, ("ld1",))
 
 
 # Only this optional diagnostic changes the provider and the C6 reference.
@@ -514,14 +514,14 @@ def atomic_reference(compiler, source, root, env, opt, report, exe, record):
                          lschps_flags=["-fno-tree-vectorize"], modified_c6_sha256=oracle.sha(patched.read_bytes()))
 
 
-def direct_coverage(extra, report):
+def direct_coverage(extra, report, cases=CASES):
     """Require both frequency tables, each with two values at every frequency."""
     values = extra["expected_values"] = {k: v.copy() for k, v in report["expected_values"].items()}
     for name, files in report["inputs"].items():
         if WITHOUT_C6 in files:
             values[name]["c6"] += FREQUENCY_VALUES
             values[name].update(dict.fromkeys(TABLES_C6, 1))
-    return coverage(extra)
+    return coverage(extra, cases)
 
 
 def main():
@@ -530,6 +530,8 @@ def main():
         __doc__,
         tools=("tools/phonon_text.py",),
         inputs=input_files,
+        cases=CASES,
+        coverage=coverage,
         acceptance=ACCEPTANCE,
         driver="atomic/src/ld1.f90",
         execute=execute,

@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 from functools import partial
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -314,6 +315,53 @@ class TextComparison(unittest.TestCase):
             self.assertEqual(first_failure(left, right), field)
 
 
+class InputSelection(unittest.TestCase):
+    def setUp(self):
+        self.cases = dict.fromkeys(("mg", "ar", "h"))
+        self.report = dict(reference_commit="qe", oracle_driver_sha256="ld1")
+        self.args = SimpleNamespace(input_case=None, failed_from=None, report=None)
+
+    def select(self):
+        return pw_reference.select_inputs(self.cases, self.args, self.report)
+
+    def test_named_selection_keeps_order_and_rejects_unknown_or_duplicate_inputs(self):
+        self.assertIs(self.select(), self.cases)
+        self.assertNotIn("input_selection", self.report)
+        self.args.input_case = ["h", "mg"]
+        self.assertEqual(list(self.select()), ["mg", "h"])
+        for names in (["typo"], ["ar", "ar"]):
+            self.args.input_case = names
+            with self.assertRaises(ValueError):
+                self.select()
+
+    def test_retry_uses_each_failed_input_once_and_ignores_diagnostics(self):
+        def row(flag, *names):
+            return dict(failures=list(names), failed_cases=len(names),
+                        fortran_flags=[flag], rust_profile="release",
+                        results=[dict(case=n, failed=n in names) for n in self.cases])
+
+        first, second = row("-O0", "h"), row("-O3", "ar", "h")
+        previous = dict(self.report, inputs=self.cases, cases=3, comparisons=[first, second],
+                        reference_variants={"extra": {"comparisons": [row("-O3", "mg")]}})
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.args.failed_from = Path(folder) / "previous.json"
+            path.write_text(json.dumps(previous))
+            self.assertEqual(list(self.select()), ["ar", "h"])
+            self.assertEqual(self.report["previous_report_sha256"], oracle.sha(path.read_bytes()))
+            self.args.report = path
+            with self.assertRaisesRegex(ValueError, "preserve"):
+                self.select()
+            self.args.report = None
+            for change in (dict(oracle_driver_sha256="other"), dict(reference_commit="other"),
+                           dict(comparisons=[row("-O0"), row("-O3")]), dict(comparisons=[first]),
+                           dict(comparisons=[first, first]), dict(requested_profiles=["debug", "release"]),
+                           dict(comparisons=[first, second | dict(failures=[])]),
+                           dict(comparisons=[first, second | dict(results=[])]), dict(cases=2)):
+                path.write_text(json.dumps(previous | change))
+                with self.assertRaises(ValueError):
+                    self.select()
+
+
 class Runs(unittest.TestCase):
     SCRIPT = ("import pathlib, sys\n"
               "text = pathlib.Path(sys.argv[2]).read_text() if sys.argv[1:] else sys.stdin.read()\n"
@@ -355,7 +403,7 @@ class Runs(unittest.TestCase):
     def test_diagnostic_reuses_rust_and_cannot_replace_the_reference(self):
         compare = partial(phonon_text.compare_runs, judge=ld1.judge)
 
-        def compiled(*args):
+        def compiled(*args, **kwargs):
             return Path("ld1.x"), dict(configure=[])
 
         def missing(*args):
@@ -378,7 +426,7 @@ class Runs(unittest.TestCase):
             with (patch.object(oracle, "prepare", return_value=(args, None, None, {})),
                   patch.object(oracle, "metadata", return_value=report),
                   patch.object(oracle, "pinned_blob", return_value=b"source"),
-                  patch.object(oracle, "build_rust", side_effect=lambda repo, profile, *rest: profile),
+                  patch.object(oracle, "build_programs", side_effect=lambda repo, profile, names, env: {names[0]: profile}),
                   patch.object(oracle, "write_report", return_value=1)):
                 pw_reference.compare_programs(
                     ld1.__file__, "test", inputs=lambda *args: {"ar": {}}, tools=(), driver="ld1",
@@ -401,7 +449,7 @@ class Coverage(unittest.TestCase):
         extra = {}
         with patch.object(ld1, "coverage", return_value=False) as check:
             self.assertFalse(ld1.direct_coverage(extra, ordinary))
-            check.assert_called_once_with(extra)
+            check.assert_called_once_with(extra, ld1.CASES)
         self.assertEqual(extra["expected_values"], {"a": {"c6": 930, "freq-pol.dat": 1, "freq-pol-dft.dat": 1},
                                                     "b": {"c6": 0}})
         self.assertEqual(ordinary["expected_values"]["a"]["c6"], 468)

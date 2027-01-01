@@ -397,9 +397,17 @@ def build_group(drivers, env):
     return artifacts
 
 
-def build_rust(repo, profile, name, env):
+def build_programs(repo, profile, names, env):
     if BUILT_PROBES not in env:
-        return cargo_binaries(repo, profile, [name], env)[name]
+        return cargo_binaries(repo, profile, names, env)
+    return {name: checked_program(repo, profile, name, env) for name in names}
+
+
+def build_rust(repo, profile, name, env):
+    return build_programs(repo, profile, [name], env)[name]
+
+
+def checked_program(repo, profile, name, env):
     try:
         filename, digest = json.loads(env[BUILT_PROBES])[profile][name]
         path = Path(filename)
@@ -547,6 +555,20 @@ def compare_words(cases, expected, actual, nan_policy):
         "failure_examples": examples,
         "nan_difference_examples": nan_examples,
     }
+
+
+def build_pair(row, flag_key):
+    return row["rust_profile"], row[flag_key][0]
+
+
+def build_pairs(profiles=("debug", "release")):
+    return [(profile, flag) for profile in profiles for flag in ("-O0", "-O3")]
+
+
+def complete_matrix(rows, flag_key, pairs, inputs=((None, None),)):
+    observed = ((row.get("reader"), row.get("case"), *build_pair(row, flag_key)) for row in rows)
+    expected = ((*item, *pair) for item in inputs for pair in pairs)
+    return core.case_coverage(expected, observed)["complete"]
 
 
 def compare_profile(report, profile, compiled, cases, expected, actual, compare, *, language="fortran"):

@@ -224,7 +224,7 @@ class Runs(unittest.TestCase):
         ):
             self.assertEqual(self.observe(name, 0)[0], [tuple(call)])
 
-    def test_every_program_is_linked_with_all_modules(self):
+    def compile_selection(self, selected):
         units, programs = [], {}
 
         def stage(source, work, names, report):
@@ -239,9 +239,25 @@ class Runs(unittest.TestCase):
 
         with (tempfile.TemporaryDirectory() as folder, patch.object(oracle, "stage_sources", stage),
               patch.object(oracle, "run", run), patch.object(oracle, "compile_program", link)):
-            exe, record = converters.reference("fc", "qe", Path(folder), {}, "O3", {})
-            self.assertEqual(exe, Path(folder) / "O3/upfconv")
-            self.assertEqual((exe.parent / "cpmd_fhi_probe.f90").read_text(), converters.DRIVER)
+            targets = converters.programs_for(selected)
+            exe, record = converters.reference("fc", "qe", Path(folder), {}, "O3", {}, programs=targets)
+            self.assertEqual(exe, Path(folder) / "O3" / targets[0])
+            probe = exe.parent / "cpmd_fhi_probe.f90"
+            self.assertEqual(probe.is_file(), "cpmd-fhi-probe" in targets)
+            if probe.exists():
+                self.assertEqual(probe.read_text(), converters.DRIVER)
+        return units, programs, record
+
+    def test_focused_build_skips_unused_programs_and_sources(self):
+        units, programs, record = self.compile_selection({"hgh": CASES["hgh"]})
+        self.assertEqual([command[-1] for command in units], ["hgh2qe.f90"])
+        self.assertEqual(programs, {"hgh2qe": ["hgh2qe.o", "-lopenblas"]})
+        self.assertEqual(list(record["file_options"]), ["hgh2qe.f90"])
+        _, programs, _ = self.compile_selection({name: CASES[name] for name in ("mg_chain", "fhi")})
+        self.assertEqual(list(programs), ["upfconv", "cpmd-fhi-probe"])
+
+    def test_every_program_is_linked_with_all_modules(self):
+        units, programs, record = self.compile_selection(CASES)
         names = oracle.PROBES["upfconv"]
         mains = ["upfconv", "virtual_v2", "casino2upf", "hgh2qe", "cpmd_fhi_probe"]
         self.assertEqual([command[-1] for command in units], [f"{name}.f90" for name in (*converters.MODULES, *mains)])
@@ -281,6 +297,17 @@ class Coverage(unittest.TestCase):
             report = self.evidence()
             change(report, report["comparisons"][0]["results"][last])
             self.assertFalse(converters.coverage(report))
+
+    def test_selected_inputs_require_the_full_chain_and_counts(self):
+        selected = {"mg_chain": CASES["mg_chain"]}
+        report = self.evidence()
+        report["cases"] = 1
+        row = report["comparisons"][0]
+        row["results"] = [item for item in row["results"] if item["case"] in selected]
+        self.assertFalse(converters.coverage(report))
+        self.assertTrue(converters.coverage(report, selected))
+        row["results"][0]["measurements"]["grid"] -= 1
+        self.assertFalse(converters.coverage(report, selected))
 
     def test_the_cases_use_every_program_and_option(self):
         steps = [step for case in CASES.values() for step in case.steps]

@@ -12,7 +12,7 @@ from time import monotonic
 
 from oracle import (BUILT_PROBES, COMPILERS, DEFAULT_JOBS, PROBES, PROJECT, REFERENCE_COMMIT,
                     THREAD_COUNTS, VECTOR_WIDTHS, WORKERS, add_compiler, add_workers, build_group, job_count,
-                    pinned_commits, sha, source_hashes)
+                    build_pair, build_pairs, complete_matrix, pinned_commits, sha, source_hashes)
 from port2rust_pin import core
 
 DRIVERS = tuple(PROBES)
@@ -54,10 +54,6 @@ def language(name):
     return "c" if name == "pbecor" else "fortran"
 
 
-def build_pair(row, flag_key):
-    return row["rust_profile"], row[flag_key][0]
-
-
 def check_counts(required, counts, total, label):
     """Each selected routine or order must own at least one input."""
     if (not core.case_coverage(required, counts.keys())["complete"]
@@ -68,13 +64,15 @@ def check_counts(required, counts, total, label):
 
 def report_counts(name, report, *, details=None, require_pass=True):
     """Require one result per requested build pair, even for per-input runs."""
+    if "input_selection" in report:
+        raise ValueError("a focused input selection cannot certify a complete driver")
     if report["reference_commit"] != REFERENCE_COMMIT:
         raise ValueError("reference revision mismatch")
     for dependency, drivers in DEPENDENCIES.items():
         if name in drivers and report[f"{dependency}_commit"] != pinned_commits()[f"external/{dependency}"]:
             raise ValueError("dependency revision mismatch")
     flag_key = language(name) + "_flags"
-    pairs = [(profile, flag) for profile in ("debug", "release") for flag in ("-O0", "-O3")]
+    pairs = build_pairs()
     if name == "upf":
         rows = report["runs"]
         inputs = [(reader, case["name"]) for case in report["inputs"]
@@ -257,10 +255,8 @@ def report_counts(name, report, *, details=None, require_pass=True):
         if scale is not None and any(row.get(count) != scale * report["cases"] for row in rows):
             raise ValueError("incomplete numerical comparison")
         failed_records = sum(row.get(failed) != 0 for row in rows)
-    observed = ((row.get("reader"), row.get("case"), *build_pair(row, flag_key)) for row in rows)
-    expected = ((*item, *pair) for item in inputs for pair in pairs)
     cases = len(report["inputs"]) if name == "upf" else report["cases"]
-    if type(cases) is not int or cases < 1 or not core.case_coverage(expected, observed)["complete"]:
+    if type(cases) is not int or cases < 1 or not complete_matrix(rows, flag_key, pairs, inputs):
         raise ValueError("empty, repeated or incomplete comparison matrix")
     counts = {"inputs": cases, "comparison_records": len(rows), "undefined_records": undefined,
               "failed_records": failed_records,

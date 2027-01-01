@@ -122,20 +122,74 @@ class Diagnostic(NamedTuple):
     coverage: Callable
 
 
+def select_inputs(cases, args, report):
+    """Select fresh runs by name. Previous verdicts supply names only."""
+    if args.failed_from is not None:
+        if args.report is not None and args.report.exists() and args.report.samefile(args.failed_from):
+            raise ValueError("choose a new output path to preserve the previous report")
+        raw = args.failed_from.read_bytes()
+        previous = json.loads(raw)
+        try:
+            if any(previous[key] != report[key] for key in ("reference_commit", "oracle_driver_sha256")):
+                raise ValueError("different reference revision or program")
+            if not isinstance(previous["inputs"], dict) or previous["cases"] != len(previous["inputs"]):
+                raise ValueError("invalid previous input list")
+            rows = previous["comparisons"]
+            profiles = previous.get("requested_profiles", {row["rust_profile"] for row in rows})
+            if (not set(profiles) <= {"debug", "release"}
+                    or not oracle.complete_matrix(rows, "fortran_flags", oracle.build_pairs(profiles))):
+                raise ValueError("incomplete previous build pairs")
+            failed = set()
+            for row in rows:
+                results = row["results"]
+                if not oracle.core.case_coverage(previous["inputs"], (r["case"] for r in results))["complete"]:
+                    raise ValueError("incomplete previous input records")
+                if any(type(r["failed"]) is not bool for r in results):
+                    raise ValueError("invalid previous input verdict")
+                names = [r["case"] for r in results if r["failed"]]
+                if row["failures"] != names or row["failed_cases"] != len(names):
+                    raise ValueError("inconsistent previous failures")
+                failed.update(names)
+        except (AttributeError, IndexError, KeyError, TypeError) as error:
+            raise ValueError("invalid previous comparison report") from error
+        if not failed:
+            raise ValueError("no failed inputs in the previous comparison")
+        report["previous_report_sha256"] = oracle.sha(raw)
+        requested = failed
+    elif args.input_case:
+        requested = set(args.input_case)
+        if len(requested) != len(args.input_case):
+            raise ValueError("duplicate input selection")
+    else:
+        return cases
+    if not requested <= cases.keys():
+        raise ValueError("unknown input in selection")
+    selected = {name: case for name, case in cases.items() if name in requested}
+    report["input_selection"] = dict(names=list(selected), available=len(cases))
+    return selected
+
+
 def compare_programs(validator, description, *, tools, inputs, acceptance, driver, execute, compare,
-                     phonon=(), atomic=(), builder=None, diagnostic=None):
+                     phonon=(), atomic=(), builder=None, diagnostic=None, cases=None, coverage=None, programs=None):
     """Run every input through both reference builds and the selected Rust profiles.
 
-    `inputs(source, report)` returns the files of each case by name. Each run starts in a
+    `inputs(source, report)` returns the files of each case by name. Drivers with a
+    case registry also receive the selected cases as the third argument. Each run starts in a
     fresh directory that holds only those files. `execute(name, exe, reference, work, files,
     env)` returns the observations of one program and `compare(cases, expected, actual)` the
     comparison record of one build pair. The inputs must be unchanged after every run.
 
     Programs that need no complete tree have their own `builder(compiler, source, root, env, opt,
-    report)`. It returns the first executable and a record with the flags as `configure` and the
+    report, programs=names)`. It returns the first executable and a record with the flags as `configure` and the
     digest of each program.
     """
     parser = oracle.comparison_parser(description)
+    if cases is not None:
+        selection = parser.add_mutually_exclusive_group()
+        selection.add_argument("--input-case", choices=cases, action="append",
+                               help="run this input only, repeat for several inputs")
+        selection.add_argument("--failed-from", type=Path, metavar="REPORT",
+                               help="rerun the union of failed inputs from the primary comparisons")
     if diagnostic:
         parser.add_argument("--diagnose", action="store_true",
                             help=f"also run the {diagnostic.label} diagnostic without changing acceptance")
@@ -143,7 +197,21 @@ def compare_programs(validator, description, *, tools, inputs, acceptance, drive
     files = sorted(str(p.relative_to(oracle.PROJECT)) for p in (oracle.PROJECT / "src").rglob("*.rs"))
     report = oracle.metadata(compiler, env, validator, files)
     report["comparison_tools_sha256"].update(oracle.source_hashes(("tools/pw_reference.py", *tools)))
-    samples = inputs(source, report)
+    report["oracle_driver_sha256"] = oracle.sha(oracle.pinned_blob(source, driver))
+    names = oracle.PROBES[oracle.driver_id(validator)]
+    selected = None
+    if cases is None:
+        samples = inputs(source, report)
+    else:
+        selected = select_inputs(cases, args, report)
+        # Preserve the format of complete reports for compare_runs.
+        if "input_selection" in report or len(args.profiles) == 1:
+            report["requested_profiles"] = args.profiles
+        if programs:
+            names = programs(selected)
+        samples = inputs(source, report, selected)
+        if not oracle.core.case_coverage(selected, samples)["complete"]:
+            raise ValueError("incomplete input selection")
     hashes = {name: {k: oracle.sha(v) for k, v in files.items()} for name, files in samples.items()}
     report.update(
         cases=len(samples),
@@ -152,7 +220,6 @@ def compare_programs(validator, description, *, tools, inputs, acceptance, drive
         reference_builds={},
         corpus_sha256=oracle.sha(json.dumps(hashes, sort_keys=True).encode()),
         acceptance=acceptance,
-        oracle_driver_sha256=oracle.sha(oracle.pinned_blob(source, driver)),
     )
     with tempfile.TemporaryDirectory(prefix="qe-rs-pw-") as folder:
         root = Path(folder)
@@ -177,7 +244,7 @@ def compare_programs(validator, description, *, tools, inputs, acceptance, drive
             for opt in ("O0", "O3"):
                 if target is report:
                     if builder:
-                        exe, record = builder(compiler, source, root, env, opt, report)
+                        exe, record = builder(compiler, source, root, env, opt, report, programs=names)
                     else:
                         exe, record = prepared(source, root, env, opt, phonon=phonon, atomic=atomic)
                     originals[opt] = exe, record
@@ -191,8 +258,7 @@ def compare_programs(validator, description, *, tools, inputs, acceptance, drive
             for profile in args.profiles:
                 if target is report:
                     # Programs in a group find the other executables beside the first one.
-                    exe, *_ = [oracle.build_rust(oracle.PROJECT, profile, name, env)
-                               for name in oracle.PROBES[oracle.driver_id(validator)]]
+                    exe = oracle.build_programs(oracle.PROJECT, profile, names, env)[names[0]]
                     got = oracle.map_cases(lambda name: run(name, exe, False), samples, env)
                     if diagnose:
                         observations[profile] = got
@@ -207,13 +273,19 @@ def compare_programs(validator, description, *, tools, inputs, acceptance, drive
             report["reference_variants"] = {diagnostic.label: extra}
             try:
                 compare_set(extra, diagnostic.execute, diagnostic.compare)
-                covered = diagnostic.coverage(extra, report)
-                extra["complete"] = covered and len(extra["comparisons"]) == 2 * len(args.profiles)
+                covered = diagnostic.coverage(extra, report, selected)
+                extra["complete"] = covered and oracle.complete_matrix(
+                    extra["comparisons"], "fortran_flags", oracle.build_pairs(args.profiles))
                 extra["passed"] = extra["complete"] and all(row["failed_cases"] == 0 for row in extra["comparisons"])
             except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
                 # Retain the ordinary comparison even with an incomplete prepared tree.
                 extra["error"] = str(error)
-    return oracle.finish(args, report)
+    complete = True
+    if "input_selection" in report:
+        complete = (oracle.complete_matrix(report["comparisons"], "fortran_flags", oracle.build_pairs(args.profiles))
+                    and coverage(report, selected))
+        report["selection_complete"] = complete
+    return oracle.finish(args, report, diagnostics=complete)
 
 
 def main():

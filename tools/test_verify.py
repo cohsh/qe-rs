@@ -20,6 +20,8 @@ class ComparisonEvidence(unittest.TestCase):
 
     def test_complete_and_invalid_evidence(self):
         self.assertEqual(verify.report_counts("cell", self.report)["comparison_records"], 4)
+        with self.assertRaisesRegex(ValueError, "focused"):
+            verify.report_counts("cell", self.report | dict(input_selection={"available": 3}, selection_complete=True))
         for change in (dict(cases=0), dict(comparisons=[]), dict(comparisons=self.rows[:-1]),
                        dict(comparisons=self.rows[1:] + self.rows[-1:]),
                        dict(reference_commit="wrong"), dict(passed=False)):
