@@ -127,12 +127,14 @@ class CrystalPlan(unittest.TestCase):
         self.assertEqual(plan["waves"][:3], [["factor"], ["mix"], ["scf"]])
         self.assertEqual(set(plan["waves"][3]), {"forces", "density_file"})
         self.assertEqual(set(plan["waves"][4]), {"dos", "relax", "stress"})
-        self.assertEqual(plan["suggested_cases"], ["crystal", "indefinite", "scf", "structured_refine"])
+        self.assertEqual(plan["suggested_cases"], ["crystal", "indefinite", "ld1", "scf", "structured_refine"])
         self.assertIn("PW/src/force_corr.f90", plan["source_paths"])
 
     def test_shared_input_and_subspace_owners(self):
+        for path in ("src/xc/wrapper_gga.rs", "src/pw/read_namelists_module.rs"):
+            self.assertIn("ld1", occupations.plan([path], scope="crystal")["suggested_cases"])
         selected = occupations.plan(["Modules/read_namelists.f90", "src/lapack/unitary.rs"], scope="crystal")
-        self.assertTrue({"crystal","scf","ibrav2cell","pwi2xsf","reduction_q","davidson","w90_interpolation"}
+        self.assertTrue({"crystal","scf","ibrav2cell","pwi2xsf","reduction_q","davidson","w90_interpolation","upfconv"}
                         <= set(selected["suggested_cases"]))
         self.assertEqual(len(selected["source_paths"]),len(set(selected["source_paths"])))
         self.assertIn("PW/src/non_scf.f90", selected["source_paths"])

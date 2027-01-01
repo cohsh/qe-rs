@@ -97,7 +97,7 @@ A change to the shared Hermitian eigensolver also selects the Wannier90 localiza
 
 The PAW group connects the one-center calculation, its shared state and symmetrization to mixing and the ground state. For example, `--scope crystal --changed src/pw/paw_onecenter.rs` selects `paw`, `scf` and `crystal`. A change to the common radial mesh also selects the atomic and pseudopotential comparisons. Shared runtime changes still require the full suite.
 
-The example selects `indefinite`, `structured_refine`, `scf` and `crystal`. Prepare both [PW builds](VERIFY.md#direct-pwscf-comparison) once when repeating checks. Do a complete run for changes to the common harness, uncovered callers and release candidates.
+The factorization example selects `indefinite`, `structured_refine`, `ld1`, `scf` and `crystal`. Prepare both [PW builds](VERIFY.md#direct-pwscf-comparison) with [the atomic target](VERIFY.md#atomic-and-pseudopotential-programs) once when repeating checks. Do a complete run for changes to the common harness, uncovered callers and release candidates.
 
 ## Complete a group in one verification run
 
