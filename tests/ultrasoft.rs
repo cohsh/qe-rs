@@ -7,7 +7,9 @@ use qe_rs::pw::self_consistency::ScfResult;
 use std::path::Path;
 
 /// Two gold atoms without symmetry, the second one displaced along x by a
-/// distance in bohr. The cutoffs are far below convergence.
+/// distance in bohr. The cutoffs are far below convergence. The error of a
+/// force is of first order in the error of the density, which requires a
+/// lower threshold than the energy alone.
 fn dimer(dx: f64) -> Result<(StationaryIons, ScfResult)> {
     let text = format!(
         "&CONTROL
@@ -19,7 +21,7 @@ fn dimer(dx: f64) -> Result<(StationaryIons, ScfResult)> {
            occupations='smearing', smearing='gaussian', degauss=0.05
          /
          &ELECTRONS
-           conv_thr=1.0d-11, diago_thr_init=1.0d-6, diago_full_acc=.true.,
+           conv_thr=1.0d-13, diago_thr_init=1.0d-6, diago_full_acc=.true.,
            mixing_beta=0.3, mixing_ndim=8
          /
          ATOMIC_SPECIES
@@ -71,18 +73,27 @@ fn augmentation_charges_complete_the_norm_the_charge_and_the_force() -> Result<(
     let mean = state.rho.of_r.iter().sum::<f64>() / state.rho.of_r.len() as f64;
     assert!((mean * ions.omega - ions.nelec).abs() < 1.0e-8);
     // The force on an atom, before the net force of the cell is removed,
-    // is the negative derivative of the free energy.
-    let parts = ions.forces(&scf)?;
-    let terms = [parts.forcelc, parts.forcenl, parts.forceion, parts.forcescc];
-    let force: f64 = terms.iter().map(|term| term[1][0]).sum();
-    let step = 5.0e-3;
-    let energy = |dx| -> Result<f64> {
-        let (_, scf) = dimer(dx)?;
-        Ok(scf.iterations.last().ok_or("no iteration")?.etot)
+    // is the negative derivative of the free energy. Simpson's rule
+    // integrates it over the displacement without an error of second order
+    // in the step.
+    let force = |ions: &StationaryIons, scf: &ScfResult| -> Result<f64> {
+        let parts = ions.forces(scf)?;
+        let terms = [parts.forcelc, parts.forcenl, parts.forceion, parts.forcescc];
+        Ok(terms.iter().map(|term| term[1][0]).sum())
     };
-    let central = (energy(-step)? - energy(step)?) / (2.0 * step);
+    let step = 5.0e-3;
+    let energy =
+        |scf: &ScfResult| -> Result<f64> { Ok(scf.iterations.last().ok_or("no iteration")?.etot) };
+    let (backward, forward) = (dimer(-step)?, dimer(step)?);
+    let central = (energy(&backward.1)? - energy(&forward.1)?) / (2.0 * step);
+    let forces = [
+        force(&backward.0, &backward.1)?,
+        force(&ions, &scf)?,
+        force(&forward.0, &forward.1)?,
+    ];
+    let mean = (forces[0] + 4.0 * forces[1] + forces[2]) / 6.0;
     // The difference quotient must exceed the allowed difference by far.
     assert!(central.abs() > 1.0e-3, "{central}");
-    assert!((force - central).abs() < 2.0e-5, "{force} {central}");
+    assert!((mean - central).abs() < 2.0e-5, "{forces:?} {central}");
     Ok(())
 }
