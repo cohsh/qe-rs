@@ -81,6 +81,10 @@ fn main() -> Result<()> {
     let result = ions.crystal_scf(params.control, params.mixing_ndim)?;
     let grid = ions.basis.dimensions();
     println!("grid {} {} {}", grid.nr1, grid.nr2, grid.nr3);
+    if ions.basis.doublegrid() {
+        let grid = ions.basis.smooth_dimensions();
+        println!("smooth_grid {} {} {}", grid.nr1, grid.nr2, grid.nr3);
+    }
     println!("volume {:.17e}", ions.omega);
     for (i, e) in result.iterations.iter().enumerate() {
         println!(
@@ -326,7 +330,7 @@ fn write_bands(
         println!(
             "{prefix}k {} {} {:.17e} {:.17e} {:.17e} {:.17e}",
             ik,
-            point.h_diag.len(),
+            point.npw,
             wk.get([ik])?,
             list.xk.get([1, ik])?,
             list.xk.get([2, ik])?,

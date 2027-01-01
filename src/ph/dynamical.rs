@@ -17,7 +17,7 @@
     reason = "Keep the original names and the order of the loops"
 )]
 
-use super::do_q2r::{generate_lattice, named_error, text};
+use super::do_q2r::{generate_lattice, text};
 use super::geometry::{Cartesian, Tensor, block};
 use super::ifconstants::{simple_charges, single_cell, sum_rules};
 use super::io_dyn_mat::{DynMatFile, DynMatHeader, has_xml};
@@ -31,7 +31,7 @@ use crate::constants::{
     AMU_RY, AMU_SI, BOHR_RADIUS_ANGS, BOHR_RADIUS_SI, ELECTRON_SI, EPSNOUGHT_SI, RY_TO_CMM1,
     RY_TO_THZ, eps8, eps12, eps16, fpi, pi, tpi,
 };
-use crate::diagnostics::QeError;
+use crate::diagnostics::{QeError, named_error};
 use crate::fortran::formatted_write::formatted;
 use crate::fortran::list_read::RecordFile;
 use crate::fortran::stream::{Result, record_reals, skip_record};

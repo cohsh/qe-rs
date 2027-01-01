@@ -15,18 +15,19 @@
 use super::atwfc_mod::AtwfcTable;
 use super::becmod::{allocate_bec_type, bec_type, calbec_bec_type};
 use super::beta_mod::BetaTable;
-pub use super::dfunct::newd_nous;
+use super::compute_deff::Coupling;
 use super::gk_sort::cartesian_column;
+use super::qrad_mod::QradTable;
+use super::read_pseudo_mod::readpp;
 pub use super::uspp_init::{ProjectorContext, init_us_2};
 use crate::blas::{ZGEMM, matrix::MatrixError};
 use crate::cell::dot;
 use crate::diagnostics::QeError;
 use crate::fortran::{ArrayError, Complex64, FArray, PointerError, extent, workspace};
 use crate::precision::{complex_product, complex_sum, real_complex_product};
-use crate::upf::pseudo_types::{pseudo_upf, reset_upf};
+use crate::upf::pseudo_types::pseudo_upf;
 use crate::upf::quadrature::QuadratureError;
 use crate::upf::radial_grids::radial_grid_type;
-use crate::upf::read_upf_new_module::{UpfReadError, read_upf_new};
 use crate::upf::spherical::{YlmError, ylmr2};
 use crate::upf::spherical_bessel::BesselError;
 use crate::upf::upf_const::tpi;
@@ -51,8 +52,8 @@ crate::diagnostics::wrap_errors! {
 impl std::fmt::Display for ProjectorError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Qe(error) => write!(f, "{}: {} ({})", error.routine, error.message, error.code),
             Self::Input(message) => write!(f, "PW projector: {message}"),
+            Self::Qe(error) => error.fmt(f),
             _ => write!(f, "PW projector: {self:?}"),
         }
     }
@@ -62,8 +63,7 @@ impl std::error::Error for ProjectorError {}
 crate::diagnostics::wrap_errors! {
     #[derive(Debug)]
     pub enum ProjectorSetupError {
-        Reader(UpfReadError),
-        Status(i32),
+        Reader(Box<dyn std::error::Error>),
         Internal(InternalError),
         Projector(ProjectorError),
         Array(ArrayError),
@@ -75,17 +75,21 @@ impl std::error::Error for ProjectorSetupError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         macro_rules! source {
             ($($kind:ident),+) => { match self {
-                Self::Status(_) => None,
+                Self::Reader(error) => Some(&**error),
                 $(Self::$kind(error) => Some(error)),+
             }};
         }
-        source!(Reader, Internal, Projector, Array, Pointer)
+        source!(Internal, Projector, Array, Pointer)
     }
 }
 
 impl std::fmt::Display for ProjectorSetupError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "PW projector setup: {self:?}")
+        if let Self::Reader(error) = self {
+            error.fmt(f)
+        } else {
+            write!(f, "PW projector setup: {self:?}")
+        }
     }
 }
 
@@ -105,32 +109,38 @@ fn prefix(expected: usize, actual: usize) -> Result<(), ProjectorError> {
 }
 
 /// Each atom has a contiguous group of beta columns in species-major
-/// order. The species share a real coupling block for equivalent sites.
+/// order, and in the same order a real block (nh,nh) of every matrix
+/// between the projectors of an atom.
 #[derive(Clone, Copy)]
 pub(crate) struct SiteBlock {
     pub na: usize,
     pub ofsbeta: usize,
     pub nh: usize,
+    /// Position of the block in a matrix such as deeq.
     pub start: usize,
 }
 
 impl SiteBlock {
     /// Contraction shared by the nonlocal force and stress, accumulating
     /// into the caller's scalar so the stress sum retains its atom order.
+    /// et, wg, becp and becd belong to the bands of one k point.
     pub fn contract(
         &self,
-        p: &Projectors,
+        nkb: usize,
+        coupling: Coupling<'_>,
+        et: &[f64],
         wg: &[f64],
         becp: &[Complex64],
         becd: &[Complex64],
         sum: &mut f64,
     ) -> Result<(), ProjectorError> {
-        let nkb = p.nkb;
         let count = product(nkb, wg.len())?;
         prefix(count, becp.len())?;
         prefix(count, becd.len())?;
-        for (ibnd, &w) in wg.iter().enumerate() {
-            for (ikb, jkb, deff) in self.pairs(p)? {
+        prefix(wg.len(), et.len())?;
+        for (ibnd, (&w, &et)) in wg.iter().zip(et).enumerate() {
+            let deff = coupling.compute_deff(self, et)?;
+            for (ikb, jkb, deff) in self.pairs(&deff) {
                 let (ikb, jkb) = (ikb + ibnd * nkb, jkb + ibnd * nkb);
                 *sum += w * deff * complex_product(becp[ikb].conj(), becd[jkb]).re;
             }
@@ -138,34 +148,34 @@ impl SiteBlock {
         Ok(())
     }
 
-    /// The projector pairs (ikb, jkb) of this atom with their coupling
-    /// deeq(ih,jh). ih is the outer index, as in the original loops.
-    pub(crate) fn pairs<'a>(
+    /// The projector pairs (ikb, jkb) of this atom with the elements
+    /// (ih,jh) of its block. ih is the outer index, as in the original
+    /// loops.
+    pub fn pairs<'a>(
         &self,
-        p: &'a Projectors,
-    ) -> Result<impl Iterator<Item = (usize, usize, f64)> + use<'a>, ProjectorError> {
-        let deeq = self.coupling(p)?;
+        block: &'a [f64],
+    ) -> impl Iterator<Item = (usize, usize, f64)> + use<'a> {
         let (nh, ofsbeta) = (self.nh, self.ofsbeta);
-        Ok((0..nh).flat_map(move |ih| {
-            (0..nh).map(move |jh| (ofsbeta + ih, ofsbeta + jh, deeq[ih + jh * nh]))
-        }))
+        (0..nh).flat_map(move |ih| {
+            (0..nh).map(move |jh| (ofsbeta + ih, ofsbeta + jh, block[ih + jh * nh]))
+        })
     }
 
-    pub fn coupling<'a>(&self, p: &'a Projectors) -> Result<&'a [f64], ProjectorError> {
+    /// The part of a matrix that belongs to this atom.
+    pub fn block<'a>(&self, matrix: &'a [f64]) -> Result<&'a [f64], ProjectorError> {
         let length = product(self.nh, self.nh)?;
-        p.deeq
+        matrix
             .get(self.start..)
             .and_then(|m| m.get(..length))
             .ok_or(ProjectorError::Input("projector coupling block"))
     }
 }
 
-/// Column-major vkb(lda,nkb) and real deeq blocks at the selected k point.
+/// Column-major vkb(lda,nkb) at the selected k point.
 #[derive(Clone, Debug)]
 pub struct Projectors {
     pub nkb: usize,
     pub vkb: Vec<Complex64>,
-    pub deeq: Vec<f64>,
 }
 
 impl Projectors {
@@ -215,7 +225,8 @@ impl Projectors {
         Ok(k.as_defined_slice()?.to_vec())
     }
 
-    /// Add V_NL psi to an already initialized kinetic and local action.
+    /// Add V_NL psi to an already initialized kinetic and local action,
+    /// with one matrix deeq(nkb,nkb) between all projectors.
     pub fn add_hpsi(
         &self,
         lda: usize,
@@ -223,25 +234,13 @@ impl Projectors {
         m: usize,
         psi: &[Complex64],
         hpsi: &mut [Complex64],
-    ) -> Result<(), ProjectorError> {
-        self.add_sites(lda, n, m, psi, hpsi, &[self.single_block()])
-    }
-
-    /// Apply each atom's unmodified coupling matrix to its own rows of becp.
-    pub(super) fn add_sites(
-        &self,
-        lda: usize,
-        n: usize,
-        m: usize,
-        psi: &[Complex64],
-        hpsi: &mut [Complex64],
-        blocks: &[SiteBlock],
+        deeq: &[f64],
     ) -> Result<(), ProjectorError> {
         if self.nkb == 0 {
             return Ok(());
         }
         let becp = self.overlaps(lda, n, m, psi)?;
-        self.add_vuspsi_k(lda, n, m, hpsi, &becp, blocks)
+        self.add_vuspsi(lda, n, m, hpsi, &becp, deeq)
     }
 
     pub fn add_vuspsi(
@@ -251,11 +250,12 @@ impl Projectors {
         m: usize,
         hpsi: &mut [Complex64],
         becp: &bec_type,
+        deeq: &[f64],
     ) -> Result<(), ProjectorError> {
-        self.add_vuspsi_k(lda, n, m, hpsi, becp, &[self.single_block()])
+        self.add_vuspsi_k(lda, n, m, hpsi, becp, &[self.single_block()], deeq)
     }
 
-    fn add_vuspsi_k(
+    pub(super) fn add_vuspsi_k(
         &self,
         lda: usize,
         n: usize,
@@ -263,6 +263,22 @@ impl Projectors {
         hpsi: &mut [Complex64],
         becp: &bec_type,
         blocks: &[SiteBlock],
+        deeq: &[f64],
+    ) -> Result<(), ProjectorError> {
+        self.add_blocks(lda, n, m, hpsi, becp, blocks, deeq)
+    }
+
+    /// Apply the block of each atom in a real matrix to its own rows of
+    /// becp, and add the combination of the projectors to the columns out.
+    fn add_blocks(
+        &self,
+        lda: usize,
+        n: usize,
+        m: usize,
+        out: &mut [Complex64],
+        becp: &bec_type,
+        blocks: &[SiteBlock],
+        matrix: &[f64],
     ) -> Result<(), ProjectorError> {
         let nkb = self.nkb;
         if nkb == 0 {
@@ -270,8 +286,8 @@ impl Projectors {
         }
         let count = product(nkb, m)?;
         let mut ps = workspace(count, ArrayError::AllocationFailure)?;
-        let mut deeaux = workspace(self.deeq.len(), ArrayError::AllocationFailure)?;
-        for (entry, &d) in deeaux.iter_mut().zip(&self.deeq) {
+        let mut deeaux = workspace(matrix.len(), ArrayError::AllocationFailure)?;
+        for (entry, &d) in deeaux.iter_mut().zip(matrix) {
             *entry = Complex64::from_real(d);
         }
         let k = becp
@@ -301,7 +317,7 @@ impl Projectors {
             }
             let offset = site.ofsbeta;
             let block = dimension(site.nh)?;
-            let length = site.coupling(self)?.len();
+            let length = site.block(matrix)?.len();
             used += site.nh;
             ZGEMM(
                 b'N',
@@ -323,21 +339,33 @@ impl Projectors {
             return Err(ProjectorError::Input("incomplete projector blocks"));
         }
         ZGEMM(
-            b'N', b'N', n, m, nkb, one, &self.vkb, lda, &ps, nkb, one, hpsi, lda,
+            b'N', b'N', n, m, nkb, one, &self.vkb, lda, &ps, nkb, one, out, lda,
         )?;
         Ok(())
     }
 }
 
-/// The norm-conserving branch copies all lda rows, including padding.
+/// What S adds to the identity on the columns psi: the integrals qq_at of
+/// the augmentation charges between the projectors, with the overlaps
+/// becp of the same columns.
+pub struct AugmentationOverlap<'a> {
+    pub projectors: &'a Projectors,
+    pub becp: &'a bec_type,
+    pub(crate) blocks: &'a [SiteBlock],
+    pub qq_at: &'a [f64],
+}
+
+/// S psi. All lda rows are copied, including padding, and the augmentation
+/// charges change the n active rows.
 pub fn s_psi(
     lda: usize,
     n: usize,
     m: usize,
     psi: &[Complex64],
     spsi: &mut [Complex64],
+    us: Option<AugmentationOverlap<'_>>,
 ) -> Result<(), ProjectorError> {
-    s_psi_(lda, n, m, psi, spsi)
+    s_psi_(lda, n, m, psi, spsi, us)
 }
 
 fn s_psi_(
@@ -346,40 +374,62 @@ fn s_psi_(
     m: usize,
     psi: &[Complex64],
     spsi: &mut [Complex64],
+    us: Option<AugmentationOverlap<'_>>,
 ) -> Result<(), ProjectorError> {
-    let _ = n;
     let len = product(lda, m)?;
     dimension(product(2, len)?)?;
     prefix(len, psi.len())?;
     prefix(len, spsi.len())?;
     spsi[..len].copy_from_slice(&psi[..len]);
-    Ok(())
+    match us {
+        Some(us) => s_psi_k(lda, n, m, spsi, us),
+        None => Ok(()),
+    }
 }
 
-/// One scalar-relativistic, norm-conserving species. Radial data and
-/// the angular-channel expansion can be reused across k points.
+fn s_psi_k(
+    lda: usize,
+    n: usize,
+    m: usize,
+    spsi: &mut [Complex64],
+    us: AugmentationOverlap<'_>,
+) -> Result<(), ProjectorError> {
+    us.projectors
+        .add_blocks(lda, n, m, spsi, us.becp, us.blocks, us.qq_at)
+}
+
+/// One scalar-relativistic species with a norm-conserving or ultrasoft
+/// potential. Radial data and the angular-channel expansion can be reused
+/// across k points.
 pub struct AtomicProjectors {
     pub upf: pseudo_upf,
     pub rgrid: radial_grid_type,
     pub beta: BetaTable,
     pub atwfc: AtwfcTable,
+    /// Augmentation functions, unallocated without them.
+    pub qrad: QradTable,
     pub lmaxkb: i32,
     pub nhtol: Vec<i32>,
     pub nhtolm: Vec<i32>,
     pub indv: Vec<i32>,
     pub ijtoh: Vec<i32>,
     pub dvan: Vec<f64>,
+    /// Integrals of the augmentation functions (nh,nh), zero without them.
+    pub qq_nt: Vec<f64>,
 }
 
 impl AtomicProjectors {
+    /// Read a pseudopotential file and tabulate its projectors and
+    /// orbitals up to the modulus qmax. The augmentation functions need
+    /// the momenta of all species and follow with init_augmentation.
     pub fn from_upf(path: &Path, qmax: f64, omega: f64) -> Result<Self, ProjectorSetupError> {
-        let mut upf = pseudo_upf::default();
-        reset_upf(&mut upf);
-        let ierr = read_upf_new(path, &mut upf)?;
-        if !matches!(ierr, 0 | -2) {
-            return Err(ProjectorSetupError::Status(ierr));
-        }
+        let upf = readpp(path).map_err(ProjectorSetupError::Reader)?;
         Self::from_pseudo(upf, qmax, omega)
+    }
+
+    /// Whether the species has augmentation charges.
+    pub fn has_augmentation(&self) -> bool {
+        self.upf.tvanp == Some(true) && !self.indv.is_empty()
     }
 
     pub fn from_pseudo(
@@ -421,21 +471,22 @@ impl AtomicProjectors {
         Ok(Projectors {
             nkb: self.indv.len(),
             vkb,
-            deeq: newd_nous(self),
         })
     }
 }
 
-/// Scalar NC branch of init_us_1. The one atom starts at ofsbeta=0.
-/// No spinor coefficients or augmentation integrals are required.
+/// Scalar branch of init_us_1 for one species, whose first atom starts at
+/// ofsbeta=0. No spinor coefficients are required.
 pub fn init_us_1(upf: pseudo_upf) -> Result<AtomicProjectors, ProjectorSetupError> {
-    if need(upf.tvanp, "tvanp")?
-        || need(upf.tpawp, "tpawp")?
+    if need(upf.tpawp, "tpawp")?
         || need(upf.has_so, "has_so")?
         || need(upf.tcoulombp, "tcoulombp")?
         || need(upf.is_gth, "is_gth")?
     {
-        return Err(ProjectorError::Input("expected scalar numerical norm-conserving UPF").into());
+        return Err(ProjectorError::Input(
+            "expected a scalar numerical norm-conserving or ultrasoft potential",
+        )
+        .into());
     }
     let mut rgrid = radial_grid_type::default();
     add_upf_grid(&upf, &mut rgrid)?;
@@ -499,12 +550,14 @@ pub fn init_us_1(upf: pseudo_upf) -> Result<AtomicProjectors, ProjectorSetupErro
         rgrid,
         beta: BetaTable::default(),
         atwfc: AtwfcTable::default(),
+        qrad: QradTable::default(),
         lmaxkb,
         nhtol,
         nhtolm,
         indv,
         ijtoh,
         dvan,
+        qq_nt: vec![0.0; length],
     })
 }
 
@@ -628,7 +681,7 @@ pub(super) fn gen_us_dy_base(
 }
 
 /// Center the finite difference on each G+k, with a relative step.
-fn dylmr2(
+pub(super) fn dylmr2(
     nylm: i32,
     g: &[[f64; 3]],
     gg: &[f64],
@@ -764,20 +817,32 @@ mod tests {
         let atom = Projectors {
             nkb: 2,
             vkb: vec![one, i, pad, i, one, pad],
-            deeq: vec![2.0, 1.0, 1.0, 3.0],
         };
+        let deeq = [2.0, 1.0, 1.0, 3.0];
         let psi = [
             Complex64 { re: 1.0, im: 1.0 },
             Complex64::from_real(2.0),
             pad,
         ];
         let mut hpsi = [one, one, pad];
-        atom.add_hpsi(3, 2, 1, &psi, &mut hpsi).unwrap();
+        atom.add_hpsi(3, 2, 1, &psi, &mut hpsi, &deeq).unwrap();
         assert_eq!(hpsi[0], Complex64 { re: 10.0, im: 7.0 });
         assert_eq!(hpsi[1], Complex64 { re: 14.0, im: 1.0 });
         assert!(hpsi[2].re.is_nan());
-        s_psi(3, 2, 1, &psi, &mut hpsi).unwrap();
+        s_psi(3, 2, 1, &psi, &mut hpsi, None).unwrap();
         assert_eq!(&hpsi[..2], &psi[..2]);
+        assert_eq!(hpsi[2].im.to_bits(), (-0.0_f64).to_bits());
+        // The same matrix as augmentation integrals adds the same columns.
+        let becp = atom.overlaps(3, 2, 1, &psi).unwrap();
+        let us = AugmentationOverlap {
+            projectors: &atom,
+            becp: &becp,
+            blocks: &[atom.single_block()],
+            qq_at: &deeq,
+        };
+        s_psi(3, 2, 1, &psi, &mut hpsi, Some(us)).unwrap();
+        assert_eq!(hpsi[0], Complex64 { re: 10.0, im: 8.0 });
+        assert_eq!(hpsi[1], Complex64 { re: 15.0, im: 1.0 });
         assert_eq!(hpsi[2].im.to_bits(), (-0.0_f64).to_bits());
     }
 

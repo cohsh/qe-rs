@@ -28,7 +28,7 @@ impl AtwfcTable {
         rgrid: &radial_grid_type,
     ) -> Result<i32, ProjectorSetupError> {
         let nwfc = need(upf.nwfc, "nwfc")?;
-        self.0.init_tab(qmax_, true, nwfc, |tab_atwfc| {
+        self.0.init_tab(qmax_, true, [nwfc, 1], |tab_atwfc| {
             let msh = dimension(radial_extent(rgrid.r.borrow()?.as_defined_slice()?)?)?;
             for nb in 1..=nwfc {
                 if *array(&upf.oc, "oc")?.get([nb])? >= 0.0 {
@@ -63,7 +63,7 @@ impl AtwfcTable {
         if self.0.tab.is_none() {
             return Ok(());
         }
-        self.0.scale(vol_ratio_m1)
+        self.0.scale(vol_ratio_m1.sqrt())
     }
 }
 

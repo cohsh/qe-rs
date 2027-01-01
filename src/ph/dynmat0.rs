@@ -154,7 +154,7 @@ impl Phonon<'_> {
                             let gamma = &gammap[icart][jcart];
                             let entry =
                                 &mut dynwrk[3 * site.na + icart + nmodes * (3 * site.na + jcart)];
-                            for (ikb, jkb, deff) in site.pairs(vkb)? {
+                            for (ikb, jkb, deff) in site.pairs(site.block(&ions.dvan)?) {
                                 let (ikb, jkb) = (ikb + band, jkb + band);
                                 let terms = complex_sum(
                                     complex_sum(

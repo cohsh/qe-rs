@@ -34,20 +34,21 @@ use crate::pw::fft_wave::WaveMap;
 use crate::pw::hamiltonian::LocalHamiltonian;
 use crate::pw::nonlocal::{dimension, product, s_psi};
 use crate::pw::read_namelists_module::Smearing;
+use crate::pw::self_consistency::EffectivePotential;
 use crate::smearing::{w0gauss, wgauss};
 
 const ONE: Z = Z { re: 1.0, im: 0.0 };
 const ZERO: Z = Z { re: 0.0, im: 0.0 };
 
 /// Rust owner for the ground-state module variables read by the response
-/// routines: evc(npwx,nbnd,nks), et(nbnd,nks), the scalar potential vrs,
+/// routines: evc(npwx,nbnd,nks), et(nbnd,nks), the potential with vrs,
 /// the Fermi energy ef in Ry, nbnd_occ and alpha_pv. Every point k is
 /// followed by k+q in the list unless lgamma is set.
 pub struct GroundState<'a> {
     pub ions: &'a StationaryIons,
     pub evc: &'a [Z],
     pub et: &'a [f64],
-    pub vrs: &'a [f64],
+    pub potential: &'a EffectivePotential,
     pub ef: f64,
     pub lgamma: bool,
     pub nbnd: usize,
@@ -60,7 +61,7 @@ impl<'a> GroundState<'a> {
         ions: &'a StationaryIons,
         evc: &'a [Z],
         et: &'a [f64],
-        vrs: &'a [f64],
+        potential: &'a EffectivePotential,
         ef: f64,
         lgamma: bool,
     ) -> Result<Self> {
@@ -74,14 +75,13 @@ impl<'a> GroundState<'a> {
         let nbnd = et.len() / nks;
         let npwx = ions.basis.npwx() as usize;
         storage(evc.len(), product(product(npwx, nbnd)?, nks)?)?;
-        storage(vrs.len(), ions.basis.nnr())?;
         let nbnd_occ = setup_nbnd_occ(ions, et, nbnd, ef)?;
         let alpha_pv = setup_alpha_pv(et, nbnd, &nbnd_occ, ions.smearing, ef);
         Ok(Self {
             ions,
             evc,
             et,
-            vrs,
+            potential,
             ef,
             lgamma,
             nbnd,
@@ -111,7 +111,7 @@ impl<'a> GroundState<'a> {
     }
 
     pub fn ngk(&self, ik: usize) -> usize {
-        self.ions.points[ik].h_diag.len()
+        self.ions.points[ik].npw
     }
 
     pub fn evc_k(&self, ik: usize) -> &'a [Z] {
@@ -343,17 +343,20 @@ impl<'a> KOperator<'a> {
         let mut hpsi = vec![ZERO; size];
         let mut spsi = vec![ZERO; size];
         ah.fill(ZERO);
-        // current_k = ikqs(ik)
+        let current_k = ground.ikqs(ik);
+        let potential = ground
+            .ions
+            .spin_potential(dimension(current_k + 1)?, ground.potential)?;
         ground.ions.action(
-            &ground.ions.points[ground.ikqs(ik)],
+            &ground.ions.points[current_k],
             &self.h,
-            ground.vrs,
+            potential,
             npwx,
             m,
             h,
             &mut hpsi,
+            Some(&mut spsi),
         )?;
-        s_psi(npwx, n, m, h, &mut spsi)?;
         for ibnd in 0..m {
             for ig in 0..n {
                 let j = ig + ibnd * npwx;
@@ -400,7 +403,7 @@ impl<'a> KOperator<'a> {
             b'N', b'N', n_, m_, k_, ONE, evq, npwx_, &ps, nbnd_, ONE, hpsi, npwx_,
         )?;
         spsi.copy_from_slice(hpsi);
-        s_psi(npwx, n, m, hpsi, spsi)?;
+        s_psi(npwx, n, m, hpsi, spsi, None)?;
         for ibnd in 0..m {
             for ig in 0..n {
                 let j = ig + ibnd * npwx;
@@ -478,7 +481,7 @@ impl<'a> KOperator<'a> {
             }
         }
         if !dpsi_computed {
-            s_psi(npwx, npwq, nbnd_eff, evq, dpsi)?;
+            s_psi(npwx, npwq, nbnd_eff, evq, dpsi, None)?;
         }
         // |dvpsi> = -(|dvpsi> - S|evq><evq|dvpsi>)
         ZGEMM(

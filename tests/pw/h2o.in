@@ -1,0 +1,22 @@
+&CONTROL
+  calculation='scf', prefix='crystal', pseudo_dir='./', outdir='./',
+  verbosity='high', disk_io='low', tprnfor=.true., tstress=.true.
+/
+&SYSTEM
+  ibrav=1, celldm(1)=9.0, nat=3, ntyp=2,
+  ecutwfc=12.0, ecutrho=72.0, occupations='fixed', input_dft='PZ'
+/
+&ELECTRONS
+  startingpot='atomic', diagonalization='david',
+  conv_thr=1.0d-12, diago_thr_init=1.0d-9, mixing_beta=0.3, mixing_ndim=4
+/
+ATOMIC_SPECIES
+O 15.999 O_US.van
+H 1.008 H_US.van
+ATOMIC_POSITIONS bohr
+O 0.0 0.0 0.0
+H 1.45 0.0 1.12
+H -1.45 0.0 1.12
+K_POINTS tpiba
+1
+0.25 0.25 0.0 1.0

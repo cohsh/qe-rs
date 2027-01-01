@@ -1,0 +1,24 @@
+&CONTROL
+  calculation='scf', prefix='crystal', pseudo_dir='./', outdir='./',
+  verbosity='high', disk_io='low', tprnfor=.true., tstress=.true.
+/
+&SYSTEM
+  ibrav=2, celldm(1)=13.5, nat=6, ntyp=2,
+  ecutwfc=10.0, ecutrho=80.0, occupations='fixed', input_dft='PBE'
+/
+&ELECTRONS
+  startingpot='atomic', diagonalization='david',
+  conv_thr=1.0d-12, diago_thr_init=1.0d-9, mixing_beta=0.3, mixing_ndim=4
+/
+ATOMIC_SPECIES
+Si 28.085 Si_PBE_USPP.UPF
+O 15.999 O_PBE_USPP.UPF
+ATOMIC_POSITIONS alat
+Si 0.0 0.0 0.0
+Si 0.25 0.25 0.25
+O 0.125 0.125 0.125
+O 0.125 -0.125 -0.125
+O -0.125 0.125 -0.125
+O -0.125 -0.125 0.125
+K_POINTS automatic
+2 2 2 1 1 1

@@ -192,9 +192,9 @@ def report_counts(name, report, *, details=None, require_pass=True):
                             raise ValueError("incomplete stress tensor")
                     if r["case"] in CORE_CASES:
                         expected.add("core")
-                        if counts.get("core") != 6:
+                        if counts.get("core") != counts.get("force"):
                             raise ValueError("incomplete core forces")
-                    if r["case"] == pw_lsda.CASE:
+                    if r["case"] in pw_lsda.CASES:
                         expected.update(pw_lsda.LIMITS)
                         if not pw_lsda.coverage(r):
                             raise ValueError("incomplete spin channels")

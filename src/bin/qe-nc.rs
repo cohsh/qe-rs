@@ -31,7 +31,7 @@ fn main() -> Result<()> {
     println!("diagnostic cubic cell, {n} plane waves, {nbnd} occupied bands, one complex k point");
     let ethr = 1.0e-13;
     let state = if mode == "fixed" {
-        ions.fixed(evc, &ions.vltot, ethr)?
+        ions.fixed(evc, &ions.bare_potential()?, ethr)?
     } else if mode == "scf" {
         println!("Explicit Slater/PZ LDA override, uniform starting density");
         let scf = ions.electrons_scf(

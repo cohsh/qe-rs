@@ -1,4 +1,4 @@
-"""Adapt the shared PW crystal comparison to the collinear Al run."""
+"""Adapt the shared PW crystal comparison to the collinear runs."""
 
 import math
 
@@ -6,14 +6,15 @@ import oracle
 
 
 LIMITS = dict(rho_spin=5.0e-8, magnetization=2.0e-6)
-CASE = "al-lsda"
+# Collinear inputs with their number of k points in each spin channel.
+CASES = {"al-lsda": 8, "al-lsda-pbe": 8, "ni-lsda": 2, "ni-lsda-pbe": 2, "ni2-lsda-pbe": 2}
 
 
-def lsda_input(al_bytes):
+def lsda_input(text):
     """Request a spin-dependent initial potential and a common Fermi energy."""
-    if al_bytes.count(b"&SYSTEM") != 1:
-        raise ValueError("unexpected Al LSDA template")
-    return al_bytes.replace(b"&SYSTEM", b"&SYSTEM\n  nspin=2, starting_magnetization(1)=0.3,")
+    if text.count(b"&SYSTEM") != 1:
+        raise ValueError("unexpected LSDA template")
+    return text.replace(b"&SYSTEM", b"&SYSTEM\n  nspin=2, starting_magnetization(1)=0.3,")
 
 
 def original(root, row, band_blocks):
@@ -88,7 +89,7 @@ def coverage(result):
             and all(type(v) is float and math.isfinite(v) for v in pair)
             for pair in moments
         )
-        and spin.get("nks") == 8
+        and spin.get("nks") == CASES[result["case"]]
         and len(result["npw"]) == 2 * spin["nks"]
         and counts.get("magnetization") == 2
         and counts.get("rho_spin") == 2 * result["ngm"]

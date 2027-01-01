@@ -7,7 +7,7 @@
 //! projections of the acoustic sum rules are in `ph::ifconstants`.
 
 use super::{
-    do_q2r::{generate_lattice, measure_lattice, named_error, write_text},
+    do_q2r::{generate_lattice, measure_lattice, write_text},
     dynamical::correct_charges,
     dynamics::{ForceConstants, grid_shape},
     geometry::block,
@@ -16,7 +16,7 @@ use super::{
     io_dyn_mat_old::{TextFile, read_crystal, read_tensor},
 };
 use crate::constants::AMU_RY;
-use crate::diagnostics::QeError;
+use crate::diagnostics::{QeError, named_error};
 use crate::fortran::formatted_write::{formatted, list_integer};
 use crate::fortran::list_read::{ListValue, RecordFile};
 use crate::fortran::stream::{Result, fields, read_file, record_integers, skip_record};

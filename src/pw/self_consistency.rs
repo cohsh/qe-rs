@@ -2,13 +2,13 @@
 //! PW/src/{electrons,v_of_rho}.f90, Copyright (C) 2001-2025 Quantum ESPRESSO
 //! group. PW/src/set_vrs.f90, Copyright (C) 2001-2024 Quantum ESPRESSO
 //! Foundation. PW/src/ewald.f90, Copyright (C) 2001 PWSCF group.
-//! GPL-2.0-or-later. Rust translation, 2026-12-30.
+//! GPL-2.0-or-later. Rust translation, 2026-12-30 and 2026-12-31.
 
 use super::electrons::{Density, ElectronicState, Result, StationaryIons, Subspace};
+use super::fft_interpolate::fft_interpolate_real;
 use super::fft_scalar_FFTW::storage;
 use super::mix::Mixer;
 use super::nonlocal::{dimension, product};
-use super::random_numbers::RandomNumbers;
 use crate::constants::{e2, fpi, tpi};
 use crate::fortran::Complex64 as Z;
 use crate::math::erfc;
@@ -21,6 +21,16 @@ pub struct Potential {
     pub etxc: f64,
     pub vtxc: f64,
     pub charge: f64,
+}
+
+/// What acts on the orbitals besides the kinetic energy: the local potential
+/// and the nonlocal coefficients, which it screens in augmentation charges.
+#[derive(Clone, Debug)]
+pub struct EffectivePotential {
+    /// Local potential in Ry on the grid of the orbitals, (nnrs,nspin).
+    pub vrs: Vec<f64>,
+    /// Coefficients in the blocks of all atoms, one group per spin channel.
+    pub deeq: Vec<f64>,
 }
 
 #[derive(Clone, Copy)]
@@ -47,6 +57,8 @@ pub struct Energy {
 pub struct ScfResult {
     pub state: ElectronicState,
     pub potential: Potential,
+    /// The local potential and the coefficients that belong to potential.
+    pub effective: EffectivePotential,
     pub(super) vnew: Vec<f64>,
     pub iterations: Vec<Energy>,
     pub converged: bool,
@@ -159,11 +171,11 @@ impl StationaryIons {
             let coefficients = match rhog {
                 Some(g) => g,
                 None => {
-                    computed = self.basis.density_grid()?.rho_r2g_1spin(rho)?;
+                    computed = self.basis.density_grid()?.rho_r2g_Nspin(rho, self.nspin)?;
                     &computed
                 }
             };
-            self.gradcorr(&mut total, coefficients, &mut etxc, &mut vtxc, &mut vx)?;
+            self.gradcorr(&total, coefficients, &mut etxc, &mut vtxc, &mut vx)?;
         }
         Ok((vx, etxc, vtxc))
     }
@@ -187,15 +199,27 @@ impl StationaryIons {
         })
     }
 
-    pub fn set_vrs(&self, vr: &[f64]) -> Result<Vec<f64>> {
+    /// The potential of the ions without the electrons.
+    pub fn bare_potential(&self) -> Result<EffectivePotential> {
+        self.set_vrs(&vec![0.; product(self.vltot.len(), self.nspin)?])
+    }
+
+    /// Add the local potential of the ions to that of the electrons, on the
+    /// grid of the orbitals, and screen the nonlocal coefficients as newd.
+    pub fn set_vrs(&self, vr: &[f64]) -> Result<EffectivePotential> {
         storage(vr.len(), product(self.vltot.len(), self.nspin)?)?;
-        Ok(self
-            .vltot
-            .iter()
-            .cycle()
-            .zip(vr)
-            .map(|(a, b)| a + b)
-            .collect())
+        let ions = self.vltot.iter().cycle();
+        let mut vrs: Vec<f64> = ions.zip(vr).map(|(a, b)| a + b).collect();
+        if self.basis.doublegrid() {
+            let (dfftp, dffts) = (self.basis.density_grid()?, self.basis.smooth_grid()?);
+            let mut smooth = Vec::new();
+            for channel in vrs.chunks_exact(self.basis.nnr()) {
+                smooth.extend(fft_interpolate_real(&dfftp, channel, &dffts)?);
+            }
+            vrs = smooth;
+        }
+        let deeq = self.newd(vr)?;
+        Ok(EffectivePotential { vrs, deeq })
     }
 
     fn delta_e(&self, rho: &[f64], v: &[f64]) -> f64 {
@@ -263,8 +287,8 @@ impl StationaryIons {
     /// output density.
     pub fn crystal_scf(&self, control: ScfControl, mixing_ndim: usize) -> Result<ScfResult> {
         let rho = self.potinit()?;
-        let vrs = self.set_vrs(&self.v_of_rho(&rho)?.v)?;
-        let evc = self.wfcinit(self.nbnd, &vrs, &mut RandomNumbers::default())?;
+        let potential = self.set_vrs(&self.v_of_rho(&rho)?.v)?;
+        let evc = self.wfcinit(self.nbnd, &potential, &mut self.random.clone())?;
         self.iterate(
             evc,
             control,
@@ -289,6 +313,7 @@ impl StationaryIons {
         }
         let grid = self.basis.density_grid()?;
         let mut potential = self.v_of_rho(&rhoin)?;
+        let mut effective = self.set_vrs(&potential.v)?;
         let ewld = self.ewald()?;
         let mut iterations: Vec<Energy> = Vec::new();
         let lscf = start != Subspace::Diagonalize;
@@ -303,7 +328,6 @@ impl StationaryIons {
                 }
                 ethr = ethr.min(tighten(previous.dr2)).max(1.0e-13);
             }
-            let vrs = self.set_vrs(&potential.v)?;
             let (state, deband, mixed) = loop {
                 let tr2_min = if first { ethr * scale } else { 0. };
                 let subspace = if first {
@@ -313,7 +337,7 @@ impl StationaryIons {
                 } else {
                     Subspace::Diagonalize
                 };
-                let state = self.bands(evc, &vrs, ethr, subspace, lscf, &btype)?;
+                let state = self.bands(evc, &effective, ethr, subspace, lscf, &btype)?;
                 btype = self.band_types(&state.wg)?;
                 let deband = self.delta_e(&state.rho.of_r, &potential.v);
                 let mixed = mixer.mix_rho(
@@ -336,8 +360,8 @@ impl StationaryIons {
             let mut vnew = Vec::new();
             let descf = if let Some(next) = mixed.next {
                 rhoin = Density {
-                    of_r: grid.rho_g2r_Nspin(&next.of_g, self.nspin)?,
-                    of_g: next.of_g,
+                    of_r: grid.rho_g2r_Nspin(&next, self.nspin)?,
+                    of_g: next,
                 };
                 potential = self.v_of_rho(&rhoin)?;
                 self.delta_escf(&rhoin.of_r, &state.rho.of_r, &potential.v)
@@ -352,6 +376,7 @@ impl StationaryIons {
                 potential = output;
                 0.
             };
+            effective = self.set_vrs(&potential.v)?;
             let eband = state.eband;
             let Potential { etxc, ehart, .. } = potential;
             let etot = eband + etxc + ewld + ehart + deband + state.demet + descf;
@@ -376,6 +401,7 @@ impl StationaryIons {
                 return Ok(ScfResult {
                     state,
                     potential,
+                    effective,
                     vnew,
                     iterations,
                     converged,

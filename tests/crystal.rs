@@ -1,4 +1,5 @@
 //! Regression tests of the serial crystal path with a bundled NC potential.
+use qe_rs::pw::compute_becsum::Becsum;
 use qe_rs::pw::electrons::{Result, StationaryIons};
 use qe_rs::pw::random_numbers::RandomNumbers;
 use qe_rs::pw::read_cards_module::read_cards;
@@ -17,7 +18,7 @@ fn cutoff_and_atom_input_set_the_actual_distinct_k_bases() -> Result<()> {
     let ions = prepare(INPUT)?;
     let basis = &ions.basis;
     assert_eq!(ions.points.len(), 2);
-    let ngk: Vec<_> = ions.points.iter().map(|point| point.h_diag.len()).collect();
+    let ngk: Vec<_> = ions.points.iter().map(|point| point.npw).collect();
     assert_ne!(ngk[0], ngk[1]);
     assert_eq!(basis.npwx() as usize, *ngk.iter().max().unwrap());
     let wk = basis.klist().wk.as_ref().unwrap().as_defined_slice()?;
@@ -73,7 +74,7 @@ fn unsupported_settings_and_overlapping_atoms_are_rejected() {
         ("occupations = 'fixed'", "occupations = 'smearing'"),
         ("0.45 0.40 0.37", "0 0 1"),
         ("'PZ'", "'unsupported'"),
-        ("ecutwfc = 2.6", "ecutwfc = 2.6, ecutrho = 16"),
+        ("ecutwfc = 2.6", "ecutwfc = 2.6, ecutrho = 8"),
         ("nat = 2", "nat=2, nspin=2"),
     ] {
         assert!(prepare(&INPUT.replace(key, value)).is_err(), "{key}");
@@ -102,18 +103,21 @@ fn repeated_potential_in_two_species_matches_the_single_species_limit() -> Resul
     ]
     .concat();
     let nb = a.basis.npwx() as usize;
-    for (x, y) in a
-        .apply(&a.vltot, &psi[..nb])?
-        .iter()
-        .zip(b.apply(&b.vltot, &psi[..nb])?)
-    {
+    let hpsi = |ions: &StationaryIons| -> Result<_> {
+        let [hpsi, spsi] = ions.apply(&ions.bare_potential()?, &psi[..nb])?;
+        assert_eq!(spsi, psi[..nb]);
+        Ok(hpsi)
+    };
+    for (x, y) in hpsi(&a)?.iter().zip(hpsi(&b)?) {
         assert!((x.re - y.re).abs() + (x.im - y.im).abs() < 1.0e-12);
     }
     assert!((a.ewald()? - b.ewald()?).abs() < 1.0e-12);
-    assert_eq!(
-        a.force_us(&psi, &[0.25, 0.75])?,
-        b.force_us(&psi, &[0.25, 0.75])?
-    );
+    let force = |ions: &StationaryIons| {
+        let (vr, becsum) = (vec![0.; ions.basis.nnr()], Becsum::default());
+        let bands = [&[0.25, 0.75][..], &[0.; 2]];
+        ions.force_us(&psi, bands, &ions.bare_potential()?, &vr, &becsum)
+    };
+    assert_eq!(force(&a)?, force(&b)?);
     assert!(prepare(&two.replace("Ar2 39.948", "Ar 39.948")).is_err());
     Ok(())
 }

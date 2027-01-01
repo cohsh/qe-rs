@@ -8,21 +8,21 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**1,692 / 9,988 source files (16.94%)** have Rust mappings covering 2,421 routines.
+**1,704 / 9,988 source files (17.06%)** have Rust mappings covering 2,451 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `PW` | `████▊···············` | 78 / 325 | 24.00% | 52 | 24 | 2 |
+| `PW` | `█████▏··············` | 84 / 325 | 25.85% | 48 | 28 | 8 |
 | `PHonon` | `█████▋··············` | 73 / 260 | 28.08% | 21 | 52 | 0 |
 | `PP` | `▌···················` | 4 / 150 | 2.67% | 4 | 0 | 0 |
 | `EPW` | `██▋·················` | 19 / 142 | 13.38% | 17 | 2 | 0 |
 | `external/wannier90` | `█▊··················` | 11 / 129 | 8.53% | 9 | 2 | 0 |
 | `CPV` | `██··················` | 12 / 122 | 9.84% | 12 | 0 | 0 |
 | `NEB` | `██████▍·············` | 12 / 38 | 31.58% | 12 | 0 | 0 |
-| `Modules` | `███▋················` | 37 / 205 | 18.05% | 23 | 11 | 3 |
-| `FFTXlib` | `███▍················` | 8 / 47 | 17.02% | 4 | 1 | 3 |
+| `Modules` | `███▊················` | 38 / 205 | 18.54% | 23 | 11 | 4 |
+| `FFTXlib` | `███▉················` | 9 / 47 | 19.15% | 4 | 1 | 4 |
 | `UtilXlib` | `█▏··················` | 5 / 86 | 5.81% | 1 | 4 | 0 |
-| `upflib` | `██████████▉·········` | 33 / 61 | 54.10% | 16 | 16 | 1 |
+| `upflib` | `████████████▏·······` | 37 / 61 | 60.66% | 16 | 16 | 5 |
 | `XClib` | `██████████████▉·····` | 23 / 31 | 74.19% | 8 | 11 | 4 |
 | `external/lapack` | `████▎···············` | 1,334 / 6,249 | 21.35% | 1314 | 18 | 2 |
 | `Other sources` | `▍···················` | 43 / 2,143 | 2.01% | 16 | 27 | 0 |
@@ -56,7 +56,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 | `cp.x` | `CPV/src/cprstart.f90` | No | No |
 | `neb.x` | `NEB/src/neb.f90` | No | No |
 
-Of the mapped files, 1509 have numerical comparisons for the mapped scope, 168 have partial checks and 15 have implementation records only.
+Of the mapped files, 1505 have numerical comparisons for the mapped scope, 172 have partial checks and 27 have implementation records only.
 
 <!-- port-status:end -->
 

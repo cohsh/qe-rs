@@ -1,7 +1,8 @@
 //! Local, scalar Hamiltonian for serial complex k points.
 //! QE 7.6 PW/src/h_psi.f90 (C) 2002-2025 and vloc_psi_acc.f90
-//! (C) 2003-2024 Quantum ESPRESSO Foundation. GPL-2.0-or-later.
-//! Rust translation, 2026-12-30.
+//! (C) 2003-2024 Quantum ESPRESSO Foundation. PW/src/data_structure.f90,
+//! Copyright (C) 2001-2010 Quantum ESPRESSO group. GPL-2.0-or-later.
+//! Rust translation, 2026-12-30 and 2026-12-31.
 //!
 //! Supply a real-space potential in Ry and zero nonlocal projectors.
 //! Only the collinear, single-component path with many_fft=1 is exposed.
@@ -10,9 +11,12 @@
 use super::fft_scalar_FFTW::storage;
 use super::fft_types::{fft_type_descriptor, realspace_grid_init};
 use super::fft_wave::{WaveFft, WaveMap};
+use super::gk_sort::cartesian_column;
 use super::klist::KlistState;
-use super::recvec_subs::{ggen, visit_vectors};
+use super::recvec_subs::{ggen, ggens, visit_vectors};
 use super::{FftDimensions, G2KinContext, PwKernelError, g2_kin, n_plane_waves};
+use crate::cell::dot;
+use crate::constants::eps8;
 use crate::fortran::{ArrayError, Complex64, FArray, extent, workspace};
 use crate::precision::{complex_sum, scale_parts};
 
@@ -20,14 +24,59 @@ use crate::precision::{complex_sum, scale_parts};
 /// two lattice matrices, density and orbital cutoffs in (2π/alat)², the
 /// grid and its expected number of G vectors, and the reduced k-point list.
 pub struct PlaneWaveBasis {
-    dffts: fft_type_descriptor,
+    dfftp: fft_type_descriptor,
     fft: WaveFft,
+    smooth: Option<SmoothGrid>,
     klist: KlistState,
     g: FArray<f64, 2>,
     mill: FArray<i32, 2>,
     gg: FArray<f64, 1>,
     gstart: i32,
     npwx: i32,
+}
+
+/// The grid of the orbitals and of their products when it is coarser than
+/// the grid of the density. Its vectors are the first ones of the density.
+struct SmoothGrid {
+    dffts: fft_type_descriptor,
+    fft: WaveFft,
+}
+
+/// The descriptors dfftp for the density and dffts for the orbitals, each
+/// with its number of G vectors. dffts is None on one common grid.
+fn data_structure(
+    at: &FArray<f64, 2>,
+    bg: &FArray<f64, 2>,
+    gcutm: f64,
+    gcutw: f64,
+    klist: &KlistState,
+    fft_fact: Option<&[i32; 3]>,
+) -> Result<(fft_type_descriptor, Option<fft_type_descriptor>), PwKernelError> {
+    let grid = |gcut: f64, cutoff: f64| -> Result<fft_type_descriptor, PwKernelError> {
+        let mut dfft = fft_type_descriptor::new(FftDimensions::default(), 0);
+        realspace_grid_init(&mut dfft, at, bg, gcut, fft_fact)?;
+        let mut ngm = 0i32;
+        visit_vectors(&dfft, false, true, bg, cutoff, |_, _, _, _, _| {
+            ngm = ngm.checked_add(1).ok_or(PwKernelError::IntegerOverflow)?;
+            Ok(())
+        })?;
+        dfft.ngm = ngm;
+        Ok(dfft)
+    };
+    let dfftp = grid(gcutm, gcutm)?;
+    // doublegrid and gcutms of setup.f90.
+    if gcutm <= (4. + eps8) * gcutw {
+        return Ok((dfftp, None));
+    }
+    let gcutms = 4. * gcutw;
+    let mut gkcut = 0.0_f64;
+    for ik in 1..=klist.nks {
+        let xk = cartesian_column(&klist.xk, ik)?;
+        gkcut = gkcut.max(dot(xk, xk).sqrt());
+    }
+    let gkcut = (gcutw.sqrt() + gkcut).powi(2);
+    let dffts = grid(gkcut * (gcutms / gkcut), gcutms)?;
+    Ok((dfftp, Some(dffts)))
 }
 
 /// Order the plane waves of every k point as in hinit0 and return the
@@ -45,6 +94,7 @@ fn plane_waves(
 
 impl PlaneWaveBasis {
     /// Use QE's grid sizing and count the complete G sphere before allocating.
+    /// A density cutoff above four times the orbital one gives two grids.
     pub fn automatic(
         at: &FArray<f64, 2>,
         bg: &FArray<f64, 2>,
@@ -66,20 +116,26 @@ impl PlaneWaveBasis {
         if !gcutm.is_finite() || gcutm <= 0. {
             return Err(PwKernelError::UnsupportedWaveGrid);
         }
-        let mut desc = fft_type_descriptor::new(FftDimensions::default(), 0);
-        realspace_grid_init(&mut desc, at, bg, gcutm, fft_fact)?;
-        let mut ngm = 0i32;
-        visit_vectors(&desc, false, true, bg, gcutm, |_, _, _, _, _| {
-            ngm = ngm.checked_add(1).ok_or(PwKernelError::IntegerOverflow)?;
-            Ok(())
-        })?;
-        Self::new(at, bg, gcutm, gcutw, desc.dimensions, ngm, klist)
+        let (dfftp, dffts) = data_structure(at, bg, gcutm, gcutw, &klist, fft_fact)?;
+        let mut basis = Self::new(at, bg, gcutm, gcutw, dfftp.dimensions, dfftp.ngm, klist)?;
+        if let Some(mut dffts) = dffts {
+            let (g, gg, mill) = (&basis.g, &basis.gg, &basis.mill);
+            let gcutms = 4. * gcutw;
+            ggens(
+                &mut dffts, false, at, g, gg, mill, gcutms, &mut 0, None, None,
+            )?;
+            let fft = WaveFft::new(&dffts)?;
+            basis.smooth = Some(SmoothGrid { dffts, fft });
+        }
+        Ok(basis)
     }
 
+    /// Dimensions of the grid of the density.
     pub fn dimensions(&self) -> FftDimensions {
-        self.dffts.dimensions
+        self.dfftp.dimensions
     }
 
+    /// One common grid with the given dimensions.
     pub fn new(
         at: &FArray<f64, 2>,
         bg: &FArray<f64, 2>,
@@ -98,8 +154,8 @@ impl PlaneWaveBasis {
         {
             return Err(PwKernelError::UnsupportedWaveGrid);
         }
-        let mut dffts = fft_type_descriptor::new(dimensions, ngm_g);
-        realspace_grid_init(&mut dffts, at, bg, gcutm, None)?;
+        let mut dfftp = fft_type_descriptor::new(dimensions, ngm_g);
+        realspace_grid_init(&mut dfftp, at, bg, gcutm, None)?;
         let count = extent(ngm_g);
         let mut ngm = ngm_g;
         let mut g = FArray::uninitialized([3, count], [1, 1])?;
@@ -108,7 +164,7 @@ impl PlaneWaveBasis {
         let mut ig_l2g = FArray::uninitialized([count], [1])?;
         let mut gstart = None;
         ggen(
-            &mut dffts,
+            &mut dfftp,
             false,
             at,
             bg,
@@ -122,11 +178,12 @@ impl PlaneWaveBasis {
             &mut gstart,
             None,
         )?;
-        let fft = WaveFft::new(&dffts)?;
+        let fft = WaveFft::new(&dfftp)?;
         let npwx = plane_waves(gcutw, &mut klist, &g, ngm)?;
         Ok(Self {
-            dffts,
+            dfftp,
             fft,
+            smooth: None,
             klist,
             g,
             mill,
@@ -136,7 +193,7 @@ impl PlaneWaveBasis {
         })
     }
 
-    /// Replace the k points and their plane waves on the same FFT grid.
+    /// Replace the k points and their plane waves on the same FFT grids.
     pub(super) fn set_klist(
         &mut self,
         gcutw: f64,
@@ -169,18 +226,41 @@ impl PlaneWaveBasis {
         &self.fft
     }
     pub(crate) fn nl(&self) -> &[i32] {
-        self.dffts
-            .nl
-            .as_ref()
-            .expect("ggen allocates nl")
-            .as_defined_slice()
-            .expect("fft_set_nl assigns all positions")
+        grid_positions(&self.dfftp)
     }
     pub fn npwx(&self) -> i32 {
         self.npwx
     }
+    /// Number of points of the grid of the density.
     pub fn nnr(&self) -> usize {
         self.fft.nnr()
+    }
+
+    /// Dimensions of the grid of the orbitals.
+    pub fn smooth_dimensions(&self) -> FftDimensions {
+        let smooth = self.smooth.as_ref();
+        smooth.map_or(&self.dfftp, |grid| &grid.dffts).dimensions
+    }
+
+    /// Whether the orbitals have a coarser grid than the density.
+    pub fn doublegrid(&self) -> bool {
+        self.smooth.is_some()
+    }
+    /// The transform and the positions of the G vectors on the grid of the
+    /// orbitals, which is the one of the density without a coarser grid.
+    pub(super) fn orbital_grid(&self) -> (&WaveFft, &[i32]) {
+        match &self.smooth {
+            Some(SmoothGrid { dffts, fft }) => (fft, grid_positions(dffts)),
+            None => (&self.fft, self.nl()),
+        }
+    }
+    /// Number of G vectors for the products of two orbitals.
+    pub fn ngms(&self) -> usize {
+        self.orbital_grid().1.len()
+    }
+    /// Number of points of the grid of the orbitals.
+    pub fn nnrs(&self) -> usize {
+        self.orbital_grid().0.nnr()
     }
 
     /// Select a one-based k point. The kinetic term is in Ry for this cell.
@@ -195,11 +275,7 @@ impl PlaneWaveBasis {
             .igk_k
             .as_ref()
             .ok_or(PwKernelError::Unallocated("igk_k"))?;
-        let nl = self
-            .dffts
-            .nl
-            .as_ref()
-            .ok_or(PwKernelError::Unallocated("nl"))?;
+        let (plan, nl) = self.orbital_grid();
         let n = *ngk.get([ik])?;
         let mut g2kin = FArray::uninitialized([extent(n)], [1])?;
         g2_kin(
@@ -218,17 +294,25 @@ impl PlaneWaveBasis {
         )?;
         let mut positions = workspace(extent(n), ArrayError::AllocationFailure)?;
         for ig in 1..=n {
-            let index = *nl.get([*igk_k.get([ig, ik])?])?;
-            positions[extent(ig - 1)] = index as usize - 1;
+            let index = extent(*igk_k.get([ig, ik])? - 1);
+            let size = nl.len();
+            let position = nl.get(index);
+            let position = position.ok_or(ArrayError::LinearIndexOutOfBounds { index, size })?;
+            positions[extent(ig - 1)] = extent(position - 1);
         }
         Ok(LocalHamiltonian {
-            wave: WaveMap {
-                plan: &self.fft,
-                positions,
-            },
+            wave: WaveMap { plan, positions },
             g2kin,
         })
     }
+}
+
+fn grid_positions(dfft: &fft_type_descriptor) -> &[i32] {
+    dfft.nl
+        .as_ref()
+        .expect("ggen allocates nl")
+        .as_defined_slice()
+        .expect("fft_set_nl assigns all positions")
 }
 
 pub struct LocalHamiltonian<'a> {
@@ -376,6 +460,38 @@ mod tests {
             let expected = scale_parts(psi[i], operator.g2kin()[i % lda] + 0.75);
             assert!((expected.re - z.re).hypot(expected.im - z.im) < 1.0e-13);
         }
+    }
+
+    #[test]
+    fn a_high_density_cutoff_adds_a_coarser_grid_for_the_orbitals() {
+        let one = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+        let bg = one.map(|column: [i32; 3]| column.map(f64::from));
+        let basis = |gcutm: f64| {
+            let klist = kpoint_grid(1, true, false, &[one], &[0], &bg, 4, 0, 0, 0, 1, 1, 1, 0);
+            PlaneWaveBasis::automatic(&identity(), &identity(), gcutm, 1.25, klist.unwrap())
+        };
+        let single = basis(5.0).unwrap();
+        assert!(!single.doublegrid());
+        assert_eq!((single.ngms(), single.nnrs()), (57, single.nnr()));
+        let double = basis(9.5).unwrap();
+        assert!(double.doublegrid());
+        assert_eq!((double.ngms(), double.nnrs()), (57, single.nnr()));
+        assert!(double.nnr() > double.nnrs());
+        assert!(double.gg()[56] <= 5.0 && double.gg()[57] > 5.0);
+        // The local potential acts on the coarser grid.
+        let h = double.at_k(1, 1.).unwrap();
+        let n = h.g2kin().len();
+        let psi = vec![Complex64::from_real(1.); n];
+        let mut out = psi.clone();
+        h.h_psi(n, 1, &psi, &vec![0.5; double.nnrs()], &mut out)
+            .unwrap();
+        for (z, kinetic) in out.iter().zip(h.g2kin()) {
+            assert!((z.re - kinetic - 0.5).abs() < 1.0e-13 && z.im.abs() < 1.0e-13);
+        }
+        assert!(
+            h.h_psi(n, 1, &psi, &vec![0.5; double.nnr()], &mut out)
+                .is_err()
+        );
     }
 
     #[test]

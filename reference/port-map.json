@@ -6997,10 +6997,11 @@
       ],
       "source_blob": "fd6f4cb8233fadab2053296341b4c01ef7fb8c70",
       "source_path": "PW/src/s_psi.f90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "s_psi",
-        "s_psi_"
+        "s_psi_",
+        "s_psi_k"
       ],
       "whole_source_implemented": false
     },
@@ -7311,9 +7312,12 @@
       ],
       "source_blob": "f6c3aaa0e97f01c287283460238ea7e32db1b68f",
       "source_path": "PW/src/newd_acc.f90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
-        "newd_nous"
+        "newd_nous",
+        "newd",
+        "newq_acc",
+        "newd_us"
       ],
       "whole_source_implemented": false
     },
@@ -8076,11 +8080,12 @@
       ],
       "source_blob": "9a05fbf6624fdbaff0dffdb75bcc53c811d4d22e",
       "source_path": "PW/src/sum_band.f90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "e_band",
         "get_rho_k",
-        "sum_band_k"
+        "sum_band_k",
+        "sum_band"
       ],
       "whole_source_implemented": false
     },
@@ -8129,11 +8134,14 @@
       ],
       "source_blob": "66c2d4e5de149ab0484b5733bcbcf974a8a4970f",
       "source_path": "PW/src/mix_rho.f90",
-      "status": "numerically_validated",
+      "status": "partially_numerically_validated",
       "translated_routines": [
         "mix_rho",
         "mix_type_AXPY",
-        "rho_ddot"
+        "rho_ddot",
+        "assign_scf_to_mix_type",
+        "assign_mix_to_scf_type",
+        "high_frequency_mixing"
       ],
       "whole_source_implemented": false
     },
@@ -21072,11 +21080,165 @@
         "tetra_init"
       ],
       "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/uspp.rs"
+      ],
+      "source_blob": "a5802256c671e7684c99a27f3445334034df4123",
+      "source_path": "upflib/uspp.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "aainit",
+        "gen_rndm_r",
+        "compute_ap"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/qrad_mod.rs"
+      ],
+      "source_blob": "8cc07fc441977475e4d82c9d06a05ba295ee6ec8",
+      "source_path": "upflib/qrad_mod.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "init_tab_qrad",
+        "scale_tab_qrad",
+        "deallocate_tab_qrad"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/qvan2.rs"
+      ],
+      "source_blob": "ee623a6ba68eb85008c92f0c5b8fa7f6f9b06671",
+      "source_path": "upflib/qvan2.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "qvan2",
+        "compute_qqr",
+        "compute_qqc"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/qvan2.rs"
+      ],
+      "source_blob": "dd09997dd8a9a398cf4e4caea18460d0b7540531",
+      "source_path": "upflib/dqvan2.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "dqvan2"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/compute_becsum.rs"
+      ],
+      "source_blob": "19a20e4f325357259d9c0621f4b71901f3ce5865",
+      "source_path": "PW/src/compute_becsum.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "sum_bec"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/addusdens.rs"
+      ],
+      "source_blob": "fb3fbe23f285f67f11068b8089bd546425146a3c",
+      "source_path": "PW/src/addusdens.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "addusdens",
+        "addusdens_g"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/addusdens.rs"
+      ],
+      "source_blob": "396cec70efeecb8070f6c2f437754f548aa48d21",
+      "source_path": "PW/src/addusforce.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "addusforce",
+        "addusforce_g"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/addusdens.rs"
+      ],
+      "source_blob": "439d7b93dc61d9480970e6fac1b9470ca95ac4f2",
+      "source_path": "PW/src/addusstress.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "addusstress",
+        "addusstress_g"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/compute_deff.rs"
+      ],
+      "source_blob": "3d1511767915992bea502fe87c8c2a016bd54291",
+      "source_path": "PW/src/compute_deff.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "compute_deff"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/read_pseudo_mod.rs"
+      ],
+      "source_blob": "bfdf54953f9398700fe144806d361d40c74fdb9b",
+      "source_path": "Modules/read_pseudo.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "readpp",
+        "upf_bcast"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/hamiltonian.rs"
+      ],
+      "source_blob": "9623f227ebb995c2269546c26172050229ce2fab",
+      "source_path": "PW/src/data_structure.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "data_structure"
+      ],
+      "whole_source_implemented": false
+    },
+    {
+      "rust_paths": [
+        "src/pw/fft_interpolate.rs"
+      ],
+      "source_blob": "db972080bd75defc0b984632f6c8e8ada72e20ca",
+      "source_path": "FFTXlib/src/fft_interpolate.f90",
+      "status": "implemented",
+      "translated_routines": [
+        "fft_interpolate_real"
+      ],
+      "whole_source_implemented": false
     }
   ],
   "note": "Status describes the mapped subset. A partial implementation can have numerical checks. No status establishes a working executable.",
   "schema_version": 2,
-  "standalone_translated_routine_count": 2421,
+  "standalone_translated_routine_count": 2451,
   "supported_qe_executables": [
     "fqha.x",
     "lambda.x",

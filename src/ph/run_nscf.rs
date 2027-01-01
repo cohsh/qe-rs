@@ -14,6 +14,7 @@ use crate::fortran::Complex64 as Z;
 use crate::pw::electrons::{Result, StationaryIons};
 use crate::pw::random_numbers::RandomNumbers;
 use crate::pw::read_namelists_module::StartingWfc;
+use crate::pw::self_consistency::EffectivePotential;
 
 /// Orbitals evc(npwx,nbnd,nks), energies et(nbnd,nks), occupation weights
 /// wg(nbnd,nks), the Fermi energy ef and the smearing contribution demet,
@@ -27,11 +28,11 @@ pub struct Bands {
 }
 
 /// Replace the k points of ions by those of setup_nscf and compute their
-/// bands in the potential vrs. The starting orbitals continue the random
+/// bands in the given potential. The starting orbitals continue the random
 /// sequence of the run.
 pub fn run_nscf(
     ions: &mut StationaryIons,
-    vrs: &[f64],
+    potential: &EffectivePotential,
     newgrid: bool,
     xq: Cartesian,
     random: &mut RandomNumbers,
@@ -40,7 +41,7 @@ pub fn run_nscf(
     // Threshold for the diagonalization, which should be good for all cases.
     let ethr_nscf = 1.0e-9 / ions.nelec;
     setup_nscf(ions, newgrid, xq)?;
-    non_scf_ph(ions, vrs, ethr_nscf, random)
+    non_scf_ph(ions, potential, ethr_nscf, random)
 }
 
 /// Diagonalize the Hamiltonian in the non-self-consistent case. The points
@@ -48,11 +49,11 @@ pub fn run_nscf(
 /// the range of their energies.
 pub fn non_scf_ph(
     ions: &StationaryIons,
-    vrs: &[f64],
+    potential: &EffectivePotential,
     ethr: f64,
     random: &mut RandomNumbers,
 ) -> Result<Bands> {
-    let (evc, et) = c_bands_nscf_ph(ions, vrs, ethr, random)?;
+    let (evc, et) = c_bands_nscf_ph(ions, potential, ethr, random)?;
     let (wg, ef, demet) = ions.weights(&et)?;
     Ok(Bands {
         evc,
@@ -66,11 +67,11 @@ pub fn non_scf_ph(
 /// The scalar branch is the one of c_bands_nscf.
 pub fn c_bands_nscf_ph(
     ions: &StationaryIons,
-    vrs: &[f64],
+    potential: &EffectivePotential,
     ethr: f64,
     random: &mut RandomNumbers,
 ) -> Result<(Vec<Z>, Vec<f64>)> {
-    let (evc, solver) = ions.c_bands_nscf(ions.nbnd, vrs, ethr, random)?;
+    let (evc, solver) = ions.c_bands_nscf(ions.nbnd, potential, ethr, random)?;
     Ok((evc, solver.e))
 }
 
@@ -83,12 +84,12 @@ mod tests {
     fn bands_at_equivalent_points_agree_with_those_of_the_ground_state() -> Result<()> {
         let mut ions = argon("automatic\n2 2 2 1 1 1")?;
         let rho = ions.potinit()?;
-        let vrs = ions.set_vrs(&ions.v_of_rho(&rho)?.v)?;
+        let potential = ions.set_vrs(&ions.v_of_rho(&rho)?.v)?;
         let nbnd = ions.nbnd;
         let expected = ions.bands_from_density(&rho, nbnd, 1.0e-12)?.e;
         let mut random = RandomNumbers::default();
         // k+q is equivalent to k at this zone boundary.
-        let bands = run_nscf(&mut ions, &vrs, false, [0.5, 0.0, 0.0], &mut random)?;
+        let bands = run_nscf(&mut ions, &potential, false, [0.5, 0.0, 0.0], &mut random)?;
         assert_eq!((expected.len(), bands.et.len()), (nbnd, 2 * nbnd));
         assert_eq!(bands.evc.len(), bands.et.len() * ions.basis.npwx() as usize);
         for et in bands.et.chunks_exact(nbnd) {

@@ -20,13 +20,15 @@ fn main() -> probe_values::ProbeResult {
                 .map(|&j| f64::from(j)),
         );
         words.extend(h.g2kin());
-        words.extend(&ions.points[0].projectors.deeq);
+        words.extend(&ions.dvan);
         words.extend(complex_words(&ions.points[0].projectors.vkb));
         words.push(ions.v_of_0);
         words.extend(&ions.vltot);
-        words.extend(&ions.points[0].h_diag);
-        words.extend(&ions.points[0].s_diag);
-        words.extend(complex_words(&ions.apply(&ions.vltot, &psi)?));
-        ions.fixed(psi, &ions.vltot, ethr)
+        let potential = ions.bare_potential()?;
+        let (h_diag, s_diag) = ions.diagonals(1, &potential)?;
+        words.extend(h_diag);
+        words.extend(s_diag);
+        words.extend(complex_words(&ions.apply(&potential, &psi)?[0]));
+        ions.fixed(psi, &potential, ethr)
     })
 }

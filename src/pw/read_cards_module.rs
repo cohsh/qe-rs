@@ -236,10 +236,8 @@ pub fn read_cards(text: &str, params: &Namelists, run: &Path) -> Result<Stationa
         0,
         &mut cutoff,
     )?;
-    if cutoff.dual != 4. {
-        return Err(
-            "only a common dense and smooth grid with ecutrho=4*ecutwfc is supported".into(),
-        );
+    if cutoff.dual < 4. {
+        return Err("a density cutoff ecutrho below 4*ecutwfc is not supported".into());
     }
     let tpiba2 = (tpi / alat).powi(2);
     let cell = Crystal {

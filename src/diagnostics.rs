@@ -30,6 +30,16 @@ pub struct QeError {
     pub code: i32,
 }
 
+/// Call of errore with a message that contains a name from the input. The
+/// text lives until the program stops at the error.
+pub(crate) fn named_error(routine: &'static str, message: String, code: i32) -> QeError {
+    QeError {
+        routine,
+        message: message.leak(),
+        code,
+    }
+}
+
 /// Serial I6/ADJUSTL and WRITE records shared by QE 7.6 upf_error and
 /// xclib_error. The caller owns its distinct return/STOP condition.
 /// Copyright (C) Quantum ESPRESSO group. GPL-2.0-or-later.

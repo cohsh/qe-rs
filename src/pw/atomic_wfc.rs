@@ -119,7 +119,7 @@ mod tests {
         assert_eq!(psi.len(), 4 * lda);
         // The unperturbed start has not used the generator, and the single
         // k point leaves no unused row.
-        assert_eq!(ions.points[0].h_diag.len(), lda);
+        assert_eq!(ions.points[0].npw, lda);
         let mut numbers = RandomNumbers::default();
         for (z, x) in psi.iter().zip(&atomic) {
             let modulus = 0.05 * numbers.randy(None);
@@ -138,16 +138,17 @@ mod tests {
     fn rotation_to_fewer_bands_keeps_the_lowest_orthonormal_states() -> Result<()> {
         let ions = with_orbitals(StartingWfc::Atomic)?;
         let lda = ions.basis.npwx() as usize;
-        let vrs = &ions.vltot;
+        let potential = &ions.bare_potential()?;
         let wfcatom = ions.atomic_wfc(1)?;
-        let (_, all) = ions.rotate_wfc(1, 4, &wfcatom, vrs)?;
-        let (evc, e) = ions.rotate_wfc(1, 2, &wfcatom, vrs)?;
+        let (_, all) = ions.rotate_wfc(1, 4, &wfcatom, potential)?;
+        let (evc, e) = ions.rotate_wfc(1, 2, &wfcatom, potential)?;
         assert!(all.is_sorted() && e.len() == 2);
         for (lowest, energy) in all.iter().zip(&e) {
             assert!((lowest - energy).abs() < 1.0e-10 * (1.0 + energy.abs()));
         }
-        assert_eq!(ions.wfcinit(2, vrs, &mut RandomNumbers::default())?, evc);
-        let hpsi = ions.apply(vrs, &evc)?;
+        let start = ions.wfcinit(2, potential, &mut RandomNumbers::default())?;
+        assert_eq!(start, evc);
+        let [hpsi, _] = ions.apply(potential, &evc)?;
         let inner = |a: &[Complex64], b: &[Complex64]| {
             a.iter().zip(b).fold(Complex64::default(), |sum, (x, &y)| {
                 complex_sum(sum, complex_product(x.conj(), y))

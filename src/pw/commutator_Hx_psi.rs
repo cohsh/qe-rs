@@ -82,7 +82,6 @@ impl StationaryIons {
         let mut work = Projectors {
             nkb,
             vkb: vec![ZERO; dvkb.len()],
-            deeq: Vec::new(),
         };
         for jkb in 0..nkb {
             for ig in 0..npw {
@@ -96,7 +95,7 @@ impl StationaryIons {
             let mut ps2 = vec![ZERO; count];
             for ibnd in 0..nbnd_calc {
                 for site in &self.blocks {
-                    for (ikb, jkb, deff) in site.pairs(vkb)? {
+                    for (ikb, jkb, deff) in site.pairs(site.block(&self.dvan)?) {
                         let term = complex_product(becp[jkb + ibnd * nkb], Z { re: 0.0, im: -1.0 });
                         let sum = &mut ps2[ikb + ibnd * nkb];
                         *sum = complex_sum(*sum, complex_real_product(term, deff));

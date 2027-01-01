@@ -5,9 +5,10 @@
 //! UtilXlib/device_helper.f90, Copyright (C) 2003-2020 Quantum ESPRESSO group.
 //! GPL-2.0-or-later. Rust translation, 2026-12-30.
 //!
-//! One spin component, general complex k, norm-conserving S=I. The
-//! nonorthogonal subspace still has its own Hermitian overlap matrix.
-//! The reduced solver selects the lowest bands after each basis extension.
+//! One spin component, general complex k, with an overlap operator S for
+//! augmentation charges. The nonorthogonal subspace has its own Hermitian
+//! overlap matrix also when S is the identity. The reduced solver selects
+//! the lowest bands after each basis extension.
 #![allow(
     clippy::too_many_arguments,
     reason = "Keep the original solver dimensions and operators"
@@ -92,17 +93,25 @@ fn MYDDOT_VECTOR_GPU(column: &[Z], work: &mut [f64]) -> Result<f64> {
     Ok(DDOT(dimension(work.len())?, work, 1, work, 1)?)
 }
 
-/// The active TEST_NEW_PRECONDITIONING branch with s_diag=1. Only the
-/// first n coefficients of each correction are updated.
-pub fn g_psi(lda: usize, n: usize, m: usize, psi: &mut [Z], e: &[f64], h_diag: &[f64]) -> Result {
-    if n == 0 || lda < n || h_diag.len() < n || e.len() < m {
+/// The active TEST_NEW_PRECONDITIONING branch, with the diagonals of H and
+/// S. Only the first n coefficients of each correction are updated.
+pub fn g_psi(
+    lda: usize,
+    n: usize,
+    m: usize,
+    psi: &mut [Z],
+    e: &[f64],
+    h_diag: &[f64],
+    s_diag: &[f64],
+) -> Result {
+    if n == 0 || lda < n || h_diag.len() < n || s_diag.len() < n || e.len() < m {
         return Err(DavidsonError::InvalidDimensions);
     }
     storage(psi.len(), count(lda, m)?)?;
     let scala = 1.;
     for (k, band) in psi.chunks_exact_mut(lda).enumerate() {
         for i in 0..n {
-            let x = (h_diag[i] - e[k]) * scala;
+            let x = (h_diag[i] - e[k] * s_diag[i]) * scala;
             let denm = 0.5 * (1. + x + (1. + (x - 1.) * (x - 1.)).sqrt()) / scala;
             band[i] = divide(band[i], denm);
         }
@@ -176,10 +185,10 @@ pub fn laxlib_cdiaghg(
     Ok(())
 }
 
-/// Serial NC rotation from PW/src/rotate_wfc.f90 and
+/// Serial rotation from PW/src/rotate_wfc.f90 and
 /// KS_Solvers/DENSE/rotate_wfc_k.f90. Copyright (C) 2001-2025
 /// Quantum ESPRESSO Foundation. Both matrices use the computed upper half.
-/// aux is the Hamiltonian applied to the nstart columns psi. Returns the
+/// hpsi and spsi are H and S applied to the nstart columns psi. Returns the
 /// nbnd lowest states in their span and the energies.
 pub(super) fn rotate_wfc_k(
     npwx: usize,
@@ -187,7 +196,7 @@ pub(super) fn rotate_wfc_k(
     nstart: usize,
     nbnd: usize,
     psi: &[Z],
-    aux: &[Z],
+    [hpsi, spsi]: [&[Z]; 2],
 ) -> Result<(Vec<Z>, Vec<f64>)> {
     let basis = Basis {
         kdim: dimension(npw)?,
@@ -199,7 +208,7 @@ pub(super) fn rotate_wfc_k(
     let mut sc = buffer(size)?;
     let mut vc = buffer(count(nstart, nbnd)?)?;
     let mut en = buffer(nstart)?;
-    basis.overlap(0, nstart, psi, aux, &mut hc, &mut sc, false)?;
+    basis.overlap(0, nstart, psi, [hpsi, spsi], [&mut hc, &mut sc], false)?;
     laxlib_cdiaghg(nstart, nbnd, &mut hc, &mut sc, nstart, &mut en, &mut vc)?;
     let mut evc = buffer(count(npwx, nbnd)?)?;
     basis.multiply(nstart, nbnd, psi, &vc, ZERO, &mut evc)?;
@@ -214,27 +223,27 @@ struct Basis {
 }
 
 impl Basis {
-    // Initial Hc is psi^H Hpsi. Extension computes the bottom rows as
-    // (Hpsi_new)^H psi, which differs in operation order from the initial call.
+    // The matrices of H and S from Hpsi and Spsi. Initial Hc is psi^H Hpsi.
+    // Extension computes the bottom rows as (Hpsi_new)^H psi, which differs
+    // in operation order from the initial call.
     fn overlap(
         &self,
         old: usize,
         total: usize,
         psi: &[Z],
-        hpsi: &[Z],
-        hc: &mut [Z],
-        sc: &mut [Z],
+        applied: [&[Z]; 2],
+        matrices: [&mut [Z]; 2],
         hermitize: bool,
     ) -> Result {
         let rows = dimension(total - old)?;
         let cols = dimension(total)?;
         let offset = old * self.kdmx as usize;
-        let (left, right) = if old == 0 {
-            (psi, hpsi)
-        } else {
-            (&hpsi[offset..], psi)
-        };
-        for (a, b, matrix) in [(left, right, hc), (&psi[offset..], psi, sc)] {
+        for (applied, matrix) in applied.into_iter().zip(matrices) {
+            let (a, b) = if old == 0 {
+                (psi, applied)
+            } else {
+                (&applied[offset..], psi)
+            };
             ZGEMM(
                 b'C',
                 b'N',
@@ -293,10 +302,18 @@ fn diagonal(matrix: &mut [Z], ld: usize, n: usize, entry: impl Fn(usize) -> Z) {
 }
 
 /// Compute the lowest nvec bands. The operator receives the leading dimension,
-/// the number of columns, the input and its disjoint destination. A return
-/// with notcnv>0 retains the last Ritz vectors at the source iteration limit.
+/// the number of columns, the input and disjoint destinations for H psi and,
+/// with uspp, for S psi. Without uspp S is the identity. A return with
+/// notcnv>0 retains the last Ritz vectors at the source iteration limit.
 pub fn cegterg(
-    mut h_psi_ptr: impl FnMut(usize, usize, &[Z], &mut [Z]) -> std::result::Result<(), PwKernelError>,
+    mut h_psi_ptr: impl FnMut(
+        usize,
+        usize,
+        &[Z],
+        &mut [Z],
+        Option<&mut [Z]>,
+    ) -> std::result::Result<(), PwKernelError>,
+    uspp: bool,
     npw: usize,
     npwx: usize,
     nvec: usize,
@@ -306,6 +323,7 @@ pub fn cegterg(
     btype: &[i32],
     lrot: bool,
     h_diag: &[f64],
+    s_diag: &[f64],
 ) -> Result<DavidsonOutput> {
     let maxter = 20;
     if nvec > nvecx / 2 {
@@ -316,7 +334,13 @@ pub fn cegterg(
         }
         .into());
     }
-    if nvec == 0 || npw < nvec || npwx < npw || btype.len() < nvec || h_diag.len() < npw {
+    if nvec == 0
+        || npw < nvec
+        || npwx < npw
+        || btype.len() < nvec
+        || h_diag.len() < npw
+        || s_diag.len() < npw
+    {
         return Err(DavidsonError::InvalidDimensions);
     }
     let empty_ethr = (ethr * 5.).max(1.0e-5);
@@ -329,6 +353,7 @@ pub fn cegterg(
     storage(evc.len(), size)?;
     let mut psi = buffer(count(npwx, nvecx)?)?;
     let mut hpsi = buffer(psi.len())?;
+    let mut spsi = buffer(if uspp { psi.len() } else { 0 })?;
     let mut sc = buffer(count(nvecx, nvecx)?)?;
     let mut hc = buffer(sc.len())?;
     let mut vc = buffer(sc.len())?;
@@ -339,9 +364,11 @@ pub fn cegterg(
     let mut notcnv = nvec;
     let mut nbase = nvec;
     psi[..size].copy_from_slice(evc);
-    h_psi_ptr(npwx, nvec, &psi[..size], &mut hpsi[..size])?;
+    let target = uspp.then(|| &mut spsi[..size]);
+    h_psi_ptr(npwx, nvec, &psi[..size], &mut hpsi[..size], target)?;
     let mut nhpsi = nvec;
-    basis.overlap(0, nbase, &psi, &hpsi, &mut hc, &mut sc, true)?;
+    let applied = [&hpsi[..], if uspp { &spsi[..] } else { &psi[..] }];
+    basis.overlap(0, nbase, &psi, applied, [&mut hc, &mut sc], true)?;
     if lrot {
         diagonal(&mut vc, nvecx, nbase, |_| ONE);
         for n in 0..nbase {
@@ -366,7 +393,8 @@ pub fn cegterg(
         let start = nbase * npwx;
         let end = next * npwx;
         let (old, correction) = psi[..end].split_at_mut(start);
-        basis.multiply(nbase, notcnv, old, &vc, ZERO, correction)?;
+        let vectors = if uspp { &spsi[..start] } else { &*old };
+        basis.multiply(nbase, notcnv, vectors, &vc, ZERO, correction)?;
         for (i, col) in correction.chunks_exact_mut(npwx).enumerate() {
             for value in &mut col[..npw] {
                 *value = real_complex_product(-ew[nbase + i], *value);
@@ -376,7 +404,8 @@ pub fn cegterg(
         for col in correction.chunks_exact_mut(npwx) {
             col[npw..].fill(ZERO);
         }
-        g_psi(npwx, npw, notcnv, correction, &ew[nbase..next], h_diag)?;
+        let eigenvalues = &ew[nbase..next];
+        g_psi(npwx, npw, notcnv, correction, eigenvalues, h_diag, s_diag)?;
         for (i, col) in correction.chunks_exact(npwx).enumerate() {
             ew[i] = MYDDOT_VECTOR_GPU(&col[..npw], &mut work)?;
         }
@@ -392,9 +421,11 @@ pub fn cegterg(
                 *value = divide(*value, norm);
             }
         }
-        h_psi_ptr(npwx, notcnv, correction, &mut hpsi[start..end])?;
+        let target = uspp.then(|| &mut spsi[start..end]);
+        h_psi_ptr(npwx, notcnv, correction, &mut hpsi[start..end], target)?;
         nhpsi += notcnv;
-        basis.overlap(nbase, next, &psi, &hpsi, &mut hc, &mut sc, true)?;
+        let applied = [&hpsi[..], if uspp { &spsi[..] } else { &psi[..] }];
+        basis.overlap(nbase, next, &psi, applied, [&mut hc, &mut sc], true)?;
         nbase = next;
         laxlib_cdiaghg(nbase, nvec, &mut hc, &mut sc, nvecx, &mut ew, &mut vc)?;
         for i in 0..nvec {
@@ -415,8 +446,11 @@ pub fn cegterg(
             }
             psi[..size].copy_from_slice(evc);
             let temp = &mut psi[size..2 * size];
-            basis.multiply(nbase, nvec, &hpsi, &vc, ZERO, temp)?;
-            hpsi[..size].copy_from_slice(temp);
+            let applied = [uspp.then_some(&mut spsi), Some(&mut hpsi)];
+            for applied in applied.into_iter().flatten() {
+                basis.multiply(nbase, nvec, applied, &vc, ZERO, temp)?;
+                applied[..size].copy_from_slice(temp);
+            }
             nbase = nvec;
             diagonal(&mut hc, nvecx, nbase, |i| Z::from_real(e[i]));
             for a in [&mut sc, &mut vc] {
@@ -443,7 +477,8 @@ mod tests {
         let mut evc = [ONE, ZERO, guard];
         let mut calls = Vec::new();
         let result = cegterg(
-            |lda, m, psi, out| {
+            |lda, m, psi, out, overlap| {
+                assert!(overlap.is_none());
                 calls.push((lda, m));
                 ZGEMM(
                     b'N', b'N', 2, m as i32, 2, ONE, &h, 2, psi, lda as i32, ZERO, out, lda as i32,
@@ -451,6 +486,7 @@ mod tests {
                 .unwrap();
                 Ok(())
             },
+            false,
             2,
             3,
             1,
@@ -460,6 +496,7 @@ mod tests {
             &[1],
             false,
             &[1., 3.],
+            &[1.; 2],
         )
         .unwrap();
         assert_eq!(calls, [(3, 1), (3, 1)]);
@@ -471,7 +508,8 @@ mod tests {
     #[test]
     fn empty_basis_capacity_check_precedes_the_operator() {
         let err = cegterg(
-            |_, _, _, _| panic!("unexpected H psi"),
+            |_, _, _, _, _| panic!("unexpected H psi"),
+            false,
             2,
             2,
             1,
@@ -481,6 +519,7 @@ mod tests {
             &[1],
             false,
             &[1., 3.],
+            &[1.; 2],
         )
         .unwrap_err();
         assert!(matches!(
@@ -496,10 +535,11 @@ mod tests {
     #[test]
     fn zero_residual_cannot_be_normalized() {
         let err = cegterg(
-            |_, _, x, y| {
+            |_, _, x, y, _| {
                 y.copy_from_slice(x);
                 Ok(())
             },
+            false,
             2,
             2,
             1,
@@ -509,6 +549,7 @@ mod tests {
             &[1],
             true,
             &[1., 1.],
+            &[1.; 2],
         )
         .unwrap_err();
         assert_eq!(
@@ -518,6 +559,55 @@ mod tests {
                 column: 1
             }
         );
+    }
+
+    #[test]
+    fn an_overlap_operator_gives_the_generalized_eigenvalues() {
+        // H and S are diagonal in the same basis. The energies are the
+        // ratios of the elements, and the states have unit S norm. A small
+        // subspace makes the iteration restart.
+        let h = [4., 1.5, 9., 2., 8., 7.5];
+        let s = [2., 0.5, 1.5, 1.6, 2.5, 1.2];
+        let mut evc = vec![Z::from_real(0.3); 7];
+        for (i, z) in evc.iter_mut().enumerate() {
+            z.im = 0.05 * i as f64;
+        }
+        let mut largest = 0;
+        let out = cegterg(
+            |lda, m, psi, hpsi, spsi| {
+                largest = largest.max(m);
+                let spsi = spsi.expect("overlap requested");
+                for (j, z) in psi[..lda * m].iter().enumerate() {
+                    let i = j % lda;
+                    let factor = |d: &[f64]| d.get(i).copied().unwrap_or(0.);
+                    hpsi[j] = real_complex_product(factor(&h), *z);
+                    spsi[j] = real_complex_product(factor(&s), *z);
+                }
+                Ok(())
+            },
+            true,
+            6,
+            7,
+            1,
+            3,
+            &mut evc,
+            1.0e-13,
+            &[1],
+            false,
+            &h,
+            &s,
+        )
+        .unwrap();
+        assert_eq!((out.notcnv, largest), (0, 1));
+        assert!(out.dav_iter > 2);
+        assert!((out.e[0] - 1.25).abs() < 1.0e-12);
+        let norm: f64 = evc
+            .iter()
+            .zip(s)
+            .map(|(z, s)| s * (z.re * z.re + z.im * z.im))
+            .sum();
+        assert!((norm - 1.).abs() < 1.0e-12);
+        assert!((evc[3].re.hypot(evc[3].im) - 1.6_f64.sqrt().recip()).abs() < 1.0e-6);
     }
 
     #[test]
@@ -539,7 +629,7 @@ mod tests {
                 *z = real_complex_product(e, *z);
             }
         }
-        let (evc, e) = rotate_wfc_k(4, 3, 3, 2, &psi, &aux).unwrap();
+        let (evc, e) = rotate_wfc_k(4, 3, 3, 2, &psi, [&aux, &psi]).unwrap();
         assert_eq!((evc.len(), e.len()), (8, 2));
         for (band, (column, row)) in evc.chunks_exact(4).zip([1, 2]).enumerate() {
             assert!((e[band] - energies[row]).abs() < 1.0e-12);
@@ -549,7 +639,7 @@ mod tests {
             }
             assert_eq!(column[3], ZERO);
         }
-        let (square, all) = rotate_wfc_k(4, 3, 3, 3, &psi, &aux).unwrap();
+        let (square, all) = rotate_wfc_k(4, 3, 3, 3, &psi, [&aux, &psi]).unwrap();
         assert_eq!(square.len(), 12);
         for (energy, expected) in all.iter().zip([1., 2., 3.]) {
             assert!((energy - expected).abs() < 1.0e-12);

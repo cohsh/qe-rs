@@ -4,6 +4,7 @@
 use crate::fortran::Complex64;
 
 /// SAVE state belongs to a calculation, including across k points.
+#[derive(Clone, Debug)]
 pub struct RandomNumbers {
     ir: [i32; 97],
     iy: i32,

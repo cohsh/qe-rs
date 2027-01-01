@@ -25,7 +25,7 @@ use super::{
 };
 use crate::cell::{latgen, transpose, volume, write_info};
 use crate::constants::{eps12, tpi};
-use crate::diagnostics::QeError;
+use crate::diagnostics::{QeError, named_error};
 use crate::fortran::format::Format;
 use crate::fortran::formatted_write::{formatted, list_integer, list_number, write_formatted};
 use crate::fortran::list_read::{ListValue, RecordFile};
@@ -60,16 +60,6 @@ pub struct Q2rControl {
 pub(super) fn text<const N: usize>(settings: &mut Section, key: &str, default: &str) -> String {
     let value = settings.0.remove(key);
     FChar::<N>::from(value.as_deref().unwrap_or(default)).to_string()
-}
-
-/// An error whose text contains the name of a file. The text is needed
-/// until the program stops.
-pub(super) fn named_error(routine: &'static str, message: String, code: i32) -> QeError {
-    QeError {
-        routine,
-        message: message.leak(),
-        code,
-    }
 }
 
 /// The program q2r. The namelist, and the cards that replace a missing file

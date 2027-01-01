@@ -13,7 +13,6 @@
     reason = "Keep the original names and argument lists"
 )]
 
-use super::do_q2r::named_error;
 use super::geometry::block;
 use super::matdyn::{Energies, QList};
 use super::q_points::plot_lines;
@@ -21,6 +20,7 @@ use super::readfc::{InteratomicForces, readfg};
 use super::setupmat::Interpolation;
 use super::write_eigenvectors::open;
 use crate::constants::{K_BOLTZMANN_RY, RY_TO_THZ, pi};
+use crate::diagnostics::named_error;
 use crate::fortran::formatted_write::{formatted, list_number};
 use crate::fortran::list_read::RecordFile;
 use crate::fortran::stream::{Result, record_reals};

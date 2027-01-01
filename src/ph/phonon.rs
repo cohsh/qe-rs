@@ -53,7 +53,7 @@ use crate::pw::fft_scalar_FFTW::storage;
 use crate::pw::nonlocal::{dimension, k_plus_g, phase, product};
 use crate::pw::random_numbers::RandomNumbers;
 use crate::pw::rhoc_mod::{init_tab_rhc, interp_rhc};
-use crate::pw::self_consistency::ScfResult;
+use crate::pw::self_consistency::{EffectivePotential, ScfResult};
 
 const ZERO: Z = Z { re: 0.0, im: 0.0 };
 
@@ -173,7 +173,7 @@ impl<'a> Phonon<'a> {
         ions: &'a mut StationaryIons,
         evc: &'a [Z],
         et: &'a [f64],
-        vrs: &'a [f64],
+        potential: &'a EffectivePotential,
         rho: &'a Density,
         wg: &'a [f64],
         ef: f64,
@@ -201,7 +201,7 @@ impl<'a> Phonon<'a> {
             labels = group.mode_representations(ions)?;
         }
         let ions: &'a StationaryIons = ions;
-        let ground = GroundState::new(ions, evc, et, vrs, ef, input.lgamma)?;
+        let ground = GroundState::new(ions, evc, et, potential, ef, input.lgamma)?;
         storage(wg.len(), product(ground.nbnd, nks)?)?;
         let grid = ions.basis.dimensions();
         let nr = [grid.nr1, grid.nr2, grid.nr3];
@@ -550,7 +550,7 @@ pub fn initialize_ph<'a>(
     scf: &'a ScfResult,
     nscf: Option<&'a Bands>,
     newgrid: bool,
-    vrs: &'a [f64],
+    potential: &'a EffectivePotential,
     input: &PhononInput,
     representations: Representations,
 ) -> Result<Phonon<'a>> {
@@ -566,7 +566,7 @@ pub fn initialize_ph<'a>(
         ions,
         evc,
         et,
-        vrs,
+        potential,
         &state.rho,
         wg,
         ef,
@@ -605,17 +605,17 @@ pub fn do_phonon(
         // read_file and init_run evaluate the potential of the saved
         // density. Below the thresholds that setup_dgc has lowered at an
         // earlier q point it has other gradient corrections.
-        let vrs = ions.set_vrs(&ions.v_of_rho(&scf.state.rho)?.v)?;
+        let potential = ions.set_vrs(&ions.v_of_rho(&scf.state.rho)?.v)?;
         let mut nscf = None;
         if setup_pw {
-            nscf = Some(run_nscf(ions, &vrs, newgrid, input.xq, &mut random)?);
+            nscf = Some(run_nscf(ions, &potential, newgrid, input.xq, &mut random)?);
         }
         let mut ph = initialize_ph(
             ions,
             scf,
             nscf.as_ref(),
             newgrid,
-            &vrs,
+            &potential,
             &input,
             representations,
         )?;
@@ -678,6 +678,12 @@ pub fn phonon(
     }
     if ions.nspin != 1 {
         return Err("phonon: spin polarization is not ported".into());
+    }
+    if ions.okvan() || ions.basis.doublegrid() {
+        return Err(
+            "phonon: ultrasoft potentials and a density cutoff above 4*ecutwfc are not ported"
+                .into(),
+        );
     }
     let mut amass = ions.amass.clone();
     amass.resize(ions.species.len(), 0.0);

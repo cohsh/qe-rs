@@ -67,14 +67,39 @@ AL = ("Al.pz-rrkj.UPF", D3Q + "Tutorial2016/DAY1-TOTAL_ENERGY/Al.pz-rrkj.UPF",
 SI_CORE = ("Si.upf", "KCW/examples/example05.1/pseudo/Si.upf", "4d788c9000b642eaa06c784b5feace0eea32b1c0")
 METALS = {"al-" + scheme: scheme for scheme in ("gaussian", "mp", "mv", "fd")}
 METALS["al-sym"] = "gaussian"
-METALS[pw_lsda.CASE] = "gaussian"
+METALS.update(dict.fromkeys(pw_lsda.CASES, "gaussian"))
 # Two aluminum atoms displaced from the body-centred positions of a cubic cell.
 METALS.update({"al2-gaussian": "gaussian", "al2-mv": "mv", "al2-sym": "gaussian"})
+# Ultrasoft potentials, two of them in formats older than UPF.
+SI_US = ("Si_PBE_USPP.UPF", "XSpectra/examples/pseudo/Si_PBE_USPP.UPF", "7f29ba5a804a37574083b25d3c4e381c15ff98b9")
+O_US = ("O_PBE_USPP.UPF", "XSpectra/examples/pseudo/O_PBE_USPP.UPF", "88726e38c7048f7431f95955e3859698a578456b")
+WATER = (
+    ("O_US.van", "pseudo/O_US.van", "a8a9fb06dd8acd129dce93068cc9213ec881c080"),
+    ("H_US.van", "pseudo/H_US.van", "e04631e63d4cebe9d96ee5d1d02e5dbd517e88c1"),
+)
+RH = ("Rh.pbe-rrkjus_lb.UPF", "pseudo/Rh.pbe-rrkjus_lb.UPF", "a05bc6ec2cadfff4978b7eebaaefea7d61f45429")
+AU = ("Au.pz-rrkjus_aewfc.UPF", "pseudo/Au.pz-rrkjus_aewfc.UPF", "0a139353bb9aea792cd65ee3194b73c407aad922")
+NI = ("NiUSPBE.RRKJ3", "atomic/examples/pseudo-test/NiUSPBE.RRKJ3", "0da3b4291c8fa3e58574a1f83493b3259e3a3cff")
+# These inputs have a density cutoff above four times ecutwfc, and with it a
+# coarser grid for the orbitals. Magnesium in mgo-us keeps its
+# norm-conserving potential.
+ULTRASOFT = {
+    "si-us": ((SI_US,), 8),
+    "mgo-us": ((MGO[0], O_US), 16),
+    "sio2": ((SI_US, O_US), 32),
+    "h2o": (WATER, 8),
+    "rh": ((RH,), 9),
+    "au": ((AU,), 11),
+    **{name: ((NI,), 20 if name.startswith("ni2") else 10) for name in pw_lsda.CASES if name.startswith("ni")},
+}
+METALS.update({"rh": "gaussian", "au": "mv"})
 # Electrons and bands of each metal cell.
-METAL_CELLS = {"al": (3, 6), "al2": (6, 10)}
+METAL_CELLS = {"al": (3, 6), "al2": (6, 10), "rh": (9, 9), "au": (11, 9), "ni": (10, 9),
+               "ni2": (20, 16)}
 NSCF = "al-gaussian"
 # Cells with a nonlinear core correction.
-CORE_CASES = ("si-nlcc", "si-nlcc-pbe")
+SI_CORE_CASES = ("si-nlcc", "si-nlcc-pbe")
+CORE_CASES = (*SI_CORE_CASES, *(name for name in ULTRASOFT if name.startswith("ni")))
 CASES = {
     "ar": ((AR,), 16),
     "si": ((SI,), 8),
@@ -92,10 +117,11 @@ CASES = {
     "si-list-sym": ((SI,), 8),
     "si-c2h": ((SI,), 8),
     "si-inv": ((SI,), 8),
-    **{name: ((SI_CORE,), 8) for name in CORE_CASES},
-    **{name: ((AL,), METAL_CELLS[name.partition("-")[0]][0]) for name in METALS},
+    **{name: ((SI_CORE,), 8) for name in SI_CORE_CASES},
+    **{name: ((AL,), METAL_CELLS[name.partition("-")[0]][0]) for name in METALS if name.startswith("al")},
+    **ULTRASOFT,
 }
-STRESS_CASES = {*METALS, *CORE_CASES, "mgo", "mgo-pz", "mgo-default", "mgo-sym", "mgo-pz-sym"}
+STRESS_CASES = {*METALS, *CORE_CASES, *ULTRASOFT, "mgo", "mgo-pz", "mgo-default", "mgo-sym", "mgo-pz-sym"}
 BAND_CASES = {"si", "si-pbe"}
 ENERGIES = ("etot", "eband", "ehart", "etxc", "ewald")
 
@@ -158,8 +184,8 @@ def original(work, output, name):
     if scf.findtext("convergence_achieved") != "true":
         raise ValueError("unconverged PWscf output")
     basis = root.find("basis_set")
-    grid = tuple(int(basis.find("fft_grid").attrib["nr" + i]) for i in "123")
-    lsda = name == pw_lsda.CASE
+    grid = tuple(tuple(int(basis.find(item).attrib["nr" + i]) for i in "123") for item in ("fft_grid", "fft_smooth"))
+    lsda = name in pw_lsda.CASES
     rho = binary_density(save / "charge-density.dat", int(basis.findtext("ngm")), 2 if lsda else 1)
     bs = root.find("band_structure")
     bands = None if lsda else band_blocks(root, True)
@@ -206,13 +232,15 @@ def original(work, output, name):
 def candidate(output, *, nscf=False):
     bands, steps, rho = [], [], {}
     path = []
-    grid = charge = volume = None
+    grid = smooth = charge = volume = None
     forces = {k: [] for k in ("force", *FORCES)}
     metal = {}
     for line in output.splitlines():
         key, *values = line.split()
         if key == "grid" and len(values) == 3 and grid is None:
             grid = tuple(map(int, values))
+        elif key == "smooth_grid" and len(values) == 3 and grid and smooth is None:
+            smooth = tuple(map(int, values))
         elif key == "volume" and len(values) == 1 and volume is None:
             volume = float(values[0])
         elif key == "step" and len(values) == 10 and int(values[0]) == len(steps) + 1:
@@ -267,7 +295,7 @@ def candidate(output, *, nscf=False):
         raise ValueError("iteration after convergence")
     etot, dr2, _, eband, ehart, etxc, ewald, _, _ = steps[-1]
     return dict(
-        grid=grid,
+        grid=(grid, smooth or grid),
         bands=bands,
         path=path,
         rho=rho,
@@ -313,6 +341,8 @@ def compare(cases, expected, actual):
         check = oracle.Tally(RULES)
         if got["grid"] != ref["grid"] or not oracle.core.case_coverage(ref["rho"], got["rho"])["complete"]:
             raise ValueError(f"{name}: FFT dimensions or reciprocal vectors differ")
+        if (name in ULTRASOFT) != (len(set(ref["grid"])) == 2):
+            raise ValueError(f"{name}: unexpected number of FFT grids")
         same_stopping(name, ref, got)
         if ref["steps"] != len(ref["history"]) or got["steps"] != len(got["history"]):
             raise ValueError(f"{name}: different SCF stopping iteration")
@@ -356,7 +386,7 @@ def compare(cases, expected, actual):
         for item in (ref, got):
             check("electrons", float(CASES[name][1]), item["electrons"])
             check("electrons", item["electrons"], item["rho"][0, 0, 0][0] * got["volume"])
-        spin = pw_lsda.compare(ref, got, check) if name == pw_lsda.CASE else None
+        spin = pw_lsda.compare(ref, got, check) if name in pw_lsda.CASES else None
         relaxation = None
         if name == "si":
             relaxation = pw_relax.compare(ref["relaxation"], got["relaxation"], check)
@@ -428,11 +458,17 @@ def input_files(source, report):
             text = text[: text.index(b"K_POINTS")] + b"K_POINTS automatic\n4 4 4 1 1 1\n"
         if name in METALS:
             text = changed(text, b"'gaussian'", repr(METALS[name]).encode())
-        if name in CORE_CASES:
-            text = text.replace(SI[0].encode(), SI_CORE[0].encode())
-            text = text.replace(b"tprnfor=.true.,", b"tprnfor=.true., tstress=.true.,")
-            text = text.replace(b"Si 0.25 0.25 0.25", b"Si 0.24 0.25 0.25")
-        if name == pw_lsda.CASE:
+        if name in SI_CORE_CASES or name == "si-us":
+            text = changed(text, SI[0].encode(), species[0][0].encode())
+            text = changed(text, b"tprnfor=.true.,", b"tprnfor=.true., tstress=.true.,")
+            text = changed(text, b"Si 0.25 0.25 0.25", b"Si 0.24 0.25 0.25")
+        if name == "si-us":
+            text = changed(text, b"ecutwfc=5.0,", b"ecutwfc=8.0, ecutrho=64.0,")
+            text = changed(text, b"'PZ'", b"'PBE'")
+        if name == "mgo-us":
+            text = changed(text, MGO[1][0].encode(), O_US[0].encode())
+            text = changed(text, b"ecutwfc=10.0,", b"ecutwfc=10.0, ecutrho=60.0,")
+        if name in pw_lsda.CASES:
             text = pw_lsda.lsda_input(text)
         inputs = {"crystal.in": text}
         if name == "si":
@@ -461,7 +497,7 @@ def execute(name, exe, reference, work, files, env):
     """Run one input and its follow-up calculations for either program in a prepared directory."""
     command = [exe, "-in", "crystal.in"]
     second = name in BAND_CASES
-    save_density = not reference and (second or name in (NSCF, pw_lsda.CASE))
+    save_density = not reference and (second or name in (NSCF, *pw_lsda.CASES))
     if save_density:
         command.extend(["--density", "charge-density.dat"])
     if second and not reference:
@@ -469,12 +505,12 @@ def execute(name, exe, reference, work, files, env):
     process = oracle.run(command, work, env=env)
     if reference:
         result = original(work, process.stdout, name)
-    elif name == pw_lsda.CASE:
+    elif name in pw_lsda.CASES:
         result = pw_lsda.candidate(process.stdout, candidate)
     else:
         result = candidate(process.stdout)
     if save_density:
-        lsda = name == pw_lsda.CASE
+        lsda = name in pw_lsda.CASES
         saved = binary_density(work / "charge-density.dat", len(result["rho"]), 2 if lsda else 1)
         columns = (result["rho"], result["rho_spin"]) if lsda else result["rho"]
         if saved != columns:
@@ -528,7 +564,7 @@ def main():
         acceptance=dict(
             absolute=dict(LIMITS, **EXTRA_LIMITS),
             conv_thr=CONV_THR,
-            exact=["grid", "npw", "Miller triplets", "SCF steps"],
+            exact=["FFT grids", "npw", "Miller triplets", "SCF steps"],
         ),
         driver="PW/src/pwscf.f90",
         execute=execute,

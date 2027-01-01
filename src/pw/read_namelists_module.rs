@@ -345,8 +345,8 @@ pub fn read_namelists(text: &mut &str) -> Result<Namelists> {
     let starting_magnetization = match system.optional_integer("nspin", 1)? {
         1 => None,
         2 => {
-            if input_dft != "PZ" || smearing.is_none() || lrelax || lnscf || lbands {
-                return Err("nspin=2 requires a PZ SCF with smearing".into());
+            if smearing.is_none() || lrelax || lnscf || lbands {
+                return Err("nspin=2 requires an SCF calculation with smearing".into());
             }
             let mut values = vec![0.; ntyp];
             if !system.indexed_reals("starting_magnetization", &mut values)? {

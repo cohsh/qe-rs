@@ -1,4 +1,5 @@
-//! Ion forces for the complex, scalar, periodic NC branch of QE 7.6.
+//! Ion forces for the complex, scalar, periodic branch of QE 7.6 with
+//! norm-conserving or ultrasoft potentials.
 //! PW/src/{force_lc,force_us,force_ew,force_corr,forces}.f90.
 //! Copyright (C) 2001-2011, 2001-2024, 2001-2009, 2001-2023 and
 //! 2001-2022 Quantum ESPRESSO group, respectively. Shared Ewald terms
@@ -13,11 +14,13 @@
 
 use super::{
     becmod::calbec_k,
+    compute_becsum::Becsum,
+    compute_deff::Coupling,
     electrons::{Result, StationaryIons},
     fft_scalar_FFTW::storage,
-    gk_sort::cartesian_column,
+    gk_sort::{cartesian_column, cartesian_columns},
     nonlocal::{dimension, product},
-    self_consistency::ScfResult,
+    self_consistency::{EffectivePotential, ScfResult},
 };
 use crate::{
     cell::dot,
@@ -105,10 +108,7 @@ impl StationaryIons {
 
     /// Cartesian G vectors in units of 2 pi / alat, in the order of gg.
     pub(crate) fn g_vectors(&self) -> Result<Vec<[f64; 3]>> {
-        let g = self.basis.g();
-        (1..=dimension(self.basis.gg().len())?)
-            .map(|ig| Ok(cartesian_column(g, ig)?))
-            .collect()
+        Ok(cartesian_columns(self.basis.g())?)
     }
 
     /// Cartesian G vectors of the plane waves at the zero-based k point
@@ -228,9 +228,28 @@ impl StationaryIons {
         Ok(forceion)
     }
 
-    /// Nonlocal term. NC has zero augmentation overlap, so deff equals
-    /// the shared real deeq block at every k point and for every band.
-    pub fn force_us(&self, evc: &[Z], wg: &[f64]) -> Result<Vectors> {
+    /// The nonlocal matrices at one k point for the forces and the stress.
+    pub(super) fn coupling<'a>(
+        &'a self,
+        ik: i32,
+        potential: &'a EffectivePotential,
+    ) -> Result<Coupling<'a>> {
+        Ok(Coupling {
+            deeq: self.spin_potential(ik, potential)?.deeq,
+            qq_at: self.qq_at(),
+        })
+    }
+
+    /// Nonlocal term of the bands evc(npwx,nbnd,nks) with their weights and
+    /// energies et(nbnd,nks), without the change of the augmentation charges
+    /// in the potential.
+    fn force_us_k(
+        &self,
+        evc: &[Z],
+        wg: &[f64],
+        et: &[f64],
+        potential: &EffectivePotential,
+    ) -> Result<Vectors> {
         let nat = self.cell.tau.len();
         let mut forcenl = vec![[0.; 3]; nat];
         let nkb = self.points[0].projectors.nkb;
@@ -248,17 +267,20 @@ impl StationaryIons {
         }
         let count = product(lda, nbnd)?;
         storage(evc.len(), product(count, nks)?)?;
+        storage(et.len(), wg.len())?;
         let tpiba = tpi / self.cell.alat;
         let mut vkb1 = vec![Z::default(); product(lda, nkb)?];
         let mut becd = FArray::uninitialized([nkb, nbnd], [1, 1])?;
         for (ik, point) in self.points.iter().enumerate() {
             let p = &point.projectors;
-            let npw = point.h_diag.len();
+            let npw = point.npw;
             if npw > lda || p.nkb != nkb {
                 return Err("inconsistent projector dimensions".into());
             }
+            let coupling = self.coupling(dimension(ik + 1)?, potential)?;
             let evc = &evc[ik * count..(ik + 1) * count];
-            let wg = &wg[ik * nbnd..(ik + 1) * nbnd];
+            let bands = ik * nbnd..(ik + 1) * nbnd;
+            let (wg, et) = (&wg[bands.clone()], &et[bands]);
             let becp = p.overlap_matrix(lda, npw, nbnd, evc)?;
             let g = self.g_at_k(ik)?;
             for ipol in 0..3 {
@@ -276,11 +298,26 @@ impl StationaryIons {
                 for site in &self.blocks {
                     let force = &mut forcenl[site.na];
                     let mut fnl = 0.;
-                    site.contract(p, wg, &becp, deriv, &mut fnl)?;
+                    site.contract(nkb, coupling, et, wg, &becp, deriv, &mut fnl)?;
                     force[ipol] -= 2. * tpiba * fnl;
                 }
             }
         }
+        Ok(forcenl)
+    }
+
+    /// Nonlocal term of the bands in the potential, with the augmentation
+    /// charges becsum in the potential vr of the electrons.
+    pub fn force_us(
+        &self,
+        evc: &[Z],
+        [wg, et]: [&[f64]; 2],
+        potential: &EffectivePotential,
+        vr: &[f64],
+        becsum: &Becsum,
+    ) -> Result<Vectors> {
+        let mut forcenl = self.force_us_k(evc, wg, et, potential)?;
+        self.addusforce(vr, becsum, &mut forcenl)?;
         if let Some(symmetry) = self.symmetry() {
             symmetry.symvector(&mut forcenl)?;
         }
@@ -349,7 +386,14 @@ impl StationaryIons {
         if !scf.converged {
             return Err("forces require a converged SCF calculation".into());
         }
-        let forcenl = self.force_us(&scf.state.evc, &scf.state.wg)?;
+        let state = &scf.state;
+        let forcenl = self.force_us(
+            &state.evc,
+            [&state.wg, &state.solver.e],
+            &scf.effective,
+            &scf.potential.v,
+            &state.becsum,
+        )?;
         let forcelc = self.force_lc(&scf.state.rho.of_r[..self.basis.nnr()])?;
         let forceion = self.force_ew()?;
         let forcescc = self.force_corr(&scf.vnew)?;
@@ -410,6 +454,10 @@ mod tests {
         let mut density = vec![0.; n];
         density[0] = n as f64 / ions.omega;
         let zero = vec![0.; n];
+        let nonlocal = EffectivePotential {
+            vrs: zero.clone(),
+            deeq: ions.dvan.clone(),
+        };
         let energy = |dx| -> Result<[f64; 2]> {
             let ion = shifted(dx)?;
             let local = density
@@ -419,27 +467,30 @@ mod tests {
                 .sum::<f64>()
                 * ion.omega
                 / n as f64;
-            let hpsi = ion.apply(&zero, &orbital)?;
-            let nonlocal = orbital
+            let [hpsi, _] = ion.apply(&nonlocal, &orbital)?;
+            let expectation = orbital
                 .iter()
                 .zip(hpsi)
                 .map(|(x, y)| complex_product(x.conj(), y).re)
                 .sum();
-            Ok([local, nonlocal])
+            Ok([local, expectation])
         };
         let h = 1.0e-5;
         let (minus, plus) = (energy(-h)?, energy(h)?);
-        let analytic = [
-            ions.force_lc(&density)?[0][0],
-            ions.force_us(&orbital, &[1.])?[0][0],
-        ];
+        // Without augmentation charges the energies of the bands and the
+        // potential of the electrons do not enter.
+        let force_us = |orbital: &[Z]| {
+            let bands = [&[1.][..], &[0.]];
+            ions.force_us(orbital, bands, &nonlocal, &zero, &Becsum::default())
+        };
+        let analytic = [ions.force_lc(&density)?[0][0], force_us(&orbital)?[0][0]];
         for j in 0..2 {
             let central = (minus[j] - plus[j]) / (2. * h);
             assert!((analytic[j] - central).abs() < 2.0e-7 * (1. + central.abs()));
         }
         assert_eq!(ions.force_corr(&zero)?, [[0.; 3]]);
         assert!(ions.force_lc(&density[1..]).is_err());
-        assert!(ions.force_us(&orbital[1..], &[1.]).is_err());
+        assert!(force_us(&orbital[1..]).is_err());
         Ok(())
     }
 }

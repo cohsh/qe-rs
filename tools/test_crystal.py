@@ -50,7 +50,7 @@ class CrystalChecks(unittest.TestCase):
         expected = dict(
             bands=[(20, (0.0, 0.0, 0.0), 2.0, [-1.0], [2.0])],
             rho={(0, 0, 0): (0.25, 0.0), (1, 0, 0): (0.125, 0.0)},
-            grid=(8, 8, 8),
+            grid=((8, 8, 8),) * 2,
             electrons=16.0,
             volume=64.0,
             steps=2,
@@ -69,6 +69,6 @@ class CrystalChecks(unittest.TestCase):
         self.assertEqual(failures(history=[(0.0, 0.5), (0.0, 0.0)]), 1)
         self.assertEqual(failures(energy=expected["energy"] | {"etot": float("nan")}), 1)
         self.assertEqual(failures(forces=expected["forces"] | {"force": [0.0, 0.0, 1.0]}), 1)
-        for bad in (dict(steps=0), dict(dr2=pw.CONV_THR), dict(bands=[]), dict(rho={}), dict(grid=(8, 8, 9))):
+        for bad in (dict(steps=0), dict(dr2=pw.CONV_THR), dict(bands=[]), dict(rho={}), dict(grid=((8, 8, 9),) * 2)):
             with self.assertRaises(ValueError):
                 failures(**bad)

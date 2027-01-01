@@ -1,0 +1,20 @@
+&CONTROL
+  calculation='scf', prefix='crystal', pseudo_dir='./', outdir='./',
+  verbosity='high', disk_io='low', tprnfor=.true., tstress=.true.
+/
+&SYSTEM
+  ibrav=2, celldm(1)=6.65, nat=1, ntyp=1, nbnd=9,
+  ecutwfc=14.0, ecutrho=112.0, input_dft='PZ', occupations='smearing',
+  smearing='gaussian', degauss=0.02
+/
+&ELECTRONS
+  startingpot='atomic', diagonalization='david',
+  conv_thr=1.0d-12, diago_thr_init=1.0d-9, diago_full_acc=.true.,
+  mixing_beta=0.7, mixing_ndim=4
+/
+ATOMIC_SPECIES
+Ni 58.6934 NiUSPBE.RRKJ3
+ATOMIC_POSITIONS crystal
+Ni 0 0 0
+K_POINTS automatic
+2 2 2 1 1 1

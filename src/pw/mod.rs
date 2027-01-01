@@ -3,6 +3,7 @@
 //! This Rust organization namespace is not an upstream Fortran module.
 //! These routines are not yet connected to a complete `pw.x` executable.
 
+mod addusdens;
 mod allocate_wfc;
 pub mod atomic_wfc;
 pub mod atomic_wfc_mod;
@@ -13,6 +14,8 @@ pub mod bfgs_module;
 mod cdiagh;
 #[allow(non_snake_case, reason = "Preserve the original routine name")]
 mod commutator_Hx_psi;
+pub mod compute_becsum;
+mod compute_deff;
 pub mod davidson;
 pub mod dfunct;
 pub mod divide_class;
@@ -21,6 +24,7 @@ pub mod electrons;
 pub mod extrapolation;
 pub mod fft_ggen;
 pub mod fft_helper_subroutines;
+mod fft_interpolate;
 pub mod fft_param;
 pub mod fft_rho;
 #[allow(non_snake_case, reason = "Preserve the FFTXlib module name")]
@@ -48,9 +52,12 @@ pub mod mix;
 pub mod move_ions;
 pub mod nonlocal;
 pub mod parameters;
+pub mod qrad_mod;
+mod qvan2;
 pub mod random_numbers;
 pub mod read_cards_module;
 pub mod read_namelists_module;
+pub mod read_pseudo_mod;
 pub mod recvec_subs;
 pub mod rhoat_mod;
 pub(crate) mod rhoc_mod;
@@ -63,6 +70,7 @@ mod sumkg;
 pub mod symm_base;
 pub mod symme;
 pub mod upf_ions;
+pub mod uspp;
 pub mod uspp_init;
 pub mod vloc_mod;
 pub mod wavefunctions;

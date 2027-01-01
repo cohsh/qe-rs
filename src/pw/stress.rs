@@ -1,4 +1,4 @@
-//! Periodic stress in Ry per cubic bohr, with complex bands and scalar NC
+//! Periodic stress in Ry per cubic bohr, with complex bands and scalar
 //! projectors. QE 7.6 PW/src/stress.f90, Copyright (C) 2001-2022 Quantum
 //! ESPRESSO group. stres_{loc,har,ewa,knl,us}.f90, Copyright (C) 2001-2023,
 //! 2001-2007, 2001-2009, 2001-2007 and 2001-2024 Quantum ESPRESSO group.
@@ -6,7 +6,8 @@
 //! ESPRESSO Foundation. GPL-2.0-or-later. Rust translation, 2026-12-30.
 
 use super::becmod::calbec_k;
-use super::electrons::{Density, ElectronicState, Result, StationaryIons};
+use super::compute_deff::Coupling;
+use super::electrons::{Density, Result, StationaryIons};
 use super::fft_scalar_FFTW::storage;
 use super::nonlocal::{Projectors, SiteBlock, dimension, product};
 use super::self_consistency::ScfResult;
@@ -68,7 +69,7 @@ impl StationaryIons {
         self.stres_gradcorr(rho, &mut sigmaxc)?;
         let sigmaxcc = self.stres_cc(rho, g)?;
         let sigmaewa = self.stres_ewa(g)?;
-        let (sigmanlc, sigmakin) = self.stres_knl(&scf.state)?;
+        let (sigmanlc, sigmakin) = self.stres_knl(scf)?;
         let mut sigma = std::array::from_fn(|l| {
             std::array::from_fn(|m| {
                 sigmakin[l][m]
@@ -140,13 +141,28 @@ impl StationaryIons {
         if !self.dft.isgradient {
             return Ok(());
         }
-        let (grho, terms) = self.gradient_terms(&mut rho.of_r.clone(), &rho.of_g)?;
         let mut sigma_gradcorr = ZERO;
-        for (v, t) in grho.iter().zip(terms) {
-            let v2xc = e2 * (t.v2x + t.v2c);
-            lower(&mut sigma_gradcorr, |l, m| v[l] * v[m] * v2xc);
+        if self.nspin == 1 {
+            let (grho, terms) = self.gradient_terms(&mut rho.of_r.clone(), &rho.of_g)?;
+            for (v, t) in grho.iter().zip(terms) {
+                let v2xc = e2 * (t.v2x + t.v2c);
+                lower(&mut sigma_gradcorr, |l, m| v[l] * v[m] * v2xc);
+            }
+        } else {
+            let spins = self
+                .spin_gradient_terms(&rho.of_r, &rho.of_g, |rho, m, core| (rho + m + core) / 2.0)?;
+            for ([up, dw], t) in spins.grho.iter().zip(&spins.terms) {
+                let v2xc_uu = e2 * (t.v2x[0] + t.v2c[0]);
+                let v2xc_dd = e2 * (t.v2x[1] + t.v2c[1]);
+                lower(&mut sigma_gradcorr, |l, m| up[l] * up[m] * v2xc_uu);
+                lower(&mut sigma_gradcorr, |l, m| dw[l] * dw[m] * v2xc_dd);
+                lower(&mut sigma_gradcorr, |l, m| {
+                    (up[l] * dw[m] + dw[m] * up[l]) * t.v2c_ud * e2
+                });
+            }
         }
-        lower(sigmaxc, |l, m| sigma_gradcorr[l][m] / grho.len() as f64);
+        let n = self.basis.nnr() as f64;
+        lower(sigmaxc, |l, m| sigma_gradcorr[l][m] / n);
         mirror(sigmaxc);
         Ok(())
     }
@@ -231,13 +247,15 @@ impl StationaryIons {
         Ok(sigmaewa.map(|row| row.map(|x| -x)))
     }
 
-    fn stres_knl(&self, state: &ElectronicState) -> Result<(Tensor, Tensor)> {
+    fn stres_knl(&self, scf: &ScfResult) -> Result<(Tensor, Tensor)> {
+        let state = &scf.state;
         let mut sigmakin = ZERO;
         let mut sigmanlc = ZERO;
         let lda = self.basis.npwx() as usize;
         let nks = self.points.len();
         let nbnd = state.wg.len() / nks;
         storage(state.wg.len(), product(nbnd, nks)?)?;
+        storage(state.solver.e.len(), state.wg.len())?;
         let count = product(lda, nbnd)?;
         storage(state.evc.len(), product(count, nks)?)?;
         // Projector storage is species-major. The scalar sum in stres_us_k
@@ -245,10 +263,12 @@ impl StationaryIons {
         let mut sites = self.blocks.clone();
         sites.sort_by_key(|site| site.na);
         for (ik, point) in self.points.iter().enumerate() {
+            let coupling = self.coupling(dimension(ik + 1)?, &scf.effective)?;
             let set = self.projector_set(dimension(ik + 1)?)?;
             let gk = set.gk()?;
             let evc = &state.evc[ik * count..(ik + 1) * count];
-            let wg = &state.wg[ik * nbnd..(ik + 1) * nbnd];
+            let bands = ik * nbnd..(ik + 1) * nbnd;
+            let (wg, et) = (&state.wg[bands.clone()], &state.solver.e[bands]);
             lower(&mut sigmakin, |l, m| {
                 let mut sigma = 0.;
                 for (column, &weight) in evc.chunks_exact(lda).zip(wg) {
@@ -260,14 +280,17 @@ impl StationaryIons {
             });
             let stress = BandStress {
                 p: &point.projectors,
+                coupling,
                 set,
                 sites: &sites,
                 gk: &gk,
                 evc,
                 wg,
+                et,
             };
             stress.stres_us(&mut sigmanlc)?;
         }
+        self.addusstress(&scf.potential.v, &state.becsum, &mut sigmanlc)?;
         mirror(&mut sigmakin);
         mirror(&mut sigmanlc);
         sigmakin = sigmakin.map(|row| row.map(|x| e2 / self.omega * x));
@@ -282,11 +305,13 @@ impl StationaryIons {
 
 struct BandStress<'a> {
     p: &'a Projectors,
+    coupling: Coupling<'a>,
     set: ProjectorSet<'a>,
     sites: &'a [SiteBlock],
     gk: &'a [[f64; 3]],
     evc: &'a [Z],
     wg: &'a [f64],
+    et: &'a [f64],
 }
 
 impl BandStress<'_> {
@@ -321,7 +346,15 @@ impl BandStress<'_> {
         let contract = |becd: &[Z]| -> Result<f64> {
             let mut sigmaij = 0.;
             for site in self.sites {
-                site.contract(self.p, self.wg, becp, becd, &mut sigmaij)?;
+                site.contract(
+                    nkb,
+                    self.coupling,
+                    self.et,
+                    self.wg,
+                    becp,
+                    becd,
+                    &mut sigmaij,
+                )?;
             }
             Ok(sigmaij)
         };

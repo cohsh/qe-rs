@@ -24,7 +24,16 @@ fn main() -> probe_values::ProbeResult {
         let h = complex_pairs(&values[16..304]);
         let mut evc = complex_pairs(&values[304..]);
         let mut preconditioned = evc.clone();
-        g_psi(NPWX, NPW, NVEC, &mut preconditioned, &[-0.25, 1.], h_diag)?;
+        let s_diag = [1.; NPW];
+        g_psi(
+            NPWX,
+            NPW,
+            NVEC,
+            &mut preconditioned,
+            &[-0.25, 1.],
+            h_diag,
+            &s_diag,
+        )?;
         let action = |lda: usize, m: usize, psi: &[Complex64], hpsi: &mut [Complex64]| {
             hpsi.fill(Complex64::default());
             let n = NPW as i32;
@@ -46,7 +55,8 @@ fn main() -> probe_values::ProbeResult {
             .map_err(|_| PwKernelError::UnsupportedWaveGrid)
         };
         let result = cegterg(
-            action,
+            |lda, m, psi, hpsi, _| action(lda, m, psi, hpsi),
+            false,
             NPW,
             NPWX,
             NVEC,
@@ -56,6 +66,7 @@ fn main() -> probe_values::ProbeResult {
             &[1, second],
             lrot != 0,
             h_diag,
+            &s_diag,
         )?;
         let mut acted = vec![Complex64::default(); evc.len()];
         action(NPWX, NVEC, &evc, &mut acted)?;

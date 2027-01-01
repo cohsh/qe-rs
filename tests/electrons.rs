@@ -50,29 +50,31 @@ fn one_history_mixing_uses_the_unmixed_pair_and_resets_after_convergence() {
         first.dr2,
         0.125f64.powi(2) * e2 * fpi / ions.tpiba2 * ions.omega * 0.5
     );
-    let next = first.next.unwrap().of_g;
+    let next = first.next.unwrap();
     assert_eq!(next[1].im, 0.03125);
     let second = step(&mut mix, &next, &out, 0.);
-    assert!((second.next.unwrap().of_g[1].im - 0.125).abs() < 1.0e-14);
+    assert!((second.next.unwrap()[1].im - 0.125).abs() < 1.0e-14);
     let last = step(&mut mix, &out, &out, 0.);
     assert!(last.next.is_none());
     assert_eq!(last.dr2, 0.);
-    assert_eq!(step(&mut mix, &g, &out, 0.).next.unwrap().of_g, next);
+    assert_eq!(step(&mut mix, &g, &out, 0.).next.unwrap(), next);
 }
 
 #[test]
 fn malformed_subspaces_and_empty_scf_requests_fail_before_iteration() {
     let ions = ion();
     let zeros = vec![Z::default(); 4 * ions.basis.npwx() as usize];
-    assert!(
-        ions.fixed(zeros[1..].to_vec(), &ions.vltot, 1.0e-13)
-            .is_err()
-    );
-    assert!(ions.fixed(zeros.clone(), &ions.vltot, f64::NAN).is_err());
-    assert!(
-        ions.fixed(zeros.clone(), &ions.vltot[1..], 1.0e-13)
-            .is_err()
-    );
+    let bare = ions.bare_potential().unwrap();
+    assert_eq!(bare.vrs, ions.vltot);
+    assert_eq!(bare.deeq, ions.dvan);
+    assert!(ions.fixed(zeros[1..].to_vec(), &bare, 1.0e-13).is_err());
+    assert!(ions.fixed(zeros.clone(), &bare, f64::NAN).is_err());
+    let mut short = [bare.clone(), bare];
+    short[0].vrs.pop().unwrap();
+    short[1].deeq.pop().unwrap();
+    for potential in &short {
+        assert!(ions.fixed(zeros.clone(), potential, 1.0e-13).is_err());
+    }
     assert!(
         ions.electrons_scf(
             zeros,

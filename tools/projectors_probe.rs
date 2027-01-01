@@ -5,7 +5,7 @@ use probe_values::{complex_pairs, complex_words, fields, parse_values, word_reco
 use qe_rs::fortran::{Complex64, FArray};
 use qe_rs::pw::becmod::{deallocate_bec_type, is_allocated_bec_type};
 use qe_rs::pw::nonlocal::{
-    AtomicProjectors, ProjectorContext, Projectors, init_us_2, newd_nous, s_psi, struc_fact,
+    AtomicProjectors, ProjectorContext, Projectors, init_us_2, s_psi, struc_fact,
 };
 use qe_rs::pw::vloc_mod::LocalTable;
 use std::path::Path;
@@ -63,8 +63,8 @@ fn main() -> probe_values::ProbeResult {
         for indices in [&atom.nhtol, &atom.nhtolm, &atom.indv, &atom.ijtoh] {
             out.extend(indices.iter().copied().map(f64::from));
         }
-        let deeq = newd_nous(&atom);
-        out.extend_from_slice(&deeq);
+        // newd_nous copies the matrix of the species to its only atom.
+        out.extend_from_slice(&atom.dvan);
         out.extend(atom.beta.interp_beta(1, qg)?);
         out.extend(atom.beta.interp_dbeta(1, qg)?);
         atom.beta.scale_tab_beta(4.0)?;
@@ -82,7 +82,7 @@ fn main() -> probe_values::ProbeResult {
             tpiba,
         };
         let vkb = init_us_2(&igk, q, context)?;
-        let mut projectors = Projectors { nkb, vkb, deeq };
+        let projectors = Projectors { nkb, vkb };
         out.extend(complex_words(&projectors.vkb));
         for (count, destination) in [(1, &mut h1), (m, &mut hpsi)] {
             let mut becp = projectors.overlaps(lda, n, count, &psi)?;
@@ -92,7 +92,7 @@ fn main() -> probe_values::ProbeResult {
             out.extend(complex_words(
                 becp.k.as_ref().ok_or("missing bec%k")?.as_defined_slice()?,
             ));
-            projectors.add_vuspsi(lda, n, count, destination, &becp)?;
+            projectors.add_vuspsi(lda, n, count, destination, &becp, &atom.dvan)?;
             out.extend(complex_words(destination));
             deallocate_bec_type(&mut becp);
             if is_allocated_bec_type(&becp) {
@@ -100,10 +100,9 @@ fn main() -> probe_values::ProbeResult {
             }
         }
         let mut spsi = vec![Complex64::default(); lda * m];
-        s_psi(lda, n, m, &psi, &mut spsi)?;
+        s_psi(lda, n, m, &psi, &mut spsi, None)?;
         out.extend(complex_words(&spsi));
-        projectors.deeq.copy_from_slice(&v[859..]);
-        projectors.add_hpsi(lda, n, m, &psi, &mut other)?;
+        projectors.add_hpsi(lda, n, m, &psi, &mut other, &v[859..])?;
         out.extend(complex_words(&other));
         word_record(output, out)?;
         Ok(())

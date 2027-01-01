@@ -20,6 +20,14 @@ pub(crate) fn cartesian_column(
     ])
 }
 
+/// All columns of a matrix of Cartesian vectors.
+pub(crate) fn cartesian_columns(vectors: &FArray<f64, 2>) -> Result<Vec<[f64; 3]>, PwKernelError> {
+    let count = i32::try_from(vectors.shape()[1]).map_err(|_| PwKernelError::IntegerOverflow)?;
+    (1..=count)
+        .map(|column| Ok(cartesian_column(vectors, column)?))
+        .collect()
+}
+
 /// The common left-associated three-term sum. The source g2_kin gathers
 /// each operand independently, whereas gk_sort and n_plane_waves square
 /// one expression per component. Keep those reads in source order.

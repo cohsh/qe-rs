@@ -230,7 +230,7 @@ impl Phonon<'_> {
                 if modulus(uact[mu]) + modulus(uact[mu + 1]) + modulus(uact[mu + 2]) <= eps {
                     continue;
                 }
-                for (ikb, jkb, deff) in site.pairs(vkb)? {
+                for (ikb, jkb, deff) in site.pairs(site.block(&ions.dvan)?) {
                     let column = jkb + ibnd * nkb;
                     for ipol in 0..3 {
                         let first = &mut ps1[ikb + ibnd * nkb];
@@ -421,7 +421,7 @@ impl Phonon<'_> {
         for ibnd in 0..nbnd {
             let band = ibnd * nkb;
             for site in &ions.blocks {
-                for (ikb, jkb, deff) in site.pairs(vkb)? {
+                for (ikb, jkb, deff) in site.pairs(site.block(&ions.dvan)?) {
                     ps1[ikb + band] = complex_sum(
                         ps1[ikb + band],
                         real_complex_product(deff, becp1[jkb + band]),

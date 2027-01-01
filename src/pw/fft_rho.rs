@@ -3,21 +3,32 @@
 //! GPL-2.0-or-later. Rust translation, 2026-12-30.
 
 use super::{
-    PwKernelError, fft_scalar_FFTW::storage, fft_wave::WaveMap, hamiltonian::PlaneWaveBasis,
+    PwKernelError,
+    fft_scalar_FFTW::storage,
+    fft_wave::{WaveFft, WaveMap},
+    hamiltonian::PlaneWaveBasis,
 };
 use crate::fortran::{ArrayError, Complex64, workspace};
 
+fn all_vectors<'a>(plan: &'a WaveFft, nl: &[i32]) -> Result<WaveMap<'a>, PwKernelError> {
+    let mut positions = workspace(nl.len(), ArrayError::AllocationFailure)?;
+    for (index, &nl) in positions.iter_mut().zip(nl) {
+        *index = nl as usize - 1;
+    }
+    Ok(WaveMap { plan, positions })
+}
+
 impl PlaneWaveBasis {
-    /// The same unpadded grid serves smooth and dense fields on the NC path.
+    /// The grid of the density with all G vectors, dfftp of the original.
     pub fn density_grid(&self) -> Result<WaveMap<'_>, PwKernelError> {
-        let mut positions = workspace(self.nl().len(), ArrayError::AllocationFailure)?;
-        for (index, &nl) in positions.iter_mut().zip(self.nl()) {
-            *index = nl as usize - 1;
-        }
-        Ok(WaveMap {
-            plan: self.fft(),
-            positions,
-        })
+        all_vectors(self.fft(), self.nl())
+    }
+
+    /// The grid of the orbitals with the first ngms vectors, dffts of the
+    /// original. It is the grid of the density without a coarser one.
+    pub fn smooth_grid(&self) -> Result<WaveMap<'_>, PwKernelError> {
+        let (plan, nls) = self.orbital_grid();
+        all_vectors(plan, nls)
     }
 }
 

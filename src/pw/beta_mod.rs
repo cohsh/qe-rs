@@ -4,7 +4,8 @@
 //! Tabulated radial beta projectors for one species on one process.
 //! The local and nonlocal Fourier tables share the same grid and cubic
 //! value stencil. Their derivative formulas have distinct operand orders.
-//! The orbitals of atwfc_mod also share the table and its transform.
+//! The orbitals of atwfc_mod also share the table and its transform, and
+//! the augmentation functions of qrad_mod share the table.
 
 use super::nonlocal::{ProjectorError, ProjectorSetupError, dimension, product};
 use crate::fortran::{ArrayError, FArray, extent, integer_conversion, workspace};
@@ -51,33 +52,37 @@ pub(crate) struct Cubic {
 }
 
 pub(crate) fn stencil(gx: f64, beta_derivative: bool) -> Result<Cubic, ArrayError> {
-    let grid = gx / dq;
-    let index = integer_conversion(grid, false).ok_or(ArrayError::SizeOverflow)?;
-    let px = grid - f64::from(index);
-    let ux = 1.0 - px;
-    let vx = 2.0 - px;
-    let wx = 3.0 - px;
     // interp_dbeta converts to INTEGER only after adding one.
-    let i0 = if beta_derivative {
-        integer_conversion(grid + 1.0, false)
-    } else {
-        index.checked_add(1)
-    }
-    .ok_or(ArrayError::SizeOverflow)?;
-    let i3 = i0.checked_add(3).ok_or(ArrayError::SizeOverflow)?;
-    Ok(Cubic {
-        i0,
-        i1: i0 + 1,
-        i2: i0 + 2,
-        i3,
-        px,
-        ux,
-        vx,
-        wx,
-    })
+    Cubic::at(gx / dq, beta_derivative)
 }
 
 impl Cubic {
+    /// The stencil at a position in units of the grid spacing.
+    pub(crate) fn at(grid: f64, after_adding_one: bool) -> Result<Self, ArrayError> {
+        let index = integer_conversion(grid, false).ok_or(ArrayError::SizeOverflow)?;
+        let px = grid - f64::from(index);
+        let ux = 1.0 - px;
+        let vx = 2.0 - px;
+        let wx = 3.0 - px;
+        let i0 = if after_adding_one {
+            integer_conversion(grid + 1.0, false)
+        } else {
+            index.checked_add(1)
+        }
+        .ok_or(ArrayError::SizeOverflow)?;
+        let i3 = i0.checked_add(3).ok_or(ArrayError::SizeOverflow)?;
+        Ok(Self {
+            i0,
+            i1: i0 + 1,
+            i2: i0 + 2,
+            i3,
+            px,
+            ux,
+            vx,
+            wx,
+        })
+    }
+
     pub(crate) fn value(self, [a, b, c, d]: [f64; 4]) -> f64 {
         let Self { px, ux, vx, wx, .. } = self;
         a * ux * vx * wx / 6.0 + b * px * vx * wx / 2.0 - c * px * ux * wx / 2.0
@@ -95,7 +100,8 @@ impl Cubic {
 
 /// Radial transforms (q,column,species) with the extent and the largest
 /// modulus of their q grid, for the projectors, the atomic orbitals, the
-/// local potential and the atomic densities.
+/// local potential and the atomic densities. The augmentation functions of
+/// one species have a momentum instead of the species.
 #[derive(Debug, Default)]
 pub struct RadialTable {
     pub nqx: i32,
@@ -104,15 +110,15 @@ pub struct RadialTable {
 }
 
 impl RadialTable {
-    /// Keep a table that reaches qmax_ (status -2) or replace it by ncol
-    /// columns, zero where `fill` leaves them. The extent is truncated as
-    /// in init_tab_beta or rounded to the nearest integer as in
-    /// init_tab_atwfc.
+    /// Keep a table that reaches qmax_ (status -2) or replace it by one of
+    /// the given shape, zero where `fill` leaves it. The extent is
+    /// truncated as in init_tab_beta or rounded to the nearest integer as
+    /// in init_tab_atwfc.
     pub(super) fn init_tab(
         &mut self,
         qmax_: f64,
         nearest: bool,
-        ncol: i32,
+        [ncol, last]: [i32; 2],
         fill: impl FnOnce(&mut FArray<f64, 3>) -> Result<(), ProjectorSetupError>,
     ) -> Result<i32, ProjectorSetupError> {
         let allocated = self.tab.is_some();
@@ -125,7 +131,8 @@ impl RadialTable {
             self.nqx =
                 integer_conversion(self.qmax / dq + 4.0, true).ok_or(ArrayError::SizeOverflow)?;
         }
-        let mut tab = FArray::uninitialized([extent(self.nqx), extent(ncol), 1], [1; 3])?;
+        let mut tab =
+            FArray::uninitialized([extent(self.nqx), extent(ncol), extent(last)], [1; 3])?;
         tab.fill(0.0);
         fill(&mut tab)?;
         self.tab = Some(tab);
@@ -139,7 +146,7 @@ impl RadialTable {
         qmax_: f64,
         mut integral: impl FnMut(f64) -> Result<f64, ProjectorSetupError>,
     ) -> Result<i32, ProjectorSetupError> {
-        self.init_tab(qmax_, false, 1, |tab| {
+        self.init_tab(qmax_, false, [1, 1], |tab| {
             for iq in 1..=dimension(tab.shape()[0])? {
                 tab.set([iq, 1, 1], integral(f64::from(iq - 1) * dq)?)?;
             }
@@ -192,15 +199,13 @@ impl RadialTable {
         Ok(vq)
     }
 
-    /// Rescale the transforms to another cell volume.
-    pub(super) fn scale(&mut self, vol_ratio_m1: f64) -> Result<(), ProjectorError> {
+    pub(super) fn scale(&mut self, factor: f64) -> Result<(), ProjectorError> {
         let tab = self
             .tab
             .as_mut()
             .ok_or(ProjectorError::Input("unallocated radial table"))?;
-        let scale = vol_ratio_m1.sqrt();
         for value in tab.defined_prefix_mut(tab.len())? {
-            *value *= scale;
+            *value *= factor;
         }
         Ok(())
     }
@@ -217,22 +222,38 @@ pub(super) fn tabulate_column(
     radial: &FArray<f64, 2>,
     rgrid: &radial_grid_type,
 ) -> Result<(), ProjectorSetupError> {
+    let pref = fpi / omega.sqrt();
+    with_mesh(rgrid, mesh, |r, rab, aux, besr| {
+        for iq in 1..=dimension(tab.shape()[0])? {
+            let qi = f64::from(iq - 1) * dq;
+            sph_bes(mesh, r, qi, l, besr).map_err(ProjectorError::from)?;
+            for ir in 0..extent(mesh) {
+                aux[ir] = *radial.get([ir as i32 + 1, nb])? * besr[ir] * r[ir];
+            }
+            let vqint = simpson(mesh, aux, rab).map_err(ProjectorError::from)?;
+            tab.set([iq, nb, 1], vqint * pref)?;
+        }
+        Ok(())
+    })
+}
+
+/// Call `f` with the radii and the integration weights of a grid and with
+/// two work arrays for its first mesh points.
+pub(super) fn with_mesh<T>(
+    rgrid: &radial_grid_type,
+    mesh: i32,
+    f: impl FnOnce(&[f64], &[f64], &mut [f64], &mut [f64]) -> Result<T, ProjectorSetupError>,
+) -> Result<T, ProjectorSetupError> {
     let r = rgrid.r.borrow()?;
     let rab = rgrid.rab.borrow()?;
-    let (r, rab) = (r.as_defined_slice()?, rab.as_defined_slice()?);
-    let mut aux = workspace(extent(mesh), ArrayError::AllocationFailure)?;
-    let mut besr = workspace(extent(mesh), ArrayError::AllocationFailure)?;
-    let pref = fpi / omega.sqrt();
-    for iq in 1..=dimension(tab.shape()[0])? {
-        let qi = f64::from(iq - 1) * dq;
-        sph_bes(mesh, r, qi, l, &mut besr).map_err(ProjectorError::from)?;
-        for ir in 0..extent(mesh) {
-            aux[ir] = *radial.get([ir as i32 + 1, nb])? * besr[ir] * r[ir];
-        }
-        let vqint = simpson(mesh, &aux, rab).map_err(ProjectorError::from)?;
-        tab.set([iq, nb, 1], vqint * pref)?;
-    }
-    Ok(())
+    let mut aux: Vec<f64> = workspace(extent(mesh), ArrayError::AllocationFailure)?;
+    let mut besr: Vec<f64> = workspace(extent(mesh), ArrayError::AllocationFailure)?;
+    f(
+        r.as_defined_slice()?,
+        rab.as_defined_slice()?,
+        &mut aux,
+        &mut besr,
+    )
 }
 
 /// Columns tab_beta(q,nb) of the projectors.
@@ -248,7 +269,7 @@ impl BetaTable {
         rgrid: &radial_grid_type,
     ) -> Result<i32, ProjectorSetupError> {
         let nbeta = need(upf.nbeta, "nbeta")?;
-        self.0.init_tab(qmax_, false, nbeta, |tab_beta| {
+        self.0.init_tab(qmax_, false, [nbeta, 1], |tab_beta| {
             let ndm = need(upf.kkbeta, "kkbeta")?;
             if need(upf.is_gth, "is_gth")? {
                 return Err(ProjectorError::Input("GTH projectors").into());
@@ -275,7 +296,8 @@ impl BetaTable {
         self.0.tab = None;
     }
 
+    /// Rescale the transforms to another cell volume.
     pub fn scale_tab_beta(&mut self, vol_ratio_m1: f64) -> Result<(), ProjectorError> {
-        self.0.scale(vol_ratio_m1)
+        self.0.scale(vol_ratio_m1.sqrt())
     }
 }

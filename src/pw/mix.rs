@@ -1,13 +1,13 @@
-//! Modified Broyden mixing on the full smooth NC grid.
+//! Modified Broyden mixing of the components on the grid of the orbitals.
 //! PW/src/mix_rho.f90, Copyright (C) 2001-2025 Quantum ESPRESSO group.
-//! GPL-2.0-or-later. Rust translation, 2026-12-30.
+//! GPL-2.0-or-later. Rust translation, 2026-12-30 and 2026-12-31.
 
 use super::electrons::{Result, StationaryIons};
 use super::fft_scalar_FFTW::storage;
 use crate::constants::{e2, fpi, tpi};
 use crate::fortran::Complex64;
 use crate::lapack::indefinite::{DSYTRF, DSYTRI};
-use crate::precision::{complex_product, complex_sum, real_complex_product};
+use crate::precision::{complex_difference, complex_product, complex_sum, real_complex_product};
 
 #[allow(non_camel_case_types)]
 #[derive(Clone)]
@@ -30,8 +30,28 @@ fn mix_type_AXPY(a: f64, x: &mix_type, y: &mut mix_type) {
 }
 
 impl StationaryIons {
+    /// The first ngms components of every spin channel of a density.
+    fn assign_scf_to_mix_type(&self, of_g: &[Complex64]) -> Result<mix_type> {
+        let (ngm, ngms) = (self.basis.gg().len(), self.basis.ngms());
+        storage(of_g.len(), super::nonlocal::product(self.nspin, ngm)?)?;
+        let channels = of_g.chunks_exact(ngm);
+        let of_g = channels.flat_map(|channel| &channel[..ngms]).copied();
+        Ok(mix_type {
+            of_g: of_g.collect(),
+        })
+    }
+
+    /// Replace the first ngms components of every spin channel.
+    fn assign_mix_to_scf_type(&self, rho_m: &mix_type, rho_s: &mut [Complex64]) {
+        let (ngm, ngms) = (self.basis.gg().len(), self.basis.ngms());
+        let channels = rho_s.chunks_exact_mut(ngm);
+        for (channel, mixed) in channels.zip(rho_m.of_g.chunks_exact(ngms)) {
+            channel[..ngms].copy_from_slice(mixed);
+        }
+    }
+
     pub fn rho_ddot(&self, rho1: &mix_type, rho2: &mix_type) -> Result<f64> {
-        let gg = self.basis.gg();
+        let gg = &self.basis.gg()[..self.basis.ngms()];
         let count = super::nonlocal::product(self.nspin, gg.len())?;
         storage(rho1.of_g.len(), count)?;
         storage(rho2.of_g.len(), count)?;
@@ -54,8 +74,25 @@ impl StationaryIons {
 
 pub struct Mixed {
     pub dr2: f64,
-    /// No mixing when converged or the first solve must be repeated.
-    pub next: Option<mix_type>,
+    /// Components (ngm,nspin) of the next input density. No mixing when
+    /// converged or the first solve must be repeated.
+    pub next: Option<Vec<Complex64>>,
+}
+
+/// Simple mixing of all components when some of them are not in the Broyden
+/// mixing. The caller replaces the others.
+fn high_frequency_mixing(
+    rhoin: &[Complex64],
+    input_rhout: &[Complex64],
+    alphamix: f64,
+) -> Vec<Complex64> {
+    let pairs = rhoin.iter().zip(input_rhout);
+    pairs
+        .map(|(&rhoin, &rhout)| {
+            let step = real_complex_product(alphamix, complex_difference(rhout, rhoin));
+            complex_sum(rhoin, step)
+        })
+        .collect()
 }
 
 impl Default for Mixer {
@@ -76,8 +113,8 @@ impl Mixer {
         })
     }
 
-    /// imix=0, no separate high-frequency tail.
-    /// Persist the unmodified input and residual before either Broyden update.
+    /// imix=0. Persist the unmodified input and residual before either
+    /// Broyden update.
     pub fn mix_rho(
         &mut self,
         ions: &StationaryIons,
@@ -87,16 +124,11 @@ impl Mixer {
         tr2: f64,
         tr2_min: f64,
     ) -> Result<Mixed> {
-        storage(rhoin.len(), input_rhout.len())?;
         if !alphamix.is_finite() || !tr2.is_finite() || tr2 <= 0. {
             return Err("invalid mixing parameters".into());
         }
-        let mut rhoin_m = mix_type {
-            of_g: rhoin.to_vec(),
-        };
-        let mut rhout_m = mix_type {
-            of_g: input_rhout.to_vec(),
-        };
+        let mut rhoin_m = ions.assign_scf_to_mix_type(rhoin)?;
+        let mut rhout_m = ions.assign_scf_to_mix_type(input_rhout)?;
         mix_type_AXPY(-1., &rhoin_m, &mut rhout_m);
         let dr2 = ions.rho_ddot(&rhout_m, &rhout_m)?;
         if !dr2.is_finite() {
@@ -110,7 +142,7 @@ impl Mixer {
         }
         let current = (rhout_m.clone(), rhoin_m.clone());
         if let Some((mut df, mut dv)) = self.previous.take() {
-            storage(df.of_g.len(), rhoin.len())?;
+            storage(df.of_g.len(), rhoin_m.of_g.len())?;
             mix_type_AXPY(-1., &rhout_m, &mut df);
             mix_type_AXPY(-1., &rhoin_m, &mut dv);
             if self.history.len() < self.n_iter {
@@ -150,9 +182,16 @@ impl Mixer {
         }
         mix_type_AXPY(alphamix, &rhout_m, &mut rhoin_m);
         self.previous = Some(current);
+        let next = if ions.basis.doublegrid() {
+            let mut next = high_frequency_mixing(rhoin, input_rhout, alphamix);
+            ions.assign_mix_to_scf_type(&rhoin_m, &mut next);
+            next
+        } else {
+            rhoin_m.of_g
+        };
         Ok(Mixed {
             dr2,
-            next: Some(rhoin_m),
+            next: Some(next),
         })
     }
 }
