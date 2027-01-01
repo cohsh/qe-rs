@@ -277,13 +277,16 @@ def candidate_hashes():
 
 
 def verify(source, output, drivers, compiler, rust_tests, c_compiler=COMPILERS["c"], *,
-           jobs=DEFAULT_JOBS, workers_per_case=DEFAULT_JOBS, batch_build=False):
+           jobs=DEFAULT_JOBS, workers_per_case=DEFAULT_JOBS, batch_build=False, diagnose=False):
     started = monotonic()
     jobs = job_count(jobs)
     workers_per_case = job_count(workers_per_case)
     drivers = tuple(dict.fromkeys(drivers))
     if not drivers or not set(drivers).issubset(DRIVERS):
         raise ValueError("select at least one registered comparison")
+    variants = [name for name in drivers if diagnose and name in ("ld1", "upfconv")]
+    if diagnose and not variants:
+        raise ValueError("select ld1 or upfconv for reference diagnostics")
     output.mkdir(parents=True, mode=0o700, exist_ok=False)
     env = dict(os.environ, TMPDIR=str(output), TEMP=str(output), TMP=str(output),
                **dict.fromkeys(THREAD_COUNTS, "1"))
@@ -296,6 +299,8 @@ def verify(source, output, drivers, compiler, rust_tests, c_compiler=COMPILERS["
                "jobs": jobs, "workers_per_case": workers_per_case, "batch_build": batch_build,
                "comparison_seconds": 0.0,
                "requested": list(drivers), "steps": {}, "passed": False}
+    if variants:
+        summary["diagnose"] = variants
     python = [sys.executable, "-IB"]
 
     def save():
@@ -371,6 +376,8 @@ def verify(source, output, drivers, compiler, rust_tests, c_compiler=COMPILERS["
         command.extend(["--workers-per-case", str(workers_per_case)])
         if batch_build:
             command.append("--use-group")
+        if name in variants:
+            command.append("--diagnose")
         if name == "upf":
             command.extend(["--reader", "both"])
         return step(name, command, path)
@@ -439,12 +446,15 @@ def validate_paths(parser, args, *extra_roots):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_arguments(parser)
+    parser.add_argument("--diagnose", action="store_true",
+                        help="also run reference diagnostics for selected ld1 and upfconv cases")
     args = parser.parse_args()
     source, output = validate_paths(parser, args)
     os.umask(0o077)
     return int(not verify(source, output, selection(parser, args),
                           args.fortran_compiler, args.rust_tests, args.c_compiler, jobs=args.jobs,
-                          workers_per_case=args.workers_per_case, batch_build=args.batch_build))
+                          workers_per_case=args.workers_per_case, batch_build=args.batch_build,
+                          diagnose=args.diagnose))
 
 
 if __name__ == "__main__":

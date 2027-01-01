@@ -162,7 +162,7 @@ def select_inputs(cases, args, report):
 
 
 def compare_programs(validator, description, *, tools, inputs, acceptance, driver, execute, compare,
-                     phonon=(), atomic=(), builder=None, diagnostic=None, cases=None, coverage=None, programs=None):
+                     phonon=(), atomic=(), builder=None, diagnostics=(), cases=None, coverage=None, programs=None):
     """Run every input through both reference builds and the selected Rust profiles.
 
     `inputs(source, report)` returns the files of each case by name. Drivers with a
@@ -182,9 +182,12 @@ def compare_programs(validator, description, *, tools, inputs, acceptance, drive
                                help="run this input only, repeat for several inputs")
         selection.add_argument("--failed-from", type=Path, metavar="REPORT",
                                help="rerun the union of failed inputs from the primary comparisons")
-    if diagnostic:
+    if diagnostics:
+        labels = [item.label for item in diagnostics]
+        if len(set(labels)) != len(labels):
+            raise ValueError("duplicate reference variant")
         parser.add_argument("--diagnose", action="store_true",
-                            help=f"also run the {diagnostic.label} diagnostic without changing acceptance")
+                            help=f"also compare {', '.join(labels)} without changing acceptance")
     args, source, compiler, env = oracle.prepare(parser, serial=True, c_locale=True)
     files = sorted(str(p.relative_to(oracle.PROJECT)) for p in (oracle.PROJECT / "src").rglob("*.rs"))
     report = oracle.metadata(compiler, env, validator, files)
@@ -228,43 +231,48 @@ def compare_programs(validator, description, *, tools, inputs, acceptance, drive
 
         originals = {}
         observations = {}
-        diagnose = diagnostic and args.diagnose
+        variants = diagnostics if diagnostics and args.diagnose else ()
 
-        def compare_set(target, action, judge):
+        def compare_set(target, variant=None):
             compiled = {}
             expected = {}
+            if variant is None:
+                action, judge = execute, compare
+            else:
+                action, judge = variant.execute, variant.compare
+                directory = Path(tempfile.mkdtemp(dir=root))
             for opt in ("O0", "O3"):
-                if target is report:
+                if variant is None:
                     if builder:
                         exe, record = builder(compiler, source, root, env, opt, report, programs=names)
                     else:
                         exe, record = prepared(source, root, env, opt, phonon=phonon, atomic=atomic)
                     originals[opt] = exe, record
                 else:
-                    exe, record = diagnostic.build(compiler, source, root, env, opt, target, *originals[opt])
+                    exe, record = variant.build(compiler, source, directory, env, opt, target, *originals[opt])
                 target["reference_builds"][opt] = record
                 key = "-" + opt
                 compiled[key] = (exe, [key, *record["configure"]])
                 expected[key] = oracle.map_cases(lambda name: run(name, exe, True, action), samples, env)
 
             for profile in args.profiles:
-                if target is report:
+                if variant is None:
                     # Programs in a group find the other executables beside the first one.
                     exe = oracle.build_programs(oracle.PROJECT, profile, names, env)[names[0]]
                     got = oracle.map_cases(lambda name: run(name, exe, False), samples, env)
-                    if diagnose:
+                    if variants:
                         observations[profile] = got
                 else:
                     got = observations[profile]
                 oracle.compare_profile(target, profile, compiled, samples, expected, got, judge)
 
-        compare_set(report, execute, compare)
-        if diagnose:
+        compare_set(report)
+        for diagnostic in variants:
             extra = dict(required=False, passed=False, complete=False, cases=len(samples),
                          comparisons=[], reference_builds={}, source_sha256={})
-            report["reference_variants"] = {diagnostic.label: extra}
+            report.setdefault("reference_variants", {})[diagnostic.label] = extra
             try:
-                compare_set(extra, diagnostic.execute, diagnostic.compare)
+                compare_set(extra, diagnostic)
                 covered = diagnostic.coverage(extra, report, selected)
                 extra["complete"] = covered and oracle.complete_matrix(
                     extra["comparisons"], "fortran_flags", oracle.build_pairs(args.profiles))

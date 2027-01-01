@@ -484,7 +484,9 @@ The [atomic comparison](tools/validate_ld1.py) defines 71 inputs, including 19 e
 
 The [converter comparison](tools/validate_upfconv.py) defines 72 inputs for four programs and the CPMD and FHI probe. It checks both output streams, the files from each call and selected chains of conversions. A field of twelve asterisks in an F12.6 table is an overflow marker. Its position must match exactly. No numerical value can be inferred from it. The program dates use UTC in Rust and are excluded from numerical claims.
 
-The schema omits the inner radii and polynomial coefficients for ultrasoft augmentation. Converting back to UPF v.2 cannot recover missing coefficients. The Rust writer rejects this case. The virtual crystal command rejects ultrasoft mixtures even when only the second potential is ultrasoft. The original can compare undefined radii when `nqf=0`. The original CASINO converter leaves `l_max_rho` undefined. Rust initializes the output with `reset_upf`. These restrictions and undefined fields limit comparisons even when other parts of the same files agree.
+The schema omits the inner radii and polynomial coefficients for ultrasoft augmentation. For example, the oxygen Vanderbilt input has eight coefficients per polynomial and three inner radii. The schema keeps the counts but omits both arrays. Converting this file back to UPF v.2 with the original produced an empty `PP_QFCOEF` and different `PP_RINNER` values across runs. When the expansion is required, the Rust writer checks both arrays and every element before opening the destination.
+
+The virtual crystal command rejects ultrasoft mixtures even when only the second potential is ultrasoft. When `nqf=0`, the original can compare undefined inner radii. Rust checks the radii in order. It reports a mismatch only between defined values and stops with status 2 if either radius is undefined. The original CASINO converter leaves `l_max_rho` undefined. Rust initializes the output with `reset_upf`.
 
 ### Rerun individual inputs
 
@@ -514,20 +516,36 @@ For `ld1`, the Mg input by file and by standard input matched for the printed le
 
 In a diagnostic, relinking the original atomic objects with the pinned LAPACK distribution's `BLAS/SRC/ddot.f` before OpenBLAS changed the iteration and level comparisons. Of eleven inputs (`ar`, `cu`, `f`, `fe`, `h`, `he`, `w`, `u`, `as_dirac`, `too_many_points`, `wrong_radius`), ten originally differed from the release build. With the reference dot product, three still differed at `-O0` and four at `-O3`. Adding the pinned tridiagonal solver did not change those sets. These observations do not replace the OpenBLAS comparisons.
 
-The Mg conversion chain and the B–Mg mixture reproduced both streams and the output files under the stated date rule. In the four Gaussian cases, the original at `-O3` reported end of file while reading `rhoatom.dat`. At `-O0` these cases agreed. Neither `hgh2qe` nor `casino2upf` has a successful conversion verified across all four pairs.
+The Mg conversion chain and the B–Mg mixture reproduced both streams and the output files under the stated date rule. In the four Gaussian cases, the original at `-O3` reported end of file while reading `rhoatom.dat`. At `-O0` these cases agreed. Neither `hgh2qe` nor `casino2upf` has a successful conversion verified across all four ordinary pairs.
 
 ### Separating arithmetic and reference effects
 
-For an additional atomic comparison, keep the prepared `--atomic` builds, including their object files, in place. Use the same GNU Fortran compiler and a new report path.
+To collect additional comparisons in the same suite run, keep the prepared `--atomic` builds, including their object files, in place. Use the same GNU Fortran compiler and a new output directory.
 
 ```sh
-python3 -B tools/validate_ld1.py --source "$QE_REFERENCE" --diagnose \
-  --workers-per-case 4 --report "$RESULTS/atomic-comparison.json"
+python3 -B tools/verify.py --source "$QE_REFERENCE" --output "$RESULTS/diagnostics" \
+  --case ld1 --case upfconv --diagnose --batch-build --jobs 2 --workers-per-case 4
 ```
 
-The command first runs the ordinary comparison. Its exit status and top-level `passed` still describe the original builds. Inspect `reference_variants.atomic` separately. The diagnostic relinks the unchanged objects and requires the recorded digest of `ld1.x` before making any substitutions. It uses the same Rust observations, inputs, iteration checks and numerical tolerances. All substitute sources and executables stay in a separate temporary directory.
+Both drivers also accept `--diagnose` individually. Each driver runs the ordinary comparison first. Its exit status and top-level `passed` still describe the original builds. The additional comparisons reuse the same Rust observations, inputs, iteration checks and numerical tolerances. Each has its own build directory and a separate entry under `reference_variants`. Check the flags, coverage and failures in each entry.
 
-With GNU Fortran 10.3.0 and Rust 1.98.1 all 71 inputs met the diagnostic criteria for each of the four build pairs. The ordinary comparison retained the same 19 differences in each pair. The additional results establish agreement only under the combined changes below.
+| Report | Entry | What changes |
+| --- | --- | --- |
+| `ld1.json` | `pinned` | Unchanged QE sources with pinned linear algebra and scalar compilation of `lschps`. The original `c6_tfvw.o` and published C6 data are retained. |
+| `ld1.json` | `atomic` | The same arithmetic settings plus the modified C6 reference described below. |
+| `upfconv.json` | `compiler` | Unchanged sources with `-fno-frontend-optimize` for `hgh2qe.f90` and `-finit-derived -finit-integer=0` for `casino2upf.f90`. |
+
+The atomic diagnostics first relink the unchanged objects and require the recorded digest of `ld1.x`. The five C6 examples in QE 7.6 carry output from LD1 3.2cvs dated July 2007. The published frequency tables contain the TFvW response. Only the modified diagnostic compares both response tables from fresh calculations.
+
+With GNU Fortran 10.3.0 and Rust 1.98.1 the following inputs agreed across all four build pairs in each diagnostic. The two ordinary comparisons above still fail.
+
+| Diagnostic | Inputs in agreement | Remaining differences |
+| --- | ---: | --- |
+| `pinned` | 66 of 71 | The five C6 examples |
+| `atomic` | 71 of 71 | None with the modified C6 reference |
+| `compiler` | 70 of 72 | The oxygen Vanderbilt round trip and the ultrasoft mixture |
+
+For example, the ordinary builds took 84 and 78 iterations for `cu_units` at `-O0` and `-O3` respectively. Both Rust profiles took 80. Both pinned builds also took 80. The iteration count is an exact check throughout.
 
 Three changes isolate differences seen with GNU Fortran 10.3.0.
 

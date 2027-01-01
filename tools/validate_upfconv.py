@@ -551,6 +551,12 @@ MODULES = (
 HEADER = "include/qe_version.h"
 # The reasons are in the description above.
 OPTIONS = {"hgh2qe.f90": ["-finit-integer=4"], "read_cpmd.f90": ["-fcheck=no-bounds"]}
+# Keep the ordinary flags above. The diagnostic isolates the implied DO
+# in interpolate and the uninitialized lmax_rho in the CASINO output.
+DIAGNOSTIC_OPTIONS = OPTIONS | {
+    "hgh2qe.f90": [*OPTIONS["hgh2qe.f90"], "-fno-frontend-optimize"],
+    "casino2upf.f90": ["-finit-derived", "-finit-integer=0"],
+}
 DRIVER = """program cpmd_fhi_probe
   use pseudo_types, only: pseudo_upf, reset_upf
   use cpmd_module, only: read_cpmd
@@ -575,7 +581,7 @@ end program
 """
 
 
-def reference(compiler, source, root, env, optimization, report, *, programs=None):
+def reference(compiler, source, root, env, optimization, report, *, programs=None, options=OPTIONS):
     """Compile the original programs and the driver of the two readers from the pinned sources.
 
     The makefile of upflib links its modules with every program except hgh2qe.x, which needs none
@@ -594,16 +600,31 @@ def reference(compiler, source, root, env, optimization, report, *, programs=Non
         (work / files[-1]).write_text(DRIVER)
     flags = ["-" + optimization, *standalone.FLAGS]
     for filename in files:
-        oracle.run([compiler, *flags, *OPTIONS.get(filename, ()), "-c", filename], work, env=env)
+        oracle.run([compiler, *flags, *options.get(filename, ()), "-c", filename], work, env=env)
     for program, main_name in zip(programs, mains, strict=True):
         objects = [f"{name}.o" for name in (*modules, main_name)]
         oracle.compile_program(compiler, work, [*objects, "-lopenblas"], env, flags, work / program)
     digests = {program: oracle.sha((work / program).read_bytes()) for program in programs}
-    options = {f: OPTIONS[f] for f in files if f in OPTIONS}
-    return work / programs[0], dict(configure=list(standalone.FLAGS), file_options=options, **digests)
+    used = {f: options[f] for f in files if f in options}
+    return work / programs[0], dict(configure=list(standalone.FLAGS), file_options=used, **digests)
+
+
+def compiler_reference(compiler, source, root, env, optimization, report, exe, record):
+    """Build the same selected programs from the same source with file-specific compiler options."""
+    programs = tuple(name for name in oracle.PROBES["upfconv"] if name in record)
+    if not programs or exe.name != programs[0]:
+        raise ValueError("missing original converter build")
+    changed = [name for name in programs if (filename := name + ".f90") in DIAGNOSTIC_OPTIONS
+               and DIAGNOSTIC_OPTIONS[filename] != OPTIONS.get(filename)]
+    if not changed:
+        raise ValueError("no selected converter has diagnostic compiler options")
+    report["changed_programs"] = changed
+    return reference(compiler, source, root, env, optimization, report, programs=programs,
+                     options=DIAGNOSTIC_OPTIONS)
 
 
 def main():
+    compare = partial(phonon_text.compare_runs, judge=judge)
     return pw_reference.compare_programs(
         __file__,
         __doc__,
@@ -616,8 +637,11 @@ def main():
         acceptance=ACCEPTANCE,
         driver="upflib/upfconv.f90",
         execute=execute,
-        compare=partial(phonon_text.compare_runs, judge=judge),
+        compare=compare,
         builder=reference,
+        diagnostics=(pw_reference.Diagnostic(
+            "compiler", compiler_reference, execute, compare, lambda extra, report, cases: coverage(extra, cases)
+        ),),
     )
 
 

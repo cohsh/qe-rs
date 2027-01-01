@@ -198,6 +198,15 @@ channel selection and charge accumulation with the existing readers.
 The original occupation predicates and order of accumulation are retained.
 The comparison tools share the file and stream checks of the phonon programs.
 
+The UPF v.2 writer checks the expansion coefficients and inner radii before
+opening the output file. A missing array or an undefined element leaves an
+existing file intact. The virtual crystal program now checks the radii in
+the original order and stops at the first undefined element.
+
+The comparison suite can also record [reference diagnostics](VERIFY.md#separating-arithmetic-and-reference-effects)
+for the atomic and converter programs. Each diagnostic uses the same Rust
+observations as the ordinary comparison and records its own build and result.
+
 ## 2026-12-30 — Experimental Wannier90 localization and EPW transfer
 
 Added the serial isolated-band minimizer, EPW rotation-file reader and

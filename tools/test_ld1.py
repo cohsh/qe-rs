@@ -1,5 +1,6 @@
 """Reject missing, malformed and numerically different results of the atomic program."""
 
+from contextlib import nullcontext
 from decimal import Decimal
 from functools import partial
 import json
@@ -92,6 +93,14 @@ def observation(level=-1.0, energy=-2.0, wave=0.5, error="6.7E-15", steps=44, he
 def first_failure(left, right):
     row = phonon_text.compare_runs(["ar"], [left], [right], ld1.judge)
     return row["results"][0]["first_difference"].get("field")
+
+
+def reference_options():
+    """Inspect the callbacks registered by the ld1 driver."""
+    with patch.object(pw_reference, "compare_programs") as harness:
+        ld1.main()
+    options = harness.call_args.kwargs
+    return options, {item.label: item for item in options["diagnostics"]}
 
 
 class Inputs(unittest.TestCase):
@@ -395,63 +404,130 @@ class Runs(unittest.TestCase):
         self.assertEqual(found, dict(exit=0, files={
             "stdout": "Reading ld1.in\n" + REVISED, "vx.pot": "WITHOUT C6\n", "freq-pol.dat": table,
             "freq-pol-dft.dat": table}))
+        _, variants = reference_options()
+        changed = dict(found, files=found["files"] | {"freq-pol.dat": table.replace("2.991687", "2.999999")})
+        row = variants["pinned"].compare(["c6_ne_noc"], [found], [changed])
+        self.assertEqual(row["failures"], ["c6_ne_noc"])
+        self.assertEqual(row["results"][0]["first_difference"]["field"], "c6")
         direct = self.run_program("c6_ne_noc", True, files, script, direct_c6=True)
         self.assertEqual(direct, dict(exit=0, files={"stdout": "Reading ld1.in\n", "vx.pot": "WITH C6\n"}))
         found = self.run_program("c6_ne_noc", False, files, "print('Reading ' + sys.argv[2])\n")
         self.assertEqual(found, dict(exit=0, files={"stdout": "Reading ld1.in\n", "vx.pot": "WITH C6\n"}))
 
-    def test_diagnostic_reuses_rust_and_cannot_replace_the_reference(self):
-        compare = partial(phonon_text.compare_runs, judge=ld1.judge)
+    def test_pinned_link_keeps_the_original_c6_object_and_sources(self):
+        options, variants = reference_options()
+        self.assertIs(variants["pinned"].execute, options["execute"])
+        self.assertIs(variants["pinned"].compare, options["compare"])
+        objects = ["ld1.o", "c6_tfvw.o", "scf.o", "lschps.o", "-lopenblas"]
 
-        def compiled(*args, **kwargs):
-            return Path("ld1.x"), dict(configure=[])
+        def run(command, cwd, input_text=None, env=None):
+            if command[0] == "make":
+                return SimpleNamespace(stdout=" ".join(objects))
+            output = cwd / command[-1]
+            output.write_bytes(output.name.encode())
+            commands[output.name] = command[1:-2]
 
-        def missing(*args):
-            raise ValueError("missing objects")
+        for label, variant in variants.items():
+            commands = {}
+            modified = label == "atomic"
+            with (self.subTest(label), tempfile.TemporaryDirectory() as folder,
+                  patch.object(oracle, "pinned_blob", return_value=b"makefile"),
+                  patch.object(oracle, "pinned_blobs", return_value=nullcontext(str.encode)),
+                  patch.object(oracle, "run", run),
+                  patch.object(ld1, "return_derivative", return_value="modified") as repair):
+                root = Path(folder)
+                obj = root / "atomic/src"
+                obj.mkdir(parents=True)
+                (obj / "Makefile").write_bytes(b"makefile")
+                report = dict(source_sha256={})
+                exe, build = variant.build("fc", None, root, {}, "O3", report, root / "bin/pw.x",
+                                           dict(ld1=oracle.sha(b"original")))
+                work = exe.parent
+                self.assertEqual(commands["original"], objects)
+                self.assertEqual(repair.called, modified)
+                self.assertEqual(build["source_modified"], modified)
+                self.assertEqual("modified_c6_sha256" in build, modified)
+                self.assertEqual("atomic/src/c6_tfvw.f90" in report["source_sha256"], modified)
+                for source in report["source_sha256"]:
+                    self.assertEqual((work / Path(source).name).read_bytes(), source.encode())
+                replaced = ["c6_tfvw.o", "lschps.o"] if modified else ["lschps.o"]
+                self.assertEqual(build["replaced_objects"], replaced)
+                self.assertEqual([name for name in commands if name.endswith(".o")], replaced)
+                self.assertEqual(build["lschps_flags"], ["-fno-tree-vectorize"])
+                self.assertEqual(commands["lschps.o"][-3:], ["-fno-tree-vectorize", "-c", work / "lschps.f90"])
+                flags = ["-O3", *oracle.FP_FLAGS, "-cpp", "-ffree-line-length-none"]
+                self.assertEqual(build["configure"], flags[1:])
+                self.assertEqual(build["pinned_linear_algebra"], ld1.PINNED_LINEAR_ALGEBRA)
+                algebra = [work / Path(source).name for source in ld1.PINNED_LINEAR_ALGEBRA]
+                linked = [str(work / name) if name in replaced else name for name in objects]
+                self.assertEqual(commands["ld1.x"], [*flags, *algebra, *linked])
 
-        for mode in ("off", "match", "different", "unavailable"):
-            args = SimpleNamespace(diagnose=mode != "off", profiles=("debug", "release"), report=None)
-            report = dict(comparison_tools_sha256={})
-            rust = []
+    def test_diagnostics_reuse_rust_and_keep_independent_verdicts(self):
+        original = Path("original/pw.x"), dict(configure=[], ld1="original")
+        for mode in ("off", "original", "pinned", "atomic", "unavailable"):
+            args = SimpleNamespace(diagnose=mode != "off", profiles=("debug", "release"), report=None,
+                                   input_case=["ar"], failed_from=None)
+            report = dict(comparison_tools_sha256={}, expected_values={"ar": dict(levels=3, waves=1)})
+            rust = {}
 
-            def execute(name, exe, reference, work, files, env):
-                if reference:
-                    return observation(steps=45)
-                rust.append(exe)
-                return observation()
+            def build(compiler, source, root, env, opt, extra, exe, record, *, direct_c6=False):
+                self.assertEqual((exe, record), original)
+                if mode == "unavailable" and not direct_c6:
+                    raise ValueError("missing objects")
+                label = "atomic" if direct_c6 else "pinned"
+                return Path(label) / "ld1.x", dict(configure=[], ld1=label)
 
-            extra = pw_reference.Diagnostic("test", missing if mode == "unavailable" else compiled,
-                                            execute if mode == "different" else lambda *args: observation(),
-                                            compare, lambda *args: True)
+            def observe(program, label, *args, **kwargs):
+                if label:
+                    return observation(steps=45) if program.parent.name == mode else observation()
+                self.assertNotIn(program, rust)
+                rust[program] = observation()
+                return rust[program]
+
             with (patch.object(oracle, "prepare", return_value=(args, None, None, {})),
                   patch.object(oracle, "metadata", return_value=report),
                   patch.object(oracle, "pinned_blob", return_value=b"source"),
                   patch.object(oracle, "build_programs", side_effect=lambda repo, profile, names, env: {names[0]: profile}),
+                  patch.object(oracle, "compare_profile", wraps=oracle.compare_profile) as compare,
+                  patch.object(pw_reference, "prepared", return_value=original),
+                  patch.object(ld1, "input_files", return_value={"ar": {"ld1.in": b"input"}}),
+                  patch.object(ld1, "atomic_reference", build),
+                  patch.object(phonon_text, "observe", observe),
                   patch.object(oracle, "write_report", return_value=1)):
-                pw_reference.compare_programs(
-                    ld1.__file__, "test", inputs=lambda *args: {"ar": {}}, tools=(), driver="ld1",
-                    acceptance={}, builder=compiled, execute=execute, compare=compare, diagnostic=extra)
-            self.assertEqual(rust, list(args.profiles))
-            self.assertFalse(report["passed"])
-            self.assertEqual([row["failed_cases"] for row in report["comparisons"]], [1] * 4)
+                ld1.main()
+            self.assertEqual(list(rust), list(args.profiles))
+            for call in compare.call_args_list:
+                _, profile, _, _, _, actual, _ = call.args
+                self.assertIs(actual[0], rust[profile])
             self.assertEqual("reference_variants" in report, args.diagnose)
-            if args.diagnose:
-                variant = report["reference_variants"]["test"]
-                self.assertEqual(variant["passed"], mode == "match")
-                self.assertEqual(variant["complete"], mode != "unavailable")
-                self.assertEqual("error" in variant, mode == "unavailable")
+            variants = report.get("reference_variants", {})
+            self.assertEqual(set(variants), {"pinned", "atomic"} if args.diagnose else set())
+            for label, variant in {"original": report, **variants}.items():
+                missing = mode == "unavailable" and label == "pinned"
+                if label != "original":
+                    self.assertFalse(variant["required"])
+                    self.assertEqual(variant["complete"], not missing)
+                    self.assertEqual("error" in variant, missing)
+                self.assertEqual(variant["passed"], not missing and mode != label)
+                if not missing:
+                    self.assertEqual([row["failed_cases"] for row in variant["comparisons"]], [int(mode == label)] * 4)
 
 
 class Coverage(unittest.TestCase):
-    def test_direct_counts_do_not_modify_the_original_requirements(self):
+    def test_only_the_modified_reference_requires_both_c6_tables(self):
+        _, variants = reference_options()
         ordinary = dict(expected_values={"a": {"c6": 468}, "b": {"c6": 0}},
                         inputs={"a": {ld1.WITHOUT_C6: "hash"}, "b": {}})
-        extra = {}
+        selected = dict.fromkeys(ordinary["inputs"])
+        pinned, atomic = {}, {}
         with patch.object(ld1, "coverage", return_value=False) as check:
-            self.assertFalse(ld1.direct_coverage(extra, ordinary))
-            check.assert_called_once_with(extra, ld1.CASES)
-        self.assertEqual(extra["expected_values"], {"a": {"c6": 930, "freq-pol.dat": 1, "freq-pol-dft.dat": 1},
-                                                    "b": {"c6": 0}})
+            self.assertFalse(variants["pinned"].coverage(pinned, ordinary, selected))
+            check.assert_called_once_with(pinned, selected)
+            self.assertFalse(variants["atomic"].coverage(atomic, ordinary, selected))
+            check.assert_called_with(atomic, selected)
+        self.assertEqual(pinned["expected_values"], ordinary["expected_values"])
+        self.assertEqual(atomic["expected_values"], {"a": {"c6": 930, "freq-pol.dat": 1, "freq-pol-dft.dat": 1},
+                                                     "b": {"c6": 0}})
         self.assertEqual(ordinary["expected_values"]["a"]["c6"], 468)
 
     def test_derivative_change_requires_both_unique_statements(self):

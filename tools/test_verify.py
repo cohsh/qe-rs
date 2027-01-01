@@ -166,15 +166,18 @@ class ComparisonEvidence(unittest.TestCase):
             with self.subTest(workers=value), self.assertRaises(ValueError):
                 verify.verify(None, None, ["cell"], "gfortran", False, workers_per_case=value)
 
-    def synthetic_run(self, *, fail=None, changed=False, **options):
+    def synthetic_run(self, *, fail=None, changed=False, extra=(), **options):
         """Exercise the actual pool with synthetic reports and separate log files."""
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "results"
             calls = []
+            diagnostics = []
 
             def run(command, *, stdout, **kwargs):
                 name = Path(stdout.name).stem
                 calls.append(name)
+                if "--diagnose" in command:
+                    diagnostics.append(name)
                 stdout.write(name.encode())
                 if name == "names":
                     report = out / "names" / "report.json"
@@ -185,7 +188,7 @@ class ComparisonEvidence(unittest.TestCase):
                     report.write_text(json.dumps(self.report | dict(passed=name != fail)))
                 return CompletedProcess(command, int(name == fail))
 
-            requested = ["cell", "d2mxc", "cell", "cell_wrappers"]
+            requested = ["cell", "d2mxc", "cell", "cell_wrappers", *extra]
             snapshots = [{}, {"source": "modified"} if changed else {}]
             with patch.object(verify, "candidate_hashes", side_effect=snapshots), \
                     patch.object(verify.subprocess, "run", side_effect=run):
@@ -193,7 +196,8 @@ class ComparisonEvidence(unittest.TestCase):
             summary = json.loads((out / "summary.json").read_bytes())
             self.assertEqual(summary["passed"], passed)
             self.assertEqual(calls[:4], ["status", "inventory", "names", "rust"])
-            self.assertEqual(summary["requested"], ["cell", "d2mxc", "cell_wrappers"])
+            self.assertEqual(summary["requested"], ["cell", "d2mxc", "cell_wrappers", *extra])
+            self.assertCountEqual(diagnostics, summary.get("diagnose", []))
             self.assertCountEqual(calls[4:], summary["requested"])
             self.assertEqual(list(summary["steps"]), calls[:4] + summary["requested"])
             self.assertGreaterEqual(summary["elapsed_seconds"], summary["comparison_seconds"])
@@ -203,6 +207,16 @@ class ComparisonEvidence(unittest.TestCase):
                 if name in summary["requested"]:
                     self.assertGreaterEqual(summary["comparison_seconds"], entry["elapsed_seconds"])
             return summary
+
+    def test_diagnostics_only_extend_selected_drivers_and_keep_failures(self):
+        with self.assertRaisesRegex(ValueError, "select ld1 or upfconv"):
+            self.synthetic_run(diagnose=True)
+        for drivers in (("upfconv",), ("ld1", "upfconv")):
+            summary = self.synthetic_run(extra=drivers, diagnose=True)
+            self.assertEqual(summary["diagnose"], list(drivers))
+            # These synthetic reports lack file and iteration measurements.
+            self.assertFalse(summary["passed"])
+            self.assertTrue(summary["steps"]["cell"]["passed"])
 
     def test_parallel_and_serial_evidence_match(self):
         serial = self.synthetic_run()

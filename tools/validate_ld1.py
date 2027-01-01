@@ -385,7 +385,7 @@ def execute(name, exe, reference, work, files, env, *, direct_c6=False):
 DATE = re.compile(r'(Generation date: |date=")[ \d]\d[A-Z][a-z]{2}\d{4}')
 ENERGY = re.compile(r"(?m)^( {5}(?:Etot =|Exc  =|Esicxc=|Esictot=|tot-Exc=|int-Exc=)) +\S+ Ry, +\S+ Ha, +\S+ eV$")
 CHANGE = re.compile(r"(?m)^( Vpot-Vnew)[ \d.]+(?:E-\d{3} *)?$")
-# The diagnostic reads a fresh run instead of the published C6 output.
+# Only the modified atomic diagnostic reads a fresh run for C6.
 # Its uninitialized second spin can also produce a nonfinite diagnostic.
 DIRECT_CHANGE = re.compile(r"(?m)^( Vpot-Vnew) *[+-]?(?:\d+(?:\.\d*)?(?:[ED][+-]?\d+)?|NaN|Infinity) *$")
 C6_LEVEL = re.compile(r"(?: [ \d]\d){4} ")
@@ -460,8 +460,7 @@ def coverage(report, cases=CASES):
     return values.keys() == cases.keys() and phonon_text.coverage(report, expected, ("ld1",))
 
 
-# Only this optional diagnostic changes the provider and the C6 reference.
-# Retain the original sources and outputs for the required comparison.
+# Both optional diagnostics link these pinned routines before OpenBLAS.
 PINNED_LINEAR_ALGEBRA = (
     *(f"external/lapack/BLAS/SRC/{name}.f" for name in ("ddot", "dscal", "dtrsm", "dgemm", "idamax", "dger")),
     *(f"external/lapack/SRC/{name}.f" for name in ("dgetrf2", "dgetrf", "dgetrs", "dgesv", "dlaswp")),
@@ -480,8 +479,8 @@ def return_derivative(text):
     return text
 
 
-def atomic_reference(compiler, source, root, env, opt, report, exe, record):
-    """Relink the prepared objects, first reproducing the unmodified executable."""
+def atomic_reference(compiler, source, root, env, opt, report, exe, record, *, direct_c6=False):
+    """Verify the original link, then replace lschps.o and optionally repair C6."""
     tree = exe.parent.parent
     obj = tree / "atomic/src"
     work = root / ("atomic-" + opt)
@@ -497,34 +496,54 @@ def atomic_reference(compiler, source, root, env, opt, report, exe, record):
     oracle.compile_program(compiler, obj, args, env, (), baseline)
     if oracle.sha(baseline.read_bytes()) != record["ld1"]:
         raise ValueError("atomic objects do not reproduce the prepared ld1.x")
-    sources = ("atomic/src/c6_tfvw.f90", "atomic/src/lschps.f90", *PINNED_LINEAR_ALGEBRA)
-    c6, solver, *algebra = oracle.stage_sources(source, work, sources, report)
-    patched = work / "return_derivative.f90"
-    patched.write_text(return_derivative((work / c6).read_text()))
-    flags = ["-" + opt, *oracle.FP_FLAGS, "-cpp", "-ffree-line-length-none"]
-    includes = ["-I" + str(tree / path) for path in ("Modules", "UtilXlib", "XClib", "upflib", "atomic/src")]
-    for unit, path, options in (("c6_tfvw.o", patched, []), ("lschps.o", work / solver, ["-fno-tree-vectorize"])):
+    for unit in ("c6_tfvw.o", "lschps.o"):
         if args.count(unit) != 1:
             raise ValueError(f"unexpected atomic object list for {unit}")
+
+    sources = ("atomic/src/lschps.f90", *PINNED_LINEAR_ALGEBRA)
+    if direct_c6:
+        sources = ("atomic/src/c6_tfvw.f90", *sources)
+    files = oracle.stage_sources(source, work, sources, report)
+    flags = ["-" + opt, *oracle.FP_FLAGS, "-cpp", "-ffree-line-length-none"]
+    includes = ["-I" + str(tree / path) for path in ("Modules", "UtilXlib", "XClib", "upflib", "atomic/src")]
+    lschps_flags = ["-fno-tree-vectorize"]
+    build = dict(configure=flags[1:], original=record["ld1"], lschps_flags=lschps_flags,
+                 source_modified=direct_c6, pinned_linear_algebra=PINNED_LINEAR_ALGEBRA)
+    replacements = {}
+    if direct_c6:
+        c6, *files = files
+        patched = work / "return_derivative.f90"
+        patched.write_text(return_derivative((work / c6).read_text()))
+        build["modified_c6_sha256"] = oracle.sha(patched.read_bytes())
+        replacements["c6_tfvw.o"] = (patched, [])
+    solver, *algebra = files
+    replacements["lschps.o"] = (work / solver, lschps_flags)
+    for unit, (path, options) in replacements.items():
         oracle.run([compiler, *flags, *includes, *options, "-c", path, "-o", unit], work, env=env)
         args[args.index(unit)] = str(work / unit)
     program = work / "ld1.x"
     oracle.compile_program(compiler, obj, [*(work / f for f in algebra), *args], env, flags, program)
-    return program, dict(configure=flags[1:], ld1=oracle.sha(program.read_bytes()), original=record["ld1"],
-                         lschps_flags=["-fno-tree-vectorize"], modified_c6_sha256=oracle.sha(patched.read_bytes()))
+    build.update(ld1=oracle.sha(program.read_bytes()), replaced_objects=list(replacements))
+    return program, build
 
 
-def direct_coverage(extra, report, cases=CASES):
-    """Require both frequency tables, each with two values at every frequency."""
+def diagnostic_coverage(extra, report, cases=CASES, *, direct_c6=False):
+    """Keep the ordinary counts unless the reference computes both C6 tables."""
     values = extra["expected_values"] = {k: v.copy() for k, v in report["expected_values"].items()}
-    for name, files in report["inputs"].items():
-        if WITHOUT_C6 in files:
-            values[name]["c6"] += FREQUENCY_VALUES
-            values[name].update(dict.fromkeys(TABLES_C6, 1))
+    if direct_c6:
+        for name, files in report["inputs"].items():
+            if WITHOUT_C6 in files:
+                values[name]["c6"] += FREQUENCY_VALUES
+                values[name].update(dict.fromkeys(TABLES_C6, 1))
     return coverage(extra, cases)
 
 
 def main():
+    compare = partial(phonon_text.compare_runs, judge=judge)
+
+    def direct(action):
+        return partial(action, direct_c6=True)
+
     return pw_reference.compare_programs(
         __file__,
         __doc__,
@@ -535,11 +554,12 @@ def main():
         acceptance=ACCEPTANCE,
         driver="atomic/src/ld1.f90",
         execute=execute,
-        compare=partial(phonon_text.compare_runs, judge=judge),
+        compare=compare,
         atomic=("ld1",),
-        diagnostic=pw_reference.Diagnostic(
-            "atomic", atomic_reference, partial(execute, direct_c6=True),
-            partial(phonon_text.compare_runs, judge=partial(judge, direct_c6=True)), direct_coverage,
+        diagnostics=(
+            pw_reference.Diagnostic("pinned", atomic_reference, execute, compare, diagnostic_coverage),
+            pw_reference.Diagnostic("atomic", direct(atomic_reference), direct(execute),
+                                    partial(phonon_text.compare_runs, judge=direct(judge)), direct(diagnostic_coverage)),
         ),
     )
 

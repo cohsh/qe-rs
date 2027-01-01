@@ -224,7 +224,7 @@ class Runs(unittest.TestCase):
         ):
             self.assertEqual(self.observe(name, 0)[0], [tuple(call)])
 
-    def compile_selection(self, selected):
+    def compile_selection(self, selected, *, diagnostic=False):
         units, programs = [], {}
 
         def stage(source, work, names, report):
@@ -240,13 +240,38 @@ class Runs(unittest.TestCase):
         with (tempfile.TemporaryDirectory() as folder, patch.object(oracle, "stage_sources", stage),
               patch.object(oracle, "run", run), patch.object(oracle, "compile_program", link)):
             targets = converters.programs_for(selected)
-            exe, record = converters.reference("fc", "qe", Path(folder), {}, "O3", {}, programs=targets)
+            args = ("fc", "qe", Path(folder), {}, "O3", {})
+            if diagnostic:
+                exe, record = converters.compiler_reference(*args, Path(targets[0]), dict.fromkeys(targets, "digest"))
+            else:
+                exe, record = converters.reference(*args, programs=targets)
             self.assertEqual(exe, Path(folder) / "O3" / targets[0])
             probe = exe.parent / "cpmd_fhi_probe.f90"
             self.assertEqual(probe.is_file(), "cpmd-fhi-probe" in targets)
             if probe.exists():
                 self.assertEqual(probe.read_text(), converters.DRIVER)
         return units, programs, record
+
+    def test_diagnostic_keeps_all_inputs_and_only_changes_the_two_program_flags(self):
+        selected = {name: CASES[name] for name in ("casino", "gth", "fhi")}
+        before, programs, record = self.compile_selection(selected)
+        after, rebuilt, variant = self.compile_selection(selected, diagnostic=True)
+        self.assertEqual(programs, rebuilt)
+        self.assertEqual(record["configure"], variant["configure"])
+        changes = {b[-1]: b for a, b in zip(before, after, strict=True) if a != b}
+        self.assertEqual(set(changes), {"casino2upf.f90", "hgh2qe.f90"})
+        for filename, command in changes.items():
+            self.assertEqual(command[:2], ["fc", "-O3"])
+            self.assertEqual(command[-2:], ["-c", filename])
+            for option in variant["file_options"][filename]:
+                self.assertIn(option, command)
+        self.assertIn("-finit-derived", changes["casino2upf.f90"])
+        self.assertIn("-finit-integer=0", changes["casino2upf.f90"])
+        self.assertIn("-fno-frontend-optimize", changes["hgh2qe.f90"])
+        self.assertIn("-finit-integer=4", changes["hgh2qe.f90"])
+        self.assertEqual(self.compile_selection(selected), (before, programs, record))
+        with self.assertRaisesRegex(ValueError, "no selected converter"):
+            self.compile_selection({"mg_chain": CASES["mg_chain"]}, diagnostic=True)
 
     def test_focused_build_skips_unused_programs_and_sources(self):
         units, programs, record = self.compile_selection({"hgh": CASES["hgh"]})
