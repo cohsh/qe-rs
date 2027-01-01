@@ -2,10 +2,12 @@
 //! Copyright (C) 2008-2023 Quantum ESPRESSO group; GPL-2.0-or-later.
 //! Reference: `9f93ddec427d2b9a45bb72d828c6d324f62fcabd`.
 //!
-//! The dispatcher preserves partial reader output and does not reinterpret an
-//! undefined v1 IERR as a positive format-detection result. Original returned
-//! statuses, diagnostics, reader STOP requests and safe Rust errors remain
-//! distinct. This is the single-processor dispatcher, not `readpp` integration.
+//! The dispatcher preserves partial reader output. The v1 reader leaves its
+//! IERR unassigned for a file without a header; the variable then keeps the
+//! positive status of the new reader, and the older formats follow. Original
+//! returned statuses, diagnostics, reader STOP requests and safe Rust errors
+//! remain distinct. This is the single-processor dispatcher, not `readpp`
+//! integration.
 //! Original external procedure: `read_ps_new`; no source module is invented.
 //! `ReadPs`, format dispatch and byte/path contexts are additional Rust API.
 //! Original procedure/dummy names and existing return adaptation are retained.
@@ -29,9 +31,6 @@ pub enum ReadPsError {
     Psml(PsmlError),
     Uspp(UsppError),
     Ncpp(NcppError),
-    /// The original v1 INTENT(OUT) argument was not assigned. Testing it in
-    /// the Fortran dispatcher is undefined; no legacy success is invented.
-    UndefinedV1Status,
     /// An I/O failure without an available positive operating-system status
     /// cannot be mapped to the original OPEN IOSTAT without inventing one.
     OpenStatusUnavailable(std::io::Error),
@@ -165,8 +164,7 @@ impl ReadPs {
     /// trimming, case-sensitive suffixes and the original strict >0 tests.
     ///
     /// The underlying XML opener uses STATUS='unknown': a missing writable
-    /// file can be created before format detection. The original v1 missing
-    /// header path has undefined IERR, so that path returns a safe error here.
+    /// file can be created before format detection.
     pub fn read_ps_new(
         &mut self,
         psfile: &[u8],
@@ -215,7 +213,7 @@ impl ReadPs {
             let status = result.map_err(ReadPsError::V1)?;
             // The normal v1 routine ends at CLOSE even for positive IERR.
             self.v1_connection = None;
-            ierr = status.ok_or(ReadPsError::UndefinedV1Status)?;
+            ierr = status.unwrap_or(ierr);
             if ierr == 0 {
                 ierr = -1;
             }

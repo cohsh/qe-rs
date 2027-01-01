@@ -139,8 +139,8 @@ Radial-grid and internal-UPF translations (2026-10-23):
 
   src/fortran/pointer.rs is independently authored safe Rust support for
   whole-array pointer association and target lifetime. Explicit GNU reference
-  observation APIs and the optional v1 PP_INFO recovery retain provenance;
-  they do not incorporate GNU runtime source.
+  observation APIs retain provenance; they do not incorporate GNU runtime
+  source.
 
 Special-function support (2026-10-23, 2026-10-24):
   src/math.rs adapts erf, erfc and their private helpers from

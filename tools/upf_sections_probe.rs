@@ -1,4 +1,4 @@
-//! Independent legacy sections without the file-wide feature scan or recovery.
+//! Independent legacy sections without the file-wide feature scan.
 #[path = "upf_dump.rs"]
 mod dump;
 
@@ -46,18 +46,22 @@ fn observe(path: &str, complete: bool, output: &mut impl Write) -> Result<()> {
         return emit(output, &upf);
     }
 
-    // The original file-wide reader cannot inspect the failed READ's
-    // destinations. Validate that the strict Rust reader retained the
-    // missing radii as undefined and never reached the orbital labels.
+    // The READ of the radii fails at the closing tag of these records.
+    // The reference observation of this state executes no failed READ, so
+    // require here what the reader keeps: the zeros and the blank labels
+    // assigned before that READ.
     let nbeta = upf.nbeta.ok_or("missing projector count")?;
     let n = usize::try_from(nbeta)?;
     for array in [&upf.rcut, &upf.rcutus] {
         let radii = array.as_ref().ok_or("unallocated projector radii")?;
         if radii.shape() != [n]
             || radii.lower_bounds() != [1]
-            || radii.defined().iter().any(|&defined| defined)
+            || radii
+                .as_defined_slice()?
+                .iter()
+                .any(|&radius| radius != 0.0)
         {
-            return Err("unexpected definition of an absent BETA radius".into());
+            return Err("unexpected radius in an incomplete BETA record".into());
         }
     }
     let labels = upf
@@ -73,7 +77,7 @@ fn observe(path: &str, complete: bool, output: &mut impl Write) -> Result<()> {
         return Err("unexpected label in incomplete BETA record".into());
     }
     // Match the selected numerical fields, leaving BETA metadata out of
-    // this state. The complete-reader comparison still requires its dump.
+    // this state. The comparison of the complete reader covers them.
     let numerical = pseudo_upf {
         rcut: None,
         rcutus: None,

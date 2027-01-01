@@ -182,7 +182,7 @@ def main():
                   oracle_driver_sha256=harness.sha(driver.encode()),
                   acceptance="Exact complete dumps of the specified section states, including bounds and defined values",
                   scope="Synthetic v1 NC and the numerical records of C and Rh. PP_INFO is a separate state. "
-                        "The missing BETA tails remain unresolved in the file-wide reader.")
+                        "The comparison of the file-wide reader covers the READ that fails at the BETA tails.")
     harness.compare_batches(args, source, compiler, env, report, name=harness.probe_name(__file__),
                             sources=SOURCES, driver=driver, cases=cases, inputs=requests,
                             parse_output=parse_output, compare=compare,

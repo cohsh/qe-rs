@@ -196,6 +196,37 @@ impl<const N: usize> Destination for Option<FChar<N>> {
     }
 }
 
+/// One element of an array as an item of a READ.
+pub(super) struct Element<'a, T, const R: usize> {
+    array: &'a mut FArray<T, R>,
+    offset: usize,
+}
+pub(super) fn item<T, const R: usize>(
+    array: &mut FArray<T, R>,
+    index: [i32; R],
+) -> Result<Element<'_, T, R>, ArrayError> {
+    let offset = array.offset(index)?;
+    Ok(Element { array, offset })
+}
+impl<T: Copy, const R: usize> Destination for Element<'_, T, R>
+where
+    Option<T>: Destination,
+{
+    fn value(&self) -> ListValue {
+        let defined = self.array.defined()[self.offset];
+        defined.then(|| self.array.data()[self.offset]).value()
+    }
+    fn assign(&mut self, value: ListValue) {
+        let mut element = None;
+        element.assign(value);
+        match element {
+            Some(value) => self.array.set_linear(self.offset, value),
+            None => self.array.set_linear_undefined(self.offset),
+        }
+        .expect("an element of the array");
+    }
+}
+
 // Assign the complete READ list in order even on an IOSTAT error. A Rust
 // format error, in contrast, aborts before any assignments are made.
 pub(super) fn read_with<E>(

@@ -4,18 +4,21 @@
 //! Captured IERR values and WRITE records are separate from safe Rust errors.
 //! Uninitialized original values are never manufactured: scalars use `Option`
 //! and allocated array components retain their element definition masks.
-//! Canonical original module: `read_upf_v1_module`. `ReadUpfV1`, compatibility
-//! recovery and record-storage helpers are additional Rust context. Original
-//! iunps is represented by that context; IERR OUTs retain Rust return values.
+//! Files without cutoff radii in the projector sections are recognized by the
+//! items that a failed READ leaves unchanged; see `read_kept`.
+//! Canonical original module: `read_upf_v1_module`. `ReadUpfV1` and the
+//! record-storage helpers are additional Rust context. Original iunps is
+//! represented by that context; IERR OUTs retain Rust return values.
 
 use super::pseudo_types::{pseudo_upf, reset_upf};
 use super::storage::{
-    add, allocate, allocated as array, allocated_mut as array_mut, mul, need, opt, pair_count,
-    pair_index, put, read, read_destinations,
+    self, Destination, add, allocate, allocated as array, allocated_mut as array_mut, mul, need,
+    pair_count, pair_index, read, read_destinations, read_with,
 };
 use super::upf_utils::matches;
 use crate::fortran::extent;
-use crate::fortran::list_read::{ListValue, RecordFile, parse_f64, parse_i32};
+use crate::fortran::format::{Format, FormatError};
+use crate::fortran::list_read::{ListValue, ReadResult, RecordFile};
 use crate::fortran::trim;
 use crate::fortran::{ArrayError, FArray, FChar};
 use std::fmt;
@@ -23,6 +26,7 @@ use std::fmt;
 #[derive(Debug)]
 pub enum V1Error {
     Array(ArrayError),
+    Format(FormatError),
     UndefinedField(&'static str),
     AlreadyAllocated(&'static str),
     IntegerOverflow,
@@ -33,8 +37,8 @@ pub enum V1Error {
         iostat: i32,
     },
     Io(std::io::Error),
-    Recovery(V1RecoveryError),
 }
+crate::diagnostics::wrap_errors!(V1Error, Format(FormatError));
 impl fmt::Display for V1Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "UPF v1: {self:?}")
@@ -42,69 +46,27 @@ impl fmt::Display for V1Error {
 }
 impl std::error::Error for V1Error {}
 
-/// Explicit recovery of missing optional records, never a rule for failed READs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum V1Compatibility {
-    MissingBetaTailFromPpInfo,
+/// An element of an allocated array in an input list.
+macro_rules! item {
+    ($array:expr, $index:expr) => {
+        storage::item(array_mut(&mut $array)?, $index)?
+    };
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum V1RecoveryEvent {
-    MissingBetaTail {
-        projector: i32,
-        closing_record: usize,
-    },
-    RecoveredFromPpInfo {
-        projector: i32,
-        record: usize,
-        label: FChar<2>,
-        rcut: f64,
-        rcutus: f64,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum V1RecoveryError {
-    MixedBetaTails,
-    MissingInfoBlock,
-    AmbiguousInfoBlock,
-    MissingInfoEnd,
-    MissingRcutTable,
-    AmbiguousRcutTable,
-    InvalidInfoRow { projector: i32, record: usize },
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct V1CompatResult {
-    pub read: V1ReadResult,
-    pub recovery: Vec<V1RecoveryEvent>,
-}
-
-#[derive(Debug)]
-pub struct V1CompatFailure {
-    pub source: V1Error,
-    pub recovery: Vec<V1RecoveryEvent>,
-    pub messages: Vec<Vec<u8>>,
-    pub position: usize,
-}
-
-impl fmt::Display for V1CompatFailure {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "UPF v1 compatibility: {}", self.source)
-    }
-}
-impl std::error::Error for V1CompatFailure {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.source)
-    }
-}
-
-#[derive(Clone, Debug)]
-struct RecoveryState {
-    policy: V1Compatibility,
-    missing: Vec<i32>,
-    present: bool,
-    events: Vec<V1RecoveryEvent>,
+/// Read one orbital of the GIPAW data; an error ends the calling routine.
+macro_rules! read_orbital {
+    ($reader:expr, $message:expr, $section:literal, $orbitals:expr, $nb:expr;
+     $($attribute:expr),+) => {
+        let ierr = $reader.read_orbital(
+            ($section, $message),
+            &mut [$(&mut $attribute),+],
+            array_mut(&mut $orbitals)?,
+            $nb,
+        )?;
+        if ierr > 0 {
+            return Ok(ierr);
+        }
+    };
 }
 
 /// State corresponding to the original external formatted file and stdout.
@@ -113,7 +75,6 @@ pub struct ReadUpfV1 {
     pub file: RecordFile,
     /// One original stdout WRITE record per entry, without its record newline.
     pub messages: Vec<Vec<u8>>,
-    recovery: Option<RecoveryState>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct V1ReadResult {
@@ -127,177 +88,30 @@ impl ReadUpfV1 {
         Self {
             file: RecordFile::from_bytes(input),
             messages: vec![],
-            recovery: None,
         }
     }
 
-    /// Recover a narrowly identified absent BETA tail from explicit PP_INFO data.
-    ///
-    /// Events are separate from original stdout, including on failure. The
-    /// ordinary reader and its undefined-value rules remain strict.
-    pub fn read_upf_v1_compatible(
+    /// A READ with ERR= whose input list is used after a failure. The standard
+    /// undefines the whole list. The processors leave an item that was not
+    /// transferred as it was, and the original recognizes files without cutoff
+    /// radii by the values that remain.
+    fn read_kept(
         &mut self,
-        upf: &mut pseudo_upf,
-        policy: V1Compatibility,
-    ) -> Result<V1CompatResult, V1CompatFailure> {
-        self.recovery = Some(RecoveryState {
-            policy,
-            missing: vec![],
-            present: false,
-            events: vec![],
-        });
-        let result = self.read_upf_v1(upf);
-        let recovery = self
-            .recovery
-            .take()
-            .expect("installed recovery state")
-            .events;
-        let position = self.file.position();
-        match result {
-            Ok(ierr) => Ok(V1CompatResult {
-                read: V1ReadResult {
-                    ierr,
-                    events: self.messages.clone(),
-                    position,
-                },
-                recovery,
-            }),
-            Err(source) => Err(V1CompatFailure {
-                source,
-                recovery,
-                messages: self.messages.clone(),
-                position,
-            }),
-        }
-    }
-
-    fn missing_beta_tail(&mut self, upf: &mut pseudo_upf, nb: i32) -> Result<bool, V1Error> {
-        let Some(state) = &mut self.recovery else {
-            return Ok(false);
-        };
-        let V1Compatibility::MissingBetaTailFromPpInfo = state.policy;
-        let mut lookahead = self.file.clone();
-        let missing = lookahead
-            .read_record()
-            .is_some_and(|record| trim_record(&record) == b"</PP_BETA>");
-        if missing {
-            state.events.push(V1RecoveryEvent::MissingBetaTail {
-                projector: nb,
-                closing_record: self.file.position() + 1,
-            });
-            if state.present {
-                return Err(V1Error::Recovery(V1RecoveryError::MixedBetaTails));
+        destinations: &mut [&mut dyn Destination],
+        read: impl Fn(&mut RecordFile, &mut [ListValue]) -> Result<ReadResult, FormatError>,
+    ) -> Result<i32, V1Error> {
+        Ok(read_with(destinations, |values| {
+            let start = self.file.position();
+            let before = values.to_vec();
+            let result = read(&mut self.file, values)?;
+            if result.iostat != 0 {
+                values.clone_from_slice(&before);
+                let mut again = self.file.clone();
+                again.set_position(start).expect("a record of this file");
+                read(&mut again, &mut values[..result.consumed_values])?;
             }
-            state.missing.push(nb);
-            self.file.read_record();
-            store(&mut upf.rcut, [nb], None)?;
-            store(&mut upf.rcutus, [nb], None)?;
-            store(&mut upf.els_beta, [nb], None)?;
-        } else {
-            state.present = true;
-            if !state.missing.is_empty() {
-                return Err(V1Error::Recovery(V1RecoveryError::MixedBetaTails));
-            }
-        }
-        Ok(missing)
-    }
-
-    fn recover_ppinfo(&mut self, upf: &mut pseudo_upf) -> Result<(), V1Error> {
-        // Parsing is staged: an incomplete table never commits invented radii.
-        let mut all = self.file.clone();
-        all.rewind();
-        let mut openings = vec![];
-        while let Some(record) = all.read_record() {
-            if trim_record(&record) == b"<PP_INFO>" {
-                openings.push(all.position());
-            }
-        }
-        if openings.len() != 1 {
-            return Err(V1Error::Recovery(if openings.is_empty() {
-                V1RecoveryError::MissingInfoBlock
-            } else {
-                V1RecoveryError::AmbiguousInfoBlock
-            }));
-        }
-        // The original scan is looser than our exact record grammar. An extra
-        // opening it would recognize must make recovery ambiguous, even when
-        // that record is not an exact block accepted by this policy.
-        all.rewind();
-        let mut recognized = vec![];
-        loop {
-            let mut token: Option<FChar<80>> = None;
-            if read_destinations(&mut all, &mut [&mut token]) != 0 {
-                break;
-            }
-            if token.is_some_and(|v| matches(b"<PP_INFO>", v.as_bytes())) {
-                recognized.push(all.position());
-            }
-        }
-        if recognized != openings {
-            return Err(V1Error::Recovery(V1RecoveryError::AmbiguousInfoBlock));
-        }
-        self.file
-            .set_position(openings[0])
-            .expect("existing record");
-        let mut probe = self.file.clone();
-        let mut records = vec![];
-        let mut closed = false;
-        while let Some(record) = probe.read_record() {
-            let number = probe.position();
-            if trim_record(&record) == b"</PP_INFO>" {
-                closed = true;
-                break;
-            }
-            records.push((number, record));
-        }
-        if !closed {
-            return Err(V1Error::Recovery(V1RecoveryError::MissingInfoEnd));
-        }
-        let tables: Vec<_> = records
-            .iter()
-            .enumerate()
-            .filter(|(_, (_, record))| matches(b"Rcut", FChar::<80>::from_bytes(record).as_bytes()))
-            .map(|(index, _)| index)
-            .collect();
-        if tables.len() != 1 {
-            return Err(V1Error::Recovery(if tables.is_empty() {
-                V1RecoveryError::MissingRcutTable
-            } else {
-                V1RecoveryError::AmbiguousRcutTable
-            }));
-        }
-        let nbeta = need(upf.nbeta, "nbeta")?;
-        let mut rows = vec![];
-        for nb in 1..=nbeta {
-            let index = tables[0] + nb as usize;
-            let number = records.get(index).map_or(probe.position(), |r| r.0);
-            let row = records
-                .get(index)
-                .and_then(|(_, record)| ppinfo_row(record))
-                .ok_or(V1Error::Recovery(V1RecoveryError::InvalidInfoRow {
-                    projector: nb,
-                    record: number,
-                }))?;
-            rows.push((nb, number, row));
-        }
-        for (nb, number, (label, rcut, rcutus)) in rows {
-            store(&mut upf.els_beta, [nb], Some(label))?;
-            store(&mut upf.rcut, [nb], Some(rcut))?;
-            store(&mut upf.rcutus, [nb], Some(rcutus))?;
-            self.recovery
-                .as_mut()
-                .expect("compatibility recovery only")
-                .events
-                .push(V1RecoveryEvent::RecoveredFromPpInfo {
-                    projector: nb,
-                    record: number,
-                    label,
-                    rcut,
-                    rcutus,
-                });
-            self.file.set_position(number).expect("existing record");
-        }
-        Ok(())
+            Ok::<_, FormatError>(result.iostat)
+        })?)
     }
     fn message(&mut self, text: &str) {
         self.messages.push(text.as_bytes().to_vec());
@@ -376,6 +190,29 @@ impl ReadUpfV1 {
             offsets.push(values.offset([ir, column])?);
         }
         self.read_real_offsets(values, &offsets)
+    }
+
+    /// One section of the GIPAW data: a record of attributes and an orbital on
+    /// the radial mesh, which is the column nb of the array.
+    fn read_orbital(
+        &mut self,
+        (section, message): (&[u8], &str),
+        attributes: &mut [&mut dyn Destination],
+        orbitals: &mut FArray<f64, 2>,
+        nb: i32,
+    ) -> Result<i32, V1Error> {
+        self.scan_begin(section, false);
+        let status = read_destinations(&mut self.file, attributes);
+        if self.trapped(status, message) {
+            return Ok(1);
+        }
+        let mesh = orbitals.shape()[0];
+        let status = self.read_real_column(orbitals, nb, mesh)?;
+        if self.trapped(status, message) {
+            return Ok(1);
+        }
+        self.scan_end(section);
+        Ok(0)
     }
 
     /// Preserve EOF's undefined optional OUT argument; only conversion errors log.
@@ -599,9 +436,7 @@ impl ReadUpfV1 {
         let mut ikk: Option<i32> = None;
         for nb in 1..=nbeta {
             self.scan_begin(b"BETA", false);
-            let mut lll = Some(*array(&upf.lll)?.get([nb])?);
-            let status = read!(self;idum,lll,dummy);
-            store(&mut upf.lll, [nb], lll)?;
+            let status = read!(self;idum,item!(upf.lll, [nb]),dummy);
             if self.trapped(status, "read_pseudo_nl: error reading pseudo file (BETA)") {
                 return Ok(1);
             }
@@ -616,20 +451,16 @@ impl ReadUpfV1 {
             if self.trapped(status, "read_pseudo_nl: error reading pseudo file (BETA)") {
                 return Ok(1);
             }
-            if self.missing_beta_tail(upf, nb)? {
-                continue;
-            }
-            let mut rcut = Some(*array(&upf.rcut)?.get([nb])?);
-            let mut rcutus = Some(*array(&upf.rcutus)?.get([nb])?);
-            let status = read!(self;rcut,rcutus);
-            store(&mut upf.rcut, [nb], rcut)?;
-            store(&mut upf.rcutus, [nb], rcutus)?;
+            // Without this record the closing tag is read here, and the radii
+            // remain zero.
+            let status = self.read_kept(
+                &mut [&mut item!(upf.rcut, [nb]), &mut item!(upf.rcutus, [nb])],
+                |file, values| Ok(file.read_values(values)),
+            )?;
             if status > 0 {
                 continue;
             }
-            let mut els = Some(*array(&upf.els_beta)?.get([nb])?);
-            let status = read!(self;els);
-            store(&mut upf.els_beta, [nb], els)?;
+            let status = read!(self;item!(upf.els_beta, [nb]));
             if status > 0 {
                 continue;
             }
@@ -717,13 +548,9 @@ impl ReadUpfV1 {
                     values.push(ListValue::Real(Some(*array(&upf.rinner)?.get([i])?)));
                 }
                 let status = self.file.read_values(&mut values).iostat;
-                for (i, pair) in values.chunks(2).enumerate() {
+                for (i, pair) in (1..=nqlc).zip(values.chunks_exact(2)) {
                     if let ListValue::Real(value) = pair[1] {
-                        store(
-                            &mut upf.rinner,
-                            [i32::try_from(i).map_err(|_| V1Error::IntegerOverflow)? + 1],
-                            value,
-                        )?;
+                        storage::put(array_mut(&mut upf.rinner)?, [i], value)?;
                     }
                 }
                 if self.trapped(status, "read_pseudo_nl: error reading pseudo file (RINNER)") {
@@ -746,9 +573,7 @@ impl ReadUpfV1 {
                         self.message("read_pseudo_nl: error reading pseudo file (QIJ) ");
                         return Ok(1);
                     }
-                    let mut q = Some(*array(&upf.qqq)?.get([nb, mb])?);
-                    let status = read!(self;q,dummy);
-                    store(&mut upf.qqq, [nb, mb], q)?;
+                    let status = read!(self;item!(upf.qqq, [nb, mb]),dummy);
                     if self.trapped(status, "read_pseudo_nl: error reading pseudo file (qqq)") {
                         return Ok(1);
                     }
@@ -854,50 +679,48 @@ impl ReadUpfV1 {
             Ok(0)
         }
     }
+    /// The total angular momentum of an ADDINFO section in its present form
+    /// differs from l by 1/2.
+    fn obsolete_addinfo(&mut self, upf: &mut pseudo_upf, difference: f64) -> bool {
+        let obsolete = (difference - 0.5).abs() > 1.0e-7 && (difference + 0.5).abs() > 1.0e-7;
+        if obsolete {
+            self.message("     read_pseudo_upf: obsolete ADDINFO section ignored");
+            upf.has_so = Some(false);
+        }
+        obsolete
+    }
     pub fn read_pseudo_addinfo(&mut self, upf: &mut pseudo_upf) -> Result<i32, V1Error> {
         let nwfc = need(upf.nwfc, "nwfc")?;
         let nbeta = need(upf.nbeta, "nbeta")?;
+        let message = "read_pseudo_addinfo: error reading pseudo file";
         allocate(&mut upf.jchi, [extent(nwfc)], [1], "jchi")?;
-        allocate(&mut upf.jjj, [extent(nbeta)], [1], "jjj")?;
         array_mut(&mut upf.jchi)?.fill(0.0);
+        allocate(&mut upf.jjj, [extent(nbeta)], [1], "jjj")?;
         for nb in 1..=nwfc {
-            let mut els = element(&upf.els, [nb])?;
-            let mut nchi = element(&upf.nchi, [nb])?;
-            let mut lchi = element(&upf.lchi, [nb])?;
-            let mut jchi = element(&upf.jchi, [nb])?;
-            let mut oc = element(&upf.oc, [nb])?;
-            let status = read!(self;els,nchi,lchi,jchi,oc);
-            store(&mut upf.els, [nb], els)?;
-            store(&mut upf.nchi, [nb], nchi)?;
-            store(&mut upf.lchi, [nb], lchi)?;
-            store(&mut upf.jchi, [nb], jchi)?;
-            store(&mut upf.oc, [nb], oc)?;
-            if self.trapped(status, "read_pseudo_addinfo: error reading pseudo file") {
+            let status = read!(self;
+                item!(upf.els, [nb]),
+                item!(upf.nchi, [nb]),
+                item!(upf.lchi, [nb]),
+                item!(upf.jchi, [nb]),
+                item!(upf.oc, [nb]),
+            );
+            if self.trapped(status, message) {
                 return Ok(1);
             }
-            let j = need(jchi, "jchi element")?;
-            let l = f64::from(need(lchi, "lchi element")?);
-            if (j - l - 0.5).abs() > 1.0e-7 && (j - l + 0.5).abs() > 1.0e-7 {
-                self.message("     read_pseudo_upf: obsolete ADDINFO section ignored");
-                upf.has_so = Some(false);
+            let j = *array(&upf.jchi)?.get([nb])?;
+            if self.obsolete_addinfo(upf, j - f64::from(*array(&upf.lchi)?.get([nb])?)) {
                 return Ok(1);
             }
         }
         array_mut(&mut upf.jjj)?.fill(0.0);
         for nb in 1..=nbeta {
-            let mut lll = element(&upf.lll, [nb])?;
-            let mut jjj = element(&upf.jjj, [nb])?;
-            let status = read!(self;lll,jjj);
-            store(&mut upf.lll, [nb], lll)?;
-            store(&mut upf.jjj, [nb], jjj)?;
-            if self.trapped(status, "read_pseudo_addinfo: error reading pseudo file") {
-                return Ok(1);
-            }
-            let l = f64::from(need(lll, "lll element")?);
-            let j = need(jjj, "jjj element")?;
-            if (l - j - 0.5).abs() > 1.0e-7 && (l - j + 0.5).abs() > 1.0e-7 {
-                self.message("     read_pseudo_upf: obsolete ADDINFO section ignored");
-                upf.has_so = Some(false);
+            let status = read!(self;item!(upf.lll, [nb]),item!(upf.jjj, [nb]));
+            if self.trapped(status, message)
+                || self.obsolete_addinfo(
+                    upf,
+                    f64::from(*array(&upf.lll)?.get([nb])?) - *array(&upf.jjj)?.get([nb])?,
+                )
+            {
                 return Ok(1);
             }
         }
@@ -970,23 +793,12 @@ impl ReadUpfV1 {
         let mut dummy1: Option<FChar<75>> = None;
         let mut dummy2: Option<FChar<75>> = None;
         for nb in 1..=count {
-            self.scan_begin(b"GIPAW_CORE_ORBITAL", false);
-            let mut nn = element(&upf.gipaw_core_orbital_n, [nb])?;
-            let mut ll = element(&upf.gipaw_core_orbital_l, [nb])?;
-            let mut el = element(&upf.gipaw_core_orbital_el, [nb])?;
-            let status = read!(self;nn,ll,dummy1,dummy2,el);
-            store(&mut upf.gipaw_core_orbital_n, [nb], nn)?;
-            store(&mut upf.gipaw_core_orbital_l, [nb], ll)?;
-            store(&mut upf.gipaw_core_orbital_el, [nb], el)?;
-            if self.trapped(status, message) {
-                return Ok(1);
-            }
-            let status =
-                self.read_real_column(array_mut(&mut upf.gipaw_core_orbital)?, nb, mesh)?;
-            if self.trapped(status, message) {
-                return Ok(1);
-            }
-            self.scan_end(b"GIPAW_CORE_ORBITAL");
+            read_orbital!(self, message, b"GIPAW_CORE_ORBITAL", upf.gipaw_core_orbital, nb;
+                item!(upf.gipaw_core_orbital_n, [nb]),
+                item!(upf.gipaw_core_orbital_l, [nb]),
+                dummy1,
+                dummy2,
+                item!(upf.gipaw_core_orbital_el, [nb]));
         }
         self.scan_end(b"GIPAW_CORE_ORBITALS");
         Ok(0)
@@ -1028,41 +840,17 @@ impl ReadUpfV1 {
         allocate(&mut upf.gipaw_wfs_ae, [mesh, n], [1, 1], "gipaw_wfs_ae")?;
         allocate(&mut upf.gipaw_wfs_ps, [mesh, n], [1, 1], "gipaw_wfs_ps")?;
         for nb in 1..=count {
-            self.scan_begin(b"GIPAW_AE_ORBITAL", false);
-            let mut el = element(&upf.gipaw_wfs_el, [nb])?;
-            let mut ll = element(&upf.gipaw_wfs_ll, [nb])?;
-            let status = read!(self;el,ll);
-            store(&mut upf.gipaw_wfs_el, [nb], el)?;
-            store(&mut upf.gipaw_wfs_ll, [nb], ll)?;
-            if self.trapped(status, message) {
-                return Ok(1);
-            }
-            let status = self.read_real_column(array_mut(&mut upf.gipaw_wfs_ae)?, nb, mesh)?;
-            if self.trapped(status, message) {
-                return Ok(1);
-            }
-            self.scan_end(b"GIPAW_AE_ORBITAL");
-            self.scan_begin(b"GIPAW_PS_ORBITAL", false);
-            let mut rcut = element(&upf.gipaw_wfs_rcut, [nb])?;
-            let mut rcutus = element(&upf.gipaw_wfs_rcutus, [nb])?;
-            let status = read!(self;rcut,rcutus);
-            store(&mut upf.gipaw_wfs_rcut, [nb], rcut)?;
-            store(&mut upf.gipaw_wfs_rcutus, [nb], rcutus)?;
-            if self.trapped(status, message) {
-                return Ok(1);
-            }
-
-            let status = self.read_real_column(array_mut(&mut upf.gipaw_wfs_ps)?, nb, mesh)?;
-            if self.trapped(status, message) {
-                return Ok(1);
-            }
-            self.scan_end(b"GIPAW_PS_ORBITAL");
+            read_orbital!(self, message, b"GIPAW_AE_ORBITAL", upf.gipaw_wfs_ae, nb;
+                item!(upf.gipaw_wfs_el, [nb]), item!(upf.gipaw_wfs_ll, [nb]));
+            read_orbital!(self, message, b"GIPAW_PS_ORBITAL", upf.gipaw_wfs_ps, nb;
+                item!(upf.gipaw_wfs_rcut, [nb]), item!(upf.gipaw_wfs_rcutus, [nb]));
         }
         self.scan_end(b"GIPAW_ORBITALS");
         Ok(0)
     }
     pub fn read_pseudo_ppinfo(&mut self, upf: &mut pseudo_upf) -> Result<i32, V1Error> {
         let nbeta = need(upf.nbeta, "nbeta")?;
+        let row = Format::parse(b"(a2,2i3,f6.2,3f19.11)")?;
         let mut nb = 1;
         while let Some(record) = self.file.read_record() {
             let dummy = FChar::<80>::from_bytes(&record);
@@ -1072,33 +860,36 @@ impl ReadUpfV1 {
             }
             for index in 1..=nbeta {
                 nb = index;
-                let parsed = self
-                    .file
-                    .read_record()
-                    .and_then(|record| ppinfo_row(&record));
-                if let Some((el, rcut, rcutus)) = parsed {
-                    store(&mut upf.els_beta, [nb], Some(el))?;
-                    store(&mut upf.rcut, [nb], Some(rcut))?;
-                    store(&mut upf.rcutus, [nb], Some(rcutus))?;
-                } else {
-                    // All three observable targets of this formatted READ are
-                    // undefined after its error, even if bytes were consumed.
-                    store(&mut upf.els_beta, [nb], None)?;
-                    store(&mut upf.rcut, [nb], None)?;
-                    store(&mut upf.rcutus, [nb], None)?;
+                // The original reads both integers into one local variable,
+                // and the occupation and the energy into another one.
+                let (mut nn, mut ll) = (None::<i32>, None::<i32>);
+                let (mut occupation, mut energy) = (None::<f64>, None::<f64>);
+                let status = self.read_kept(
+                    &mut [
+                        &mut item!(upf.els_beta, [nb]),
+                        &mut nn,
+                        &mut ll,
+                        &mut occupation,
+                        &mut item!(upf.rcut, [nb]),
+                        &mut item!(upf.rcutus, [nb]),
+                        &mut energy,
+                    ],
+                    |file, values| file.read_formatted(&row, values),
+                )?;
+                if status != 0 {
                     break;
                 }
                 nb = add(index, 1)?;
             }
             break;
         }
-        if nb <= nbeta
-            && need(element(&upf.els_beta, [nb])?, "els_beta element")?.as_bytes() == b"</"
-        {
+        // PP_INFO lists bound states only. A row beyond the table is its
+        // closing tag, whose first characters were transferred.
+        if nb <= nbeta && array(&upf.els_beta)?.get([nb])?.as_bytes() == b"</" {
             for index in nb..=nbeta {
-                store(&mut upf.els_beta, [index], Some(FChar::from_bytes(b"__")))?;
-                store(&mut upf.rcut, [index], Some(-1.0))?;
-                store(&mut upf.rcutus, [index], Some(-1.0))?;
+                array_mut(&mut upf.els_beta)?.set([index], FChar::from_bytes(b"__"))?;
+                array_mut(&mut upf.rcut)?.set([index], -1.0)?;
+                array_mut(&mut upf.rcutus)?.set([index], -1.0)?;
             }
         }
         Ok(0)
@@ -1172,12 +963,12 @@ impl ReadUpfV1 {
         if ierr > 0 {
             return Ok(Some(ierr));
         }
+        // At the end of the file `scan_begin` assigns no status, and IERR keeps
+        // the zero of the preceding call.
         macro_rules! begin {
             ($tag:literal,$rew:expr) => {
-                match self.scan_begin($tag, $rew) {
-                    Some(ierr) if ierr > 0 => return Ok(Some(ierr)),
-                    None => return Ok(None),
-                    _ => {}
+                if let Some(ierr) = self.scan_begin($tag, $rew).filter(|&ierr| ierr > 0) {
+                    return Ok(Some(ierr));
                 }
             };
         }
@@ -1235,14 +1026,7 @@ impl ReadUpfV1 {
             call!(read_pseudo_gipaw);
             end!(b"GIPAW_RECONSTRUCTION_DATA");
         }
-        if self
-            .recovery
-            .as_ref()
-            .is_some_and(|state| !state.missing.is_empty())
-        {
-            self.recover_ppinfo(upf)?;
-            self.scan_end(b"INFO");
-        } else if need(upf.nbeta, "nbeta")? > 0 && *array(&upf.rcutus)?.get([1])? < 1.0e-9 {
+        if need(upf.nbeta, "nbeta")? > 0 && *array(&upf.rcutus)?.get([1])? < 1.0e-9 {
             begin!(b"INFO", true);
             call!(read_pseudo_ppinfo);
             // A missing INFO closing record is explicitly treated as success.
@@ -1251,88 +1035,6 @@ impl ReadUpfV1 {
         Ok(Some(0))
     }
 }
-fn trim_record(bytes: &[u8]) -> &[u8] {
-    let start = bytes
-        .iter()
-        .position(|b| !matches!(b, b' ' | b'\t'))
-        .unwrap_or(bytes.len());
-    let end = bytes
-        .iter()
-        .rposition(|b| !matches!(b, b' ' | b'\t'))
-        .map_or(start, |i| i + 1);
-    &bytes[start..end]
-}
-
-fn ppinfo_row(record: &[u8]) -> Option<(FChar<2>, f64, f64)> {
-    let line = FChar::<71>::from_bytes(record);
-    let bytes = line.as_bytes();
-    fixed_integer(&bytes[2..5]).ok()?;
-    fixed_integer(&bytes[5..8]).ok()?;
-    fixed_real(&bytes[8..14], 2).ok()?;
-    let rcut = fixed_real(&bytes[14..33], 11).ok()?;
-    let rcutus = fixed_real(&bytes[33..52], 11).ok()?;
-    fixed_real(&bytes[52..71], 11).ok()?;
-    Some((FChar::from_bytes(&bytes[..2]), rcut, rcutus))
-}
-
-fn element<T: Copy, const R: usize>(
-    slot: &Option<FArray<T, R>>,
-    index: [i32; R],
-) -> Result<Option<T>, V1Error> {
-    opt(array(slot)?, index).map_err(Into::into)
-}
-fn store<T, const R: usize>(
-    slot: &mut Option<FArray<T, R>>,
-    index: [i32; R],
-    value: Option<T>,
-) -> Result<(), V1Error> {
-    put(array_mut(slot)?, index, value).map_err(Into::into)
-}
-fn fixed_integer(bytes: &[u8]) -> Result<i32, ()> {
-    let compact: Vec<_> = bytes.iter().copied().filter(|&b| b != b' ').collect();
-    if compact.is_empty() {
-        Ok(0)
-    } else {
-        parse_i32(&compact).map_err(|_| ())
-    }
-}
-fn fixed_real(bytes: &[u8], decimals: usize) -> Result<f64, ()> {
-    let compact: Vec<_> = bytes.iter().copied().filter(|&b| b != b' ').collect();
-    if compact.is_empty() {
-        return Ok(0.0);
-    }
-    if compact.contains(&b'.')
-        || compact
-            .iter()
-            .any(|b| matches!(b, b'i' | b'I' | b'n' | b'N'))
-    {
-        return parse_f64(&compact).map_err(|_| ());
-    }
-    // An absent decimal point in an Fw.d field implies d decimal places.
-    // Insert it in the input token, preserving the original single conversion.
-    let start = usize::from(matches!(compact[0], b'+' | b'-'));
-    let end = compact
-        .iter()
-        .enumerate()
-        .skip(start)
-        .find(|(_, b)| matches!(b, b'e' | b'E' | b'd' | b'D' | b'q' | b'Q' | b'+' | b'-'))
-        .map_or(compact.len(), |(i, _)| i);
-    let digits = &compact[start..end];
-    let mut token = compact[..start].to_vec();
-    if digits.len() > decimals {
-        let split = digits.len() - decimals;
-        token.extend_from_slice(&digits[..split]);
-        token.push(b'.');
-        token.extend_from_slice(&digits[split..]);
-    } else {
-        token.extend_from_slice(b"0.");
-        token.resize(token.len() + decimals - digits.len(), b'0');
-        token.extend_from_slice(digits);
-    }
-    token.extend_from_slice(&compact[end..]);
-    parse_f64(&token).map_err(|_| ())
-}
-
 pub fn read_upf_v1_bytes(input: &[u8], upf: &mut pseudo_upf) -> Result<V1ReadResult, V1Error> {
     let mut reader = ReadUpfV1::from_bytes(input);
     let ierr = reader.read_upf_v1(upf)?;
@@ -1343,13 +1045,6 @@ pub fn read_upf_v1_bytes(input: &[u8], upf: &mut pseudo_upf) -> Result<V1ReadRes
     })
 }
 
-pub fn read_upf_v1_compatible_bytes(
-    input: &[u8],
-    upf: &mut pseudo_upf,
-    policy: V1Compatibility,
-) -> Result<V1CompatResult, V1CompatFailure> {
-    ReadUpfV1::from_bytes(input).read_upf_v1_compatible(upf, policy)
-}
 pub fn read_upf_v1(
     file_pseudo: impl AsRef<std::path::Path>,
     upf: &mut pseudo_upf,

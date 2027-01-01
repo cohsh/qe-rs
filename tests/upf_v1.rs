@@ -7,22 +7,56 @@ fn nc_pseudo() -> Vec<u8> {
 }
 
 #[test]
-fn failed_projector_radii_read_invalidates_both_items_before_the_info_test() {
+fn a_failed_read_of_the_projector_radii_keeps_the_items_that_were_transferred() {
     let input = String::from_utf8(nc_pseudo()).unwrap().replacen(
         "1.0 2.0\n1S\n</PP_BETA>",
         "1.0 bad\n1S\n</PP_BETA>",
         1,
     );
     let mut upf = pseudo_upf::default();
-    assert!(matches!(
-        read_upf_v1_bytes(input.as_bytes(), &mut upf),
-        Err(V1Error::Array(
-            qe_rs::fortran::ArrayError::UndefinedElement { offset: 0 }
-        ))
-    ));
-    assert_eq!(upf.rcut.unwrap().defined(), &[false]);
-    assert_eq!(upf.rcutus.unwrap().defined(), &[false]);
+    let result = read_upf_v1_bytes(input.as_bytes(), &mut upf).unwrap();
+    // PP_INFO is searched for the radii and has no table here.
+    assert_eq!(result.ierr, Some(0));
+    assert_eq!(upf.rcut.unwrap().as_defined_slice().unwrap(), &[1.0]);
+    assert_eq!(upf.rcutus.unwrap().as_defined_slice().unwrap(), &[0.0]);
     assert_eq!(upf.els_beta.unwrap().get([1]).unwrap(), &FChar::blank());
+}
+
+#[test]
+fn projectors_without_radii_take_them_from_the_information_section() {
+    const C: &[u8] = include_bytes!("fixtures/upf/C.UPF");
+    const RH: &[u8] = include_bytes!("fixtures/upf/Rh.pbe-rrkjus_lb.UPF");
+    for (input, labels, rcut, rcutus, ultrasoft) in [
+        (
+            C,
+            vec![b"2s", b"2p"],
+            vec![1.498153; 2],
+            vec![0.0; 2],
+            false,
+        ),
+        (
+            RH,
+            vec![b"5P", b"4D", b"4D"],
+            vec![2.5, 1.8, 1.8],
+            vec![2.5, 2.2, 2.2],
+            true,
+        ),
+    ] {
+        let mut upf = pseudo_upf::default();
+        let result = read_upf_v1_bytes(input, &mut upf).unwrap();
+        assert_eq!(result.ierr, Some(0));
+        assert!(result.events.is_empty());
+        assert_eq!(upf.tvanp, Some(ultrasoft));
+        assert_eq!(upf.rcut.unwrap().as_defined_slice().unwrap(), rcut);
+        assert_eq!(upf.rcutus.unwrap().as_defined_slice().unwrap(), rcutus);
+        assert_eq!(
+            upf.els_beta.unwrap().as_defined_slice().unwrap(),
+            labels
+                .into_iter()
+                .map(|label| FChar::from_bytes(label))
+                .collect::<Vec<_>>()
+        );
+    }
 }
 
 #[test]
@@ -163,21 +197,32 @@ fn uncaught_header_read_failure_is_a_runtime_error_and_retains_undefined_target(
 }
 
 #[test]
-fn ppinfo_does_not_read_the_undefined_label_after_a_failed_formatted_read() {
+fn a_projector_beyond_the_table_of_radii_is_marked_as_unknown() {
     use qe_rs::fortran::FArray;
+    let text = |value: &[u8]| FChar::from_bytes(value);
     let mut upf = pseudo_upf {
-        nbeta: Some(1),
-        els_beta: Some(FArray::from_vec([1], [1], vec![FChar::from_bytes(b"1S")]).unwrap()),
-        rcut: Some(FArray::from_vec([1], [1], vec![0.0]).unwrap()),
-        rcutus: Some(FArray::from_vec([1], [1], vec![0.0]).unwrap()),
+        nbeta: Some(3),
+        els_beta: Some(FArray::from_vec([3], [1], vec![text(b"  "); 3]).unwrap()),
+        rcut: Some(FArray::from_vec([3], [1], vec![0.0; 3]).unwrap()),
+        rcutus: Some(FArray::from_vec([3], [1], vec![0.0; 3]).unwrap()),
         ..pseudo_upf::default()
     };
-    let mut reader = ReadUpfV1::from_bytes(b"Rcut\n</PP_INFO>\n");
-    assert!(matches!(
-        reader.read_pseudo_ppinfo(&mut upf),
-        Err(V1Error::UndefinedField("els_beta element"))
-    ));
-    assert_eq!(upf.els_beta.as_ref().unwrap().defined(), &[false]);
-    assert_eq!(upf.rcut.as_ref().unwrap().defined(), &[false]);
-    assert_eq!(upf.rcutus.as_ref().unwrap().defined(), &[false]);
+    let mut reader = ReadUpfV1::from_bytes(
+        b"nl pn  l   occ               Rcut            Rcut US             E pseu\n\
+          2S  1  0  2.00      1.40000000000      1.60000000000      0.00000000000\n\
+          </PP_INFO>\n",
+    );
+    assert_eq!(reader.read_pseudo_ppinfo(&mut upf).unwrap(), 0);
+    assert_eq!(
+        upf.els_beta.unwrap().as_defined_slice().unwrap(),
+        &[text(b"2S"), text(b"__"), text(b"__")]
+    );
+    assert_eq!(
+        upf.rcut.unwrap().as_defined_slice().unwrap(),
+        &[1.4, -1.0, -1.0]
+    );
+    assert_eq!(
+        upf.rcutus.unwrap().as_defined_slice().unwrap(),
+        &[1.6, -1.0, -1.0]
+    );
 }

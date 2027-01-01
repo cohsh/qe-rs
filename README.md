@@ -254,7 +254,7 @@ The [linear response kernels](src/ph/response_operators.rs) evaluate serial prec
 
 The [phonon free-energy utility](src/ph/fqha.rs) reads a phonon DOS file with frequencies in inverse centimetres, an output filename and successive temperatures in K from standard input. Run `cargo run --locked --offline --bin fqha`. A blank output filename selects `fqha.out`. A negative temperature ends input. Use an evenly spaced DOS, since the original program integrates with the last spacing.
 
-The [strict comparison notes](VERIFY.md#interpreting-a-strict-failure) describe unresolved differences in `rgen`, the full legacy UPF reader and the Wannier90 matrix rotation and vectorized Gaussian derivative. A separate UPF section check isolates the defined records without supplying missing values.
+The [strict comparison notes](VERIFY.md#interpreting-a-strict-failure) describe unresolved differences in `rgen` and in the Wannier90 matrix rotation and vectorized Gaussian derivative. They also explain how the legacy UPF reader treats projector records without cutoff radii.
 
 ## Build and test
 

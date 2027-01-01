@@ -9,7 +9,7 @@
 use super::pseudo_types::{pseudo_upf, reset_upf};
 use super::storage::{
     self, Destination, add, allocate_one_based as alloc, allocated as ar, allocated_mut as am,
-    character, mul, need, opt, put, sub,
+    character, item, mul, need, opt, put, sub,
 };
 use super::upf_invmat::{InvmatError, invmat};
 use crate::fortran::format::{Format, FormatError};
@@ -51,6 +51,12 @@ impl From<InvmatError> for UsppError {
 }
 fn pairs(n: i32) -> Result<usize, UsppError> {
     Ok(extent(storage::pair_count(n)?))
+}
+fn vector(n: i32) -> Result<FArray<f64, 1>, ArrayError> {
+    FArray::uninitialized([extent(n)], [1])
+}
+fn matrix(n: i32, m: i32) -> Result<FArray<f64, 2>, ArrayError> {
+    FArray::uninitialized([extent(n), extent(m)], [1, 1])
 }
 fn real(v: Option<f64>) -> ListValue {
     ListValue::Real(v)
@@ -216,7 +222,7 @@ impl ReadUspp {
         alloc(&mut upf.lchi, [extent(nwfc)], "lchi")?;
         alloc(&mut upf.nchi, [extent(nwfc)], "nchi")?;
         let mut nnlz = FArray::<i32, 1>::uninitialized([extent(nwfc)], [1])?;
-        let mut ee = FArray::<f64, 1>::uninitialized([extent(nwfc)], [1])?;
+        let mut ee = vector(nwfc)?;
         let mut values = Vec::new();
         for _ in 1..=nwfc {
             values.extend([integer(None), real(None), real(None)])
@@ -319,7 +325,7 @@ impl ReadUspp {
             return Ok(self.message("     readvan: wrong nqlc read"));
         }
         let nqf = need(upf.nqf, "nqf")?;
-        let mut rc = FArray::<f64, 1>::uninitialized([extent(nang)], [1])?;
+        let mut rc = vector(nang)?;
         if self.read_reals(
             Some(b"(1p4e19.11)"),
             &mut rc,
@@ -353,12 +359,10 @@ impl ReadUspp {
             [extent(nqf), extent(nqlc), extent(nbeta), extent(nbeta)],
             "qfcoef",
         )?;
-        let mut eee = FArray::<f64, 1>::uninitialized([extent(nbeta)], [1])?;
-        let mut ddd = FArray::<f64, 2>::uninitialized([extent(nbeta), extent(nbeta)], [1, 1])?;
+        let mut ddd = matrix(nbeta, nbeta)?;
+        let mut eee = vector(nbeta)?;
         for iv in 1..=nbeta {
-            let mut lll = opt(ar(&upf.lll)?, [iv])?;
-            let ios = read!(self,Some(b"(i5)".as_slice());lll);
-            put(am(&mut upf.lll)?, [iv], lll)?;
+            let ios = read!(self,Some(b"(i5)".as_slice());item(am(&mut upf.lll)?, [iv])?);
             if ios > 0 {
                 return Ok(self.van_error());
             }
@@ -683,11 +687,11 @@ impl ReadUspp {
         let kkbeta = need(upf.kkbeta, "kkbeta")?;
         let nqlc = need(upf.nqlc, "nqlc")?;
         let nbeta = need(upf.nbeta, "nbeta")?;
-        let mut a = FArray::<f64, 2>::uninitialized([extent(nqf), extent(nqf)], [1, 1])?;
-        let mut ainv = FArray::<f64, 2>::uninitialized([extent(nqf), extent(nqf)], [1, 1])?;
-        let mut b = FArray::<f64, 1>::uninitialized([extent(nqf)], [1])?;
-        let x = FArray::<f64, 1>::uninitialized([extent(nqf)], [1])?;
-        let mut qrl = FArray::<f64, 2>::uninitialized([extent(kkbeta), extent(nqlc)], [1, 1])?;
+        let mut a = matrix(nqf, nqf)?;
+        let mut ainv = matrix(nqf, nqf)?;
+        let mut b = vector(nqf)?;
+        let x = vector(nqf)?;
+        let mut qrl = matrix(kkbeta, nqlc)?;
         for iv in 1..=nbeta {
             for jv in iv..=nbeta {
                 let li = *ar(&upf.lll)?.get([iv])?;
@@ -876,16 +880,13 @@ impl ReadUspp {
         alloc(&mut upf.lll, [extent(nbeta)], "lll")?;
         let (mut adum, mut ndum) = (None::<FChar<2>>, None);
         for nb in 1..=nwfc {
-            let mut lc = opt(ar(&upf.lchi)?, [nb])?;
-            let mut oc = opt(ar(&upf.oc)?, [nb])?;
-            let ios = read!(self,Some(b"(a2,2i3,f6.2)".as_slice());adum,ndum,lc,oc);
-            put(am(&mut upf.lchi)?, [nb], lc)?;
-            put(am(&mut upf.oc)?, [nb], oc)?;
+            let ios = read!(self,Some(b"(a2,2i3,f6.2)".as_slice());
+                adum, ndum, item(am(&mut upf.lchi)?, [nb])?, item(am(&mut upf.oc)?, [nb])?);
             if ios > 0 {
                 return Ok(self.rrkj_error());
             }
             if nb <= nbeta {
-                put(am(&mut upf.lll)?, [nb], lc)?
+                put(am(&mut upf.lll)?, [nb], opt(ar(&upf.lchi)?, [nb])?)?
             }
             put(am(&mut upf.nchi)?, [nb], ndum)?;
             if *ar(&upf.oc)?.get([nb])? <= 0.0 {
@@ -899,13 +900,11 @@ impl ReadUspp {
         alloc(&mut upf.qfunc, [extent(mesh), pairs(nbeta)?], "qfunc")?;
         upf.kkbeta = Some(0);
         for nb in 1..=nbeta {
-            let mut kb = opt(ar(&upf.kbeta)?, [nb])?;
-            let ios = read!(self,Some(b"(i6)".as_slice());kb);
-            put(am(&mut upf.kbeta)?, [nb], kb)?;
+            let ios = read!(self,Some(b"(i6)".as_slice());item(am(&mut upf.kbeta)?, [nb])?);
             if ios > 0 {
                 return Ok(self.rrkj_error());
             }
-            let kb = need(kb, "kbeta")?;
+            let kb = *ar(&upf.kbeta)?.get([nb])?;
             upf.kkbeta = Some(need(upf.kkbeta, "kkbeta")?.max(kb));
             if self.read_reals(
                 Some(b"(1p4e19.11)"),

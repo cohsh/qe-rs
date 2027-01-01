@@ -34,6 +34,10 @@ FIXTURES = (
     ("As.pbe-n-kjpaw_psl.0.2.upf", "PP/simple_transport/examples/scf/As.pbe-n-kjpaw_psl.0.2.upf", "4c28e05c15bf2446bdd132e1432665257e384924", "v2 PAW NLCC GIPAW"),
     ("Au_ONCV_PBE_FR_.upf", "pseudo/Au_ONCV_PBE_FR_.upf", "b4e6a80ade5ab78d37a0850466b89faf03a842a8", "v2 NC spin-orbit"),
 )
+# The standard makes the items of the failed READ undefined; the original relies on processors that
+# leave them, and the Rust reader keeps them.
+V1_REASON = ("The BETA sections have no cutoff radii: the READ fails, ERR=200 continues and the test of "
+             "RCUTUS uses the zeros assigned before.")
 RUST_FILES = (
     "src/upf/read_new.rs", "src/upf/xml.rs", "src/upf/types.rs", "src/upf/utils.rs",
     "src/upf/read_v1.rs", "src/bin/upf_v1_probe.rs",
@@ -299,7 +303,7 @@ def main():
                 fixture = {'name': name, 'path': location, 'features': features, 'blob': blob, 'sha256': sha(data), 'legacy': features.startswith('v1')}
                 if fixture['legacy']:
                     fixture['v1_reference_domain'] = 'undefined-runtime'
-                    fixture['v1_undefined_reason'] = 'Missing BETA cutoff radii cause an original READ failure; ERR200 then later reads RCUTUS made undefined by that failed READ. GNU retained initial zeros are not standard-defined values.'
+                    fixture['v1_undefined_reason'] = V1_REASON
                 cases.append(fixture)
                 if features.startswith('v2'):
                     generated = temp / ('schema-' + name)

@@ -126,11 +126,6 @@ path = "tools/radial_probe.rs"
 required-features = ["oracle-probe"]
 
 [[bin]]
-name = "upf-v1-compat-probe"
-path = "tools/upf_v1_compat_probe.rs"
-required-features = ["oracle-probe"]
-
-[[bin]]
 name = "read-ncpp-probe"
 path = "tools/read_ncpp_probe.rs"
 required-features = ["oracle-probe"]

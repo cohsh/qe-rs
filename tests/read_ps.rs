@@ -129,34 +129,37 @@ fn successful_v2_precedes_filename_suffix_and_printout_only_adds_format_record()
 }
 
 #[test]
-fn missing_writable_leaf_is_created_and_undefined_v1_status_does_not_fall_back() {
+fn missing_writable_leaf_is_created_and_read_as_an_empty_file() {
     let files = Files::new();
-    let path = files.0.join("newly-created.gth");
+    let path = files.0.join("newly-created.upf");
     let mut reader = ReadPs::new();
     let mut upf = pseudo_upf::default();
-    assert!(matches!(
-        reader.read_ps_new(bytes(&path), &mut upf, true),
-        Err(ReadPsError::UndefinedV1Status)
-    ));
+    let ierr = reader.read_ps_new(bytes(&path), &mut upf, true).unwrap();
+    assert!(ierr > 0);
     assert_eq!(std::fs::read(&path).unwrap(), b"");
-    assert_eq!(reader.ierr, None);
-    assert_eq!(reader.attempts, [ReadPsStage::New, ReadPsStage::V1]);
-    assert!(reader.stdout.is_empty());
+    assert_eq!(reader.ierr, Some(ierr));
+    assert_eq!(
+        reader.attempts,
+        [ReadPsStage::New, ReadPsStage::V1, ReadPsStage::Ncpp]
+    );
+    assert!(reader.stdout.ends_with(b" could not be read\n"));
     assert!(!reader.fallback_connected());
 }
 
 #[test]
-fn ordinary_legacy_input_does_not_manufacture_an_assigned_v1_error() {
+fn the_status_of_the_new_reader_remains_for_a_file_without_a_v1_header() {
     let files = Files::new();
     let path = files.write("untagged.gth", b"He Pade\n2\n0.25 1 -1.0\n0\n");
     let mut reader = ReadPs::new();
-    assert!(matches!(
-        reader.read_ps_new(bytes(&path), &mut pseudo_upf::default(), true),
-        Err(ReadPsError::UndefinedV1Status)
-    ));
-    assert_eq!(reader.ierr, None);
+    assert_eq!(
+        reader
+            .read_ps_new(bytes(&path), &mut pseudo_upf::default(), true)
+            .unwrap(),
+        -7
+    );
+    assert_eq!(reader.ierr, Some(-7));
     assert!(!reader.fallback_connected());
-    assert!(!reader.stdout.ends_with(b"Goedecker-Teter-Hutter)\n"));
+    assert!(reader.stdout.ends_with(b"Goedecker-Teter-Hutter)\n"));
 }
 
 #[test]
