@@ -1,5 +1,6 @@
 //! QE 7.6 atomic/src/lschps.f90, Copyright (C) 2004-2010 Quantum ESPRESSO
 //! group. GPL-2.0-or-later. Rust translation, 2026-12-31.
+//! Restored the scaling of cf before matching in lschps, 2027-01-01.
 //!
 //! The scalar-relativistic radial equation. The point i of the original has
 //! the index i-1, also in the arguments nin and j. What lschps and
@@ -48,12 +49,21 @@ impl<'a> Equation<'a> {
         }
     }
 
+    /// lschps uses the same cf for matching and integration. lschps_meta
+    /// first matches with an unscaled cf and then replaces it for integration.
+    fn set_cf<V: Version>(&mut self, e: f64) {
+        let als = square(self.al);
+        for i in 0..self.r.len() {
+            let cf = self.sls + (self.v[i] - e) * square(self.r[i]);
+            self.cf[i] = if V::SCALE_MATCHING_CF { als * cf } else { cf };
+        }
+    }
+
     /// The classical turning point for matching.
-    fn turning_point(&self, e: f64) -> Option<usize> {
-        let cf = |i: usize| self.sls + (self.v[i] - e) * square(self.r[i]);
-        (1..self.r.len())
+    fn turning_point(&self) -> Option<usize> {
+        (1..self.cf.len())
             .rev()
-            .find(|&i| cf(i - 1) <= 0.0 && cf(i) > 0.0)
+            .find(|&i| self.cf[i - 1] <= 0.0 && self.cf[i] > 0.0)
     }
 
     fn set_upp(&mut self, i: usize, u: &[f64]) {
@@ -205,6 +215,8 @@ fn fss_gamma(mode: i32, z: f64, l: i32, cau_fact: f64, absent: f64) -> (f64, f64
 
 /// The parts of the calculation that lschps and lschps_meta do differently.
 trait Version {
+    const SCALE_MATCHING_CF: bool;
+
     /// The coefficients cf, fr and frp at the point i for the energy e.
     fn coefficients(&self, e: f64, i: usize, equation: &Equation<'_>) -> [f64; 3];
 
@@ -220,10 +232,10 @@ trait Version {
 
 /// The iterations for the energy and the wavefunction. The modes, the other
 /// arguments and the result are those of lschps.
-fn converge_e(
+fn converge_e<V: Version>(
     mode: i32,
     eps: f64,
-    version: &impl Version,
+    version: &V,
     mut equation: Equation<'_>,
     nin: &mut usize,
     n: i32,
@@ -244,8 +256,9 @@ fn converge_e(
         //
         // find classical turning point for matching
         //
+        equation.set_cf::<V>(*e);
         let mch = if find_e {
-            let Some(mch) = equation.turning_point(*e) else {
+            let Some(mch) = equation.turning_point() else {
                 *e = 0.0;
                 u.fill(0.0);
                 return Ok(1);
@@ -343,12 +356,14 @@ struct Pauli {
 }
 
 impl Version for Pauli {
+    const SCALE_MATCHING_CF: bool = true;
+
     fn coefficients(&self, e: f64, i: usize, equation: &Equation<'_>) -> [f64; 3] {
         let (al, fss, dv) = (equation.al, self.fss, self.dv[i]);
         let (r, v, als) = (equation.r[i], equation.v[i], square(al));
         let mass = 1.0 + 0.25 * fss * (e - v);
         [
-            als * (equation.sls + (v - e) * square(r)),
+            equation.cf[i],
             als * square(r) * 0.25 * (-fss * square(v - e) + fss * dv / (r * mass)),
             -al * r * 0.25 * fss * dv / mass,
         ]
@@ -437,6 +452,8 @@ struct MetaPauli<'a> {
 }
 
 impl Version for MetaPauli<'_> {
+    const SCALE_MATCHING_CF: bool = false;
+
     fn coefficients(&self, e: f64, i: usize, equation: &Equation<'_>) -> [f64; 3] {
         let mvt = 1.0 / (1.0 + 0.5 * self.vtau[i]);
         let (r, v, dvtau) = (equation.r[i], equation.v[i], self.dvtau[i]);
@@ -590,6 +607,19 @@ pub(super) fn five_points(v: &[f64], i: usize) -> (f64, f64) {
 mod tests {
     use super::*;
     use crate::atomic::ld1inc::tests::nucleus;
+
+    #[test]
+    fn only_lschps_scales_cf_before_matching() {
+        // At r = 1 the smallest positive value rounds to zero when
+        // multiplied by log(2)**2, which is less than one half.
+        let r = [0.5, 1.0, 2.0];
+        let v = [-4.0, f64::from_bits(1), 0.25];
+        let mut equation = Equation::new(std::f64::consts::LN_2, &r, &v, 0);
+        equation.set_cf::<Pauli>(0.0);
+        assert_eq!(equation.turning_point(), Some(2));
+        equation.set_cf::<MetaPauli<'_>>(0.0);
+        assert_eq!(equation.turning_point(), Some(1));
+    }
 
     /// The energy and the norm of a bound state of the charge z.
     fn bound_state(meta: bool, mode: i32, z: f64, n: i32, l: i32) -> (f64, f64) {
