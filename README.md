@@ -235,6 +235,14 @@ This path handles the all-electron mode (`iswitch=1`). Pseudopotential testing, 
 
 The `upfconv` command reads a pseudopotential and can write UPF v.2 (`-u`), schema XML (`-x`), radial tables (`-e`) and other selected outputs. Run `cargo run --locked --offline --bin upfconv -- -h` for the command syntax. The other experimental converters are `virtual_v2` for mixtures of norm-conserving potentials, `casino2upf` for CASINO tables and `hgh2qe` for Gaussian potentials. The CPMD and FHI readers have a separate comparison probe. See [comparison scope and limitations](VERIFY.md#atomic-and-pseudopotential-programs) before using the output.
 
+Across all four build pairs, 52 of 71 atomic inputs and 64 of 72 converter inputs agreed under the ordinary build settings. With [alternative arithmetic and compiler settings](VERIFY.md#separating-arithmetic-and-reference-effects) and unchanged QE 7.6 sources, the counts were 66 of 71 and 70 of 72. Both ordinary comparisons still fail.
+
+The remaining seven inputs in the additional comparisons have the following limitations.
+
+- The five C6 examples agree on the ground state with the response disabled. QE 7.6 leaves a derivative undefined in the response calculation. The published polarizabilities and C6 results remain unverified.
+- For the oxygen Vanderbilt input, use `upfconv -u O_US.van` to produce UPF v.2 directly. A detour through schema XML loses the expansion coefficients and inner radii. Rust refuses to write the incomplete UPF v.2 file.
+- The ultrasoft virtual crystal example leaves the inner radii undefined. Rust stops before using them and writes no mixed potential.
+
 ## One-atom electronic calculation
 
 The [serial solver](src/pw/electrons.rs) reads a numerical norm-conserving UPF, builds the basis and local and nonlocal operators, solves for occupied bands with Davidson iteration and computes the density on the FFT grid. Try the bundled argon input from the repository root.

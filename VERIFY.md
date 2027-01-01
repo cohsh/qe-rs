@@ -555,6 +555,14 @@ Three changes isolate differences seen with GNU Fortran 10.3.0.
 
 For the separate `hgh2qe` investigation, the GNU Fortran front-end dump at `-O3` showed a transfer of an array section in place of the implied loop in `interpolate`, followed by the assignment `ir=j`. Adding `-fno-frontend-optimize` to this original program alone restored agreement for all seven inputs against both Rust profiles. Disabling tree vectorization alone left the four read failures unchanged. The default comparison keeps the original flags.
 
+### Checks at the boundary of defined data
+
+These additional checks use the ordinary builds. They do not increase the input counts in either table.
+
+- For each of the five C6 inputs, both programs ran with `vdw=.false.`, `xmin=-7` and `dx=0.0125`. This keeps the radial grid used by the response calculation. All five ground states agreed in all four build pairs. In the response path, `dvxc_dn` in `atomic/src/c6_tfvw.f90` deallocates `dvxc_d` without assigning its contents to the result `dvxc`. The first use of the missing derivative in `dv_of_drho` affects subsequent iterations.
+- Starting separately from `pseudo/O_US.van`, the `-u` and `-x` conversions agreed across all four pairs, including both output streams and the generated files. In the `-x` then `-u` chain, the intermediate XML matched byte for byte. Both Rust profiles stopped with status 2 on the missing coefficients and created no UPF v.2 file. The original returned 0 with an incomplete expansion.
+- Mixing two copies of `pseudo/Au.pz-rrkjus_aewfc.UPF` with weight 0.5 produced the same messages through the nonlocal matrix step. At the first undefined radius, Rust returned 2 without writing `NewPseudo.UPF`. The original reported different radii and returned 1. No numerical result for the mixture follows from this comparison.
+
 ## Interpreting a strict failure
 
 In `rgen`, check the original Fortran comparison between optimisation levels before attributing a bit difference to Rust. A compiler may dispatch matrix multiplication to its runtime at one level and inline it at another. The report includes digests of the complete output records and a separate diagnostic build. Neither changes the acceptance criterion. The `default_agreement` counts distinguish a Rust result that matches one original build from one that differs from both. Two additional `matmul_diagnostics` inputs exercise the centering and reconstruction steps separately.
