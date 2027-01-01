@@ -8,7 +8,7 @@ An independent Rust port of [Quantum ESPRESSO 7.6](https://gitlab.com/QEF/q-e/-/
 
 <!-- port-status:start -->
 
-**1,704 / 9,988 source files (17.06%)** have Rust mappings covering 2,451 routines.
+**1,704 / 9,988 source files (17.06%)** have Rust mappings covering 2,452 routines.
 
 | Source group | Mapping coverage | Mapped / total | Share | Compared | Partial checks | Mapped only |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |

@@ -4,17 +4,17 @@
 // GNU General Public License; see License and the reference distribution.
 
 //! Numerical derivatives of the native gradient-corrected exchange and
-//! correlation potentials without spin polarization, in Hartree atomic
-//! units. Rust translation, 2026-12-31.
+//! correlation potentials, in Hartree atomic units. Rust translation,
+//! 2026-12-31.
 //!
-//! Every derivative is a central difference of gcxc around one density
-//! and squared gradient. The original evaluates gcxc once on four
-//! consecutive blocks of an array; the same four arguments are evaluated
-//! here point by point. The spin-polarized driver and functionals taken
-//! from Libxc are not included.
+//! Every derivative is a central difference of gcxc, gcx_spin or gcc_spin
+//! around one density and squared gradient. The original evaluates them
+//! once on consecutive blocks of an array; the same arguments are evaluated
+//! here point by point. Functionals taken from Libxc are not included.
 
 use super::dft_setting_params::DftSettingParams;
-use super::qe_drivers_gga::{Gradient, gcxc};
+use super::qe_drivers_gga::{Gradient, gcc_spin, gcx_spin, gcxc};
+use crate::cell::dot;
 use crate::precision::square;
 use std::error::Error;
 
@@ -40,6 +40,29 @@ pub struct Third {
 /// The exchange term (x) and the correlation term (c), in this order.
 pub type Parts<T> = [T; 2];
 
+/// Second derivatives for two spins at one point. The exchange of a spin
+/// depends on its own density and gradient only. The potentials v1c(1:2)
+/// and v2c of the correlation depend on the total density r, on the
+/// modulus s of its gradient and on the polarization zeta.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SpinSecond {
+    /// Exchange of the up and of the down density.
+    pub x: [Second; 2],
+    /// Derivatives of v1c(1:2) with respect to r.
+    pub vrrc: [f64; 2],
+    /// Derivatives of v1c(1:2) with respect to s, divided by s.
+    pub vrsc: [f64; 2],
+    /// Derivatives of v1c(1:2) with respect to zeta.
+    pub vrzc: [f64; 2],
+    /// Derivative of v2c with respect to s, divided by s.
+    pub vssc: f64,
+}
+
+/// Step of the differences along a density or a gradient x.
+fn step(x: f64) -> f64 {
+    1.0e-4_f64.min(1.0e-2 * x)
+}
+
 /// The four points of the central differences around rho = r and
 /// |grad rho|^2 = s2: rho +- dr at fixed gradient, then
 /// |grad rho| +- ds at fixed density.
@@ -54,8 +77,7 @@ struct Stencil {
 impl Stencil {
     fn new(r: f64, s2: f64) -> Self {
         let s = s2.sqrt();
-        let dr = 1.0e-4_f64.min(1.0e-2 * r);
-        let ds = 1.0e-4_f64.min(1.0e-2 * s);
+        let (dr, ds) = (step(r), step(s));
         Self {
             s,
             dr,
@@ -102,6 +124,101 @@ pub fn dgcxc_unpol(
         } else {
             Default::default()
         });
+    }
+    Ok(output)
+}
+
+/// Derivatives of the exchange and correlation potentials at every point
+/// with the densities r_in and their gradients g_in, up and down.
+///
+/// Where a density or gradient is not larger than 1e-6 the original takes
+/// replacement values and returns zero for the exchange. The correlation
+/// terms are zero where the total density is smaller than 1e-6 or than the
+/// modulus of the magnetization. Where only the gradient of the total
+/// density vanishes, they remain those of the replacement values, with the
+/// step of the actual density.
+pub fn dgcxc_spin(
+    params: &DftSettingParams,
+    r_in: &[[f64; 2]],
+    g_in: &[[[f64; 3]; 2]],
+) -> Result<Vec<SpinSecond>, Box<dyn Error>> {
+    const eps: f64 = 1.0e-6;
+    const rho_trash: f64 = 0.4;
+    const zeta_trash: f64 = 0.2;
+    const s2_trash: f64 = 0.1;
+    const dz: f64 = 1.0e-6;
+    if r_in.len() != g_in.len() {
+        return Err("dgcxc_spin: inconsistent density and gradient lengths".into());
+    }
+    let mut output = Vec::with_capacity(r_in.len());
+    for (r_in, g_in) in r_in.iter().zip(g_in) {
+        let mut second = SpinSecond::default();
+        //
+        // ... EXCHANGE
+        //
+        let (mut r, mut s2) = (*r_in, g_in.map(|g| dot(g, g)));
+        let ir_null = [0, 1].map(|is| r[is] <= eps || s2[is].sqrt() <= eps);
+        for is in 0..2 {
+            if ir_null[is] {
+                (r[is], s2[is]) = (rho_trash, s2_trash);
+            }
+        }
+        for is in 0..2 {
+            // The other spin keeps its density and gradient.
+            let stencil = Stencil::new(r[is], s2[is]);
+            let mut v = [(0.0, 0.0); 4];
+            for (block, value) in v.iter_mut().enumerate() {
+                let (mut raux, mut s2aux) = (r, s2);
+                raux[is] = stencil.raux[block];
+                s2aux[is] = stencil.s2aux[block];
+                let (_, v1x, v2x) = gcx_spin(params, raux, s2aux)?;
+                *value = (v1x[is], v2x[is]);
+            }
+            if !ir_null[is] {
+                second.x[is] = stencil.differences(v);
+            }
+        }
+        //
+        // ... CORRELATION
+        //
+        let rt = r_in[0] + r_in[1];
+        let zeta = (r_in[0] - r_in[1]) / rt;
+        let gt: [f64; 3] = std::array::from_fn(|ipol| g_in[0][ipol] + g_in[1][ipol]);
+        let s2t = dot(gt, gt);
+        let (rtaux, s2taux, zetaux) = if rt <= eps || zeta.abs() > 1.0 || s2t.sqrt() <= eps {
+            (rho_trash, s2_trash, zeta_trash)
+        } else {
+            (rt, s2t, zeta)
+        };
+        // ... If zeta is too close to +-1 the derivative is evaluated at a
+        // slightly smaller value.
+        let zetaux = zetaux.abs().min(1.0 - 2.0 * dz).copysign(zetaux);
+        let stencil = Stencil::new(rtaux, s2taux);
+        let (raux, s2aux) = (stencil.raux, stencil.s2aux);
+        let points = [
+            (raux[0], s2aux[0], zetaux),
+            (raux[1], s2aux[1], zetaux),
+            (raux[2], s2aux[2], zetaux),
+            (raux[3], s2aux[3], zetaux),
+            (rtaux, s2taux, zetaux + dz),
+            (rtaux, s2taux, zetaux - dz),
+        ];
+        let mut v = [([0.0; 2], 0.0); 6];
+        for (value, (rho, grho, zeta)) in v.iter_mut().zip(points) {
+            let (_, v1c, v2c) = gcc_spin(params, rho, zeta, grho)?;
+            *value = (v1c, v2c);
+        }
+        if rt >= eps && zeta.abs() <= 1.0 {
+            let (drt, ds, st) = (step(rt), stencil.ds, stencil.s);
+            for is in 0..2 {
+                let v1c = v.map(|(v1c, _)| v1c[is]);
+                second.vrrc[is] = 0.5 * (v1c[0] - v1c[1]) / drt;
+                second.vrsc[is] = 0.5 * (v1c[2] - v1c[3]) / ds / st;
+                second.vrzc[is] = 0.5 * (v1c[4] - v1c[5]) / dz;
+            }
+            second.vssc = 0.5 * (v[2].1 - v[3].1) / ds / st;
+        }
+        output.push(second);
     }
     Ok(output)
 }
@@ -203,5 +320,41 @@ mod tests {
         assert!(dgcxc_unpol(&params, &[0.3], &[]).is_err());
         let local = DftSettingParams::default();
         assert!(dgcxc_unpol(&local, &[0.3], &[0.05]).is_err());
+    }
+
+    #[test]
+    fn small_spin_densities_and_gradients_have_no_exchange() {
+        let params = pbe();
+        let g = [0.1, 0.2, 0.0];
+        let points = [
+            ([0.3, 0.0], [g, g]),
+            ([0.3, 0.2], [g, [0.0; 3]]),
+            ([0.0, 0.0], [g, g]),
+            ([0.3, -0.1], [g, g]),
+            ([0.3, 0.2], [g, g.map(|g| -g)]),
+        ];
+        let (r, g): (Vec<_>, Vec<_>) = points.into_iter().unzip();
+        let d = dgcxc_spin(&params, &r, &g).unwrap();
+        let zero = Second::default();
+        for d in &d[..2] {
+            assert!(d.x[0].vrr != 0.0 && d.x[0].vss != 0.0 && d.x[1] == zero);
+            assert!(d.vrrc[0] != 0.0 && d.vrzc[1] != 0.0 && d.vssc != 0.0);
+        }
+        assert_eq!(d[2], SpinSecond::default());
+        // The magnetization is larger than the density.
+        assert_eq!((d[3].x[1], d[3].vrrc, d[3].vssc), (zero, [0.0; 2], 0.0));
+        // Opposite gradients leave the correlation of the replacement values
+        // r = 0.4, s2 = 0.1 and zeta = 0.2.
+        let half = [0.5 * 0.1_f64.sqrt(), 0.0, 0.0];
+        let other = dgcxc_spin(&params, &[[0.24, 0.16]], &[[half; 2]]).unwrap()[0];
+        for (value, expected) in [
+            (d[4].vrrc[0], other.vrrc[0]),
+            (d[4].vrsc[1], other.vrsc[1]),
+            (d[4].vrzc[1], other.vrzc[1]),
+            (d[4].vssc, other.vssc),
+        ] {
+            vanishes(&[value, -expected], 1.0e-6);
+        }
+        assert!(dgcxc_spin(&params, &r, &[]).is_err());
     }
 }
